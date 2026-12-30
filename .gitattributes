@@ -30,7 +30,9 @@
 *.mp3 filter=lfs diff=lfs merge=lfs -text
 *.MP3 filter=lfs diff=lfs merge=lfs -text
 # GitHub shows the README's pictures from their raw address, which gives the text of the pointer for a file in LFS. So these stay plain files.
-assets/logo/** -filter -diff -merge -text
+assets/engine/logo/** -filter -diff -merge -text
+tools/logo/*.png -filter -diff -merge -text
+tools/logo/*.svg -filter -diff -merge -text
 docs/pictures/** -filter -diff -merge -text
 
 # A batch file is read by cmd.exe, which wants CRLF line ends.

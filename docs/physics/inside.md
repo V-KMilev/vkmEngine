@@ -1,6 +1,6 @@
 # Inside physics
 
-This page is for anyone who changes how the engine runs its physics. It follows one tick, from the scene to the library and back. Then it says how a character climbs and coasts, how a moving body is drawn between two ticks, and why every computer gets the same result. Read it before you change the order of a tick or what it writes.
+This page is for anyone who changes how the engine runs its physics. It follows one tick, from the scene to the library and back. Then it says how a character climbs and coasts, how moving things are drawn between two ticks, and why every computer gets the same result. Read it before you change the order of a tick or what it writes.
 
 [Physics in a game](using.md) is what a game writes. What happens inside a step - pairs, contacts, the solver, sleep, fast bodies - belongs to the library and is told in `modules/vkmPhysics/docs/how-it-works.md`.
 
@@ -43,17 +43,21 @@ A replay does not take such a change back, so its steps find nothing to compare.
 
 What the character does is on [the page for games](using.md#the-character-controller). These are the rules behind its steps, its glide and its coast.
 
-**How a climb goes.** The edge may be met square or aslant or along a wall beside it. A stair is climbed however narrow its treads, up to 60 degrees (measured with a capsule 0.3 m in radius and the default `stepHeight`): a tread need only be deep enough for the capsule to stand on its edge. The feet go up and down a step no slower than the walk would up and down the steepest slope it walks. Meanwhile only a push toward the edge goes on, enough to set the foot on it by the climb's end. So a slow walk or one nearly along the edge ends standing on top, not falling back, and up there the walk it came with comes back. The step carries the climb, so one that moves under it, a deck under way or a loose crate the walk shoves, is climbed as it goes, and the walk goes on relative to it. A further step is climbed on from there.
+**How a climb goes.** The edge may be met square or aslant or along a wall beside it. A stair is climbed however narrow its treads, up to 60 degrees (measured with a capsule 0.3 m in radius and the default `stepHeight`): a tread need only be deep enough for the capsule to stand on its edge. The feet go up a step no slower than the walk would up the steepest slope it walks, and down one no slower than down such a stair, so a run down it never leaves it. Meanwhile only a push toward the edge goes on, enough to set the foot on it by the climb's end. So a slow walk or one nearly along the edge ends standing on top, not falling back, and up there the walk it came with comes back. The step carries the climb, so one that moves under it, a deck under way or a loose crate the walk shoves, is climbed as it goes, and the walk goes on relative to it. A further step is climbed on from there.
 
 **When a climb ends early.** It ends when the character no longer goes toward the step, or when the step is no longer under it up there, as when it was shoved or driven off. It also ends at the first tick that took it no further. That is one that brought the feet no higher, as when a ceiling is in the way. Up there it is one that brought it no further onto the step, as when a wall leaves no room to stand.
 
 **The view's glide.** The view takes a jump, a ceiling, a wall and a teleport with the body. The body, with all that the game reads, is where the tick put it.
 
+**What is a throw.** The body's `tickVelocity` is the speed that the tick left it with. What it has more of as the next one begins, the game gave it, and what of that takes it off its ground faster than a contact bounces is a throw (`throwIfGiven`). What an edge or another body does to it within the step is none, or a run over a curb would be one. So whatever puts a speed in place, as a snapshot does, sets both. A throw in the middle of a climb takes over nothing of the climb's rise.
+
+**The eye.** Each live tick moves a `CharacterEye` on toward its height, and a replay leaves it, as the ticks it runs again have moved it already. Nothing of it travels: each end works it out from the stance, which does. So a player's own end and the server have it alike in the same tick.
+
 **How a coast goes.** The ground slows it by gravity times the geometric mean of the two bodies' friction. So on ground without friction it goes on, and a slope down speeds it. A wall takes the part going into it, and a step is climbed the way it goes. Off a drop it sails, where a walk steps down. Holding on to a face ends it at once. Standing up or a jump does not.
 
 ## Drawn between ticks
 
-Bodies move on ticks, and frames come at their own rate. Drawn where its last tick left it, a body would jerk against a camera that moves in every frame. So `Engine::frame` carries each moving body that this end simulates to where it is at the moment of the frame, before the frame's stages, and puts it back after them (`DrawnAhead`).
+Bodies and animations move on ticks, and frames come at their own rate. Drawn where its last tick left it, a thing would jerk against a camera that moves in every frame. So `Engine::frame` carries each moving body, and what an `Animation` or a `CharacterEye` moves, to where it is at the moment of the frame. It does so for what this end simulates, before the frame's stages, and puts all of it back after them (`DrawnAhead`).
 
 **A body that the step moves** goes where the tick's steps would take it if it touched nothing (vkmPhysics' `coasted`). It slows by its damping and turns about its center of mass. Gravity and its own `acceleration` pull it only if its last tick found nothing that held it, neither a contact nor a joint (`Rigidbody::held`). So a falling body is drawn where its steps will take it, and one at rest on a floor is not drawn sinking into it.
 
@@ -64,15 +68,18 @@ Bodies move on ticks, and frames come at their own rate. Drawn where its last ti
 - The velocity of one that its caller moves is measured in the world and includes the parent's move. It is placed under the parent as this frame draws it. On a client, one below what the server moves is not carried: that parent stands where the frame falls already (`NetSession::isInterpolated`), and to add its move again would draw the part ahead of the rest.
 - The velocity of one that the step moves is its own. It is placed under the parent as the last tick left it, so the parent's carry moves it too, as the next tick will.
 
+**What an `Animation` moves** takes the pose that its keys have at that moment, its size too (`AnimationSystem::gatherDrawnPoses`). It takes it after the world pose of every body is read, and before the first body is carried. So a body below it moves with it once. A loop that jumps back is drawn at its end until the tick, as what it carries jumps on that tick too. A thing that something else has moved since its `Animation` did stays where that put it. A moving `Kinematic` body has only its size from the keys. Its place and its turn go on at its velocity, as those of what rides it do, so it can be drawn a little off its keys where they change speed.
+
 **A body that leaves the world during a step** is parked for the rest of the tick: it stands still and touches nothing, and its joints stay (`PhysicsSystem::parkCarriedOut`). A joint whose anchor leaves the world first, while its body is still inside, is taken out for the rest of the tick. At the end of the tick the body is written back where it left. The next tick leaves both out and logs them. Between ticks, it is drawn where that step leaves it.
 
-**The cost.** Each frame computes every step since a body's tick, and the part of the next one. At 60 ticks a second and more, a tick is one step, so a frame pays for that part alone. The bodies of one depth are carried side by side on the thread pool, each writing only its own pose, and the next depth waits for them.
+**The cost.** Each frame computes every step since a body's tick, and the part of the next one. At 60 ticks a second and more, a tick is one step, so a frame pays for that part alone. The bodies of one depth are carried side by side on the thread pool, each writing only its own pose, and the next depth waits for them. A playing `Animation` is read for the tick's moment and for the frame's, so it costs a frame more than it costs a tick.
 
 **What is kept and what is not carried.**
 
 - A pose that the frame itself wrote, by a teleport or a drag in the editor, is kept.
 - A rig that a clip plays is posed for the moment of the frame as well. What a [socket](../animation/using.md#bone-sockets) holds is put back after the frame too, unless the frame took it off its bone.
 - A body that another computer simulates is placed by its snapshots ([networking](../net/inside.md)).
+- What a behavior moves on a tick, without a body, is drawn where that tick left it.
 - Nothing is carried while time stands still, or in a host that draws nothing.
 
 ## Determinism
@@ -85,4 +92,4 @@ The same world run twice ends the same to the bit, on any number of threads. Rep
 
 ## Key files
 
-[Physics](../physics.md#where-the-code-is) names the folders and the headers to start with. Beside them: `src/engine/system/physics/drawn_ahead.h` (the bodies between ticks), `src/engine/core/frame/body_pose.h` (`worldPoseOf`), and `src/engine/ecs/component/physics/collider.h` (`physicsPartOf`, `colliderLocalBounds`, `buildColliderTriangles`). vkmPhysics' `README.md` is the map of the library.
+[Physics](../physics.md#where-the-code-is) names the folders and the headers to start with. Beside them: `src/engine/system/physics/drawn_ahead.h` (moving things between ticks), `src/engine/core/frame/body_pose.h` (`worldPoseOf`), and `src/engine/ecs/component/physics/collider.h` (`physicsPartOf`, `colliderLocalBounds`, `buildColliderTriangles`). vkmPhysics' `README.md` is the map of the library.

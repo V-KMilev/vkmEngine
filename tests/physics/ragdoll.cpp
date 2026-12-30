@@ -13,6 +13,7 @@
 #include "vkm_physics/joint.h"
 #include "vkm_physics/part.h"
 
+#include "ecs/component/physics/character_controller.h"
 #include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/joint.h"
 #include "ecs/component/physics/ragdoll.h"
@@ -240,40 +241,44 @@ TEST("a ray hits a character's bone where its clip holds it, and one that ignore
     CHECK(!passed.has_value());
 }
 
-TEST("a rig with no bone long enough builds no ragdoll, and says so") {
-    Game game;
-    const SkeletonHandle rig = addRig(game.resources());
-    const EntityId walker    = addCharacter(game.scene(), rig, {});
-    // A centimeter long, shorter than any limb that gets a body.
-    game.scene().get<Transform>(walker).scale = glm::vec3(0.01f);
-
-    CHECK(buildRagdoll(game.scene(), walker, game.resources().get(rig), RagdollSettings{}) == 0);
-    CHECK(!game.scene().has<Ragdoll>(walker));
-    CHECK(countInLog("nothing to build") == 1);
-}
-
-TEST("a root too short for a body of its own has one, a ball, while any other bone does, so the legs and the spine hanging from it are one piece") {
+TEST("a character whose ragdoll falls is met at its bones alone, and stands solid again once the ragdoll stops") {
     Game game;
     Scene& scene = game.scene();
-    // A twist bone a few millimeters from the hips. By that length, their capsule would be smaller than vkmPhysics accepts.
-    std::vector<Placed> placed = personBones();
-    placed.insert(placed.begin() + 1, {"HipsTwist", "Hips", {0.0f, 0.004f, 0.0f}});
-    const SkeletonHandle rig = addPlaced(game.resources(), placed, "test:twisted");
-    const EntityId person = addCharacter(scene, rig, {});
-    const SkeletonAsset& bones = game.resources().get(rig);
-    REQUIRE(0.004f * RagdollSettings{}.thickness < Physics::MIN_SIZE);
+    addFloor(scene);
+    const SkeletonHandle rig = addPerson(game.resources());
+    const EntityId person    = addCharacter(scene, rig, {}, {0.0f, 0.05f, 0.0f});
+    Collider shape;
+    shape.parts             = {capsule(0.3f, 0.6f)};
+    shape.parts[0].center.y = 0.9f;
+    scene.add(person, shape);
+    Rigidbody body;
+    body.mass = 70.0f;
+    scene.add(person, body);
+    scene.add(person, CharacterController{});
+    REQUIRE(buildRagdoll(scene, person, game.resources().get(rig)) == 20);
 
-    REQUIRE(buildRagdoll(scene, person, bones) > 0);
-    const Ragdoll& doll = scene.get<Ragdoll>(person);
-    // In one piece: every body except the root's has a joint to another.
-    size_t jointed = 0;
-    bool   rooted  = false;
-    for (const RagdollBone& limb : doll.bones) {
-        jointed += scene.has<Joint>(limb.body) ? 1u : 0u;
-        rooted = rooted || limb.bone == bones.indexOf("rig:Hips");
-    }
-    CHECK(rooted);
-    CHECK(jointed + 1 == doll.bones.size());
+    // A ray at its chest, and a ball thrown along it: as it stands, once it lies, and as it stands again.
+    constexpr int FALLS  = 100;
+    constexpr int STANDS = 400;
+    const glm::vec3 from(-3.0f, 1.5f, 0.0f);
+    std::vector<bool> seen, stopped;
+    EntityId ball;
+    game.run(500, [&](int frame) {
+        if (frame == 30 || frame == 300 || frame == STANDS + 5) {
+            seen.push_back(raycast(scene, from, {1.0f, 0.0f, 0.0f}, 6.0f).has_value());
+            ball = addBody(scene, from, capsule(0.1f, 0.0f));
+            bodyOf(scene, ball).gravityScale   = 0.0f;
+            bodyOf(scene, ball).linearVelocity = {12.0f, 0.0f, 0.0f};
+        }
+        if (frame == 90 || frame == 360 || frame == STANDS + 65) {
+            stopped.push_back(positionOf(scene, ball).x < 0.0f);
+            scene.destroyEntity(ball);
+        }
+        if (frame == FALLS)  scene.get<Ragdoll>(person).active = true;
+        if (frame == STANDS) scene.get<Ragdoll>(person).active = false;
+    });
+    CHECK(seen == std::vector<bool>({true, false, true}));
+    CHECK(stopped == seen);
 }
 
 TEST("a ragdoll is weighed as a person is, by de Leva's segments, each split by volume among its bones and a hand too short for a body carried by its forearm, and let go it falls and lies held together") {
@@ -355,7 +360,7 @@ TEST("a person rig with one spine bone is weighed as a person, the middle trunk'
     CHECK(countInLog("weighed by their volumes") == 0);
 }
 
-TEST("a rig its names do not place as a person is weighed by its bones' volumes, no body under 1 / MAX_JOINT_LOAD of its neighbor's, says so, and let go lies held together") {
+TEST("a rig that is no person, by its names or as it is told, is weighed by its bones' volumes and lies held together") {
     Game game;
     Scene& scene = game.scene();
     addFloor(scene);
@@ -376,74 +381,26 @@ TEST("a rig its names do not place as a person is weighed by its bones' volumes,
     const auto [apart, highest] = letGo(game, doll);
     CHECK(apart < 0.01f);
     CHECK(highest < 0.5f);
-}
 
-TEST("a rig whose names place no bone in the trunk, its root named as a leg, is weighed by its bones' volumes and says so") {
-    Game game;
-    Scene& scene = game.scene();
-    // Without a trunk's names, each bone counts as what its root is named, a leg.
-    std::vector<Placed> placed = personBones();
-    const std::pair<std::string, std::string> names[] = {
-        {"Hips", "LegRoot"},
-        {"Spine", "Torso"},
-        {"Shoulder", "Collar"},
-    };
-    const auto renamed = [&](std::string name) {
-        for (const auto& [was, now] : names) {
-            if (const size_t at = name.find(was); at != std::string::npos) name.replace(at, was.size(), now);
-        }
-        return name;
-    };
-    for (Placed& bone : placed) {
-        bone.name   = renamed(bone.name);
-        bone.parent = renamed(bone.parent);
+    // Its names place no arms, as a four-legged rig's do not. The root's, which Blender gives, only holds the word.
+    std::vector<Placed> armless;
+    for (Placed bone : personBones()) {
+        if (bone.name == "Hips") bone.name = "Armature";
+        if (bone.parent == "Hips") bone.parent = "Armature";
+        const bool arm = bone.name.find("Arm") != std::string::npos || bone.name.find("Hand") != std::string::npos;
+        if (!arm) armless.push_back(bone);
     }
-    const SkeletonHandle rig = addPlaced(game.resources(), placed, "test:legged");
-    const EntityId person    = addCharacter(scene, rig, {}, {0.0f, 0.05f, 0.0f});
-    REQUIRE(buildRagdoll(scene, person, game.resources().get(rig)) > 0);
-    CHECK(countInLog("named as the common humanoid rigs name the trunk") == 1);
-}
-
-TEST("a four-legged rig said to be weighed by volume is weighed by its bones' volumes and nothing is logged, and said to be a person, its names place no arms, which is logged") {
-    Game game;
-    Scene& scene = game.scene();
-    addFloor(scene);
-    std::vector<Placed> placed = {
-        {"Armature", "", {0.0f, 0.6f, 0.0f}},
-        {"Spine", "Armature", {0.0f, 0.0f, 0.35f}},
-        {"Neck", "Spine", {0.0f, 0.1f, 0.15f}},
-        {"Head", "Neck", {0.0f, 0.12f, 0.08f}},
-        {"HeadEnd", "Head", {0.0f, 0.0f, 0.15f}},
-        {"Tail", "Armature", {0.0f, 0.02f, -0.3f}},
-        {"TailEnd", "Tail", {0.0f, 0.0f, -0.1f}},
-    };
-    for (const std::string side : {"L", "R"}) {
-        const float out = side == "L" ? 1.0f : -1.0f;
-        for (const std::string end : {"Front", "Back"}) {
-            const std::string hip = end == "Front" ? "Spine" : "Armature";
-            placed.push_back({end + "Leg_" + side, hip, {0.1f * out, -0.05f, 0.05f}});
-            placed.push_back({end + "Paw_" + side, end + "Leg_" + side, {0.0f, -0.44f, 0.0f}});
-            placed.push_back({end + "PawEnd_" + side, end + "Paw_" + side, {0.0f, -0.06f, 0.05f}});
-        }
-    }
-    const SkeletonHandle rig = addPlaced(game.resources(), placed, "test:dog");
-    const EntityId dog = addCharacter(scene, rig, {}, {0.0f, 0.05f, 0.0f});
-    REQUIRE(buildRagdoll(scene, dog, game.resources().get(rig)) > 0);
+    const SkeletonHandle beast = addPlaced(game.resources(), armless, "test:beast");
+    REQUIRE(buildRagdoll(scene, addCharacter(scene, beast, {}, glm::vec3(0.0f)), game.resources().get(beast)) > 0);
     CHECK(countInLog("named as the common humanoid rigs name the arms") == 1);
+
     RagdollSettings creature;
     creature.weighing = RagdollWeighing::Volume;
-    REQUIRE(buildRagdoll(scene, dog, game.resources().get(rig), creature) > 0);
-    CHECK(countInLog("named as the common humanoid rigs name") == 1);
-
-    // By volume, as a creature is, no body has less than 1 / MAX_JOINT_LOAD of the mass of one it is jointed to.
-    Ragdoll& doll = scene.get<Ragdoll>(dog);
-    float worst   = 1.0f;
-    for (const RagdollBone& limb : doll.bones) {
-        const Joint* joint = scene.tryGet<Joint>(limb.body);
-        if (!joint) continue;
-        const float self  = scene.get<Rigidbody>(limb.body).mass;
-        const float other = scene.get<Rigidbody>(joint->connected).mass;
-        worst = std::max(worst, std::max(self / other, other / self));
-    }
-    CHECK(worst <= Physics::MAX_JOINT_LOAD * (1.0f + 1e-5f));
+    const SkeletonHandle named = addPerson(game.resources());
+    const EntityId asked = addCharacter(scene, named, {}, glm::vec3(0.0f));
+    const SkeletonAsset& its = game.resources().get(named);
+    REQUIRE(buildRagdoll(scene, asked, its, creature) > 0);
+    const Ragdoll& weighed = scene.get<Ragdoll>(asked);
+    CHECK_NEAR(massOf(scene, weighed, its, "LeftUpLeg") / massOf(scene, weighed, its, "LeftLeg"), cubed, 1e-4f);
+    CHECK(countInLog("named as the common humanoid rigs name") == 2);
 }

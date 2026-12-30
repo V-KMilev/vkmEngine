@@ -105,12 +105,12 @@ std::optional<Engine::Project> bootHost(int argc, char** argv, const std::filesy
     if (named) root = Engine::findProjectRoot(std::filesystem::absolute(argv[1], ec));
     Roots::setProjectRoot(root);
 
-    // Before the log opens, because a packaged game's log folder has the game's name. The errors of this read are only on the console.
+    // Before the log opens, because the project names the folder of a packaged game's logs. The errors of this read are only on the console.
     const std::optional<Engine::Project> game = root.empty() ? std::nullopt : Engine::loadProject(root);
 
     // A packaged game writes nothing into its own folder.
     std::filesystem::path logs = ownLogs;
-    if (game) logs = Roots::isPackagedGame() ? Roots::playerLogs(game->name) : Roots::logs();
+    if (game) logs = Roots::isPackagedGame() ? Roots::playerLogs(game->playerFolderOrName()) : Roots::logs();
     openLog(logs, program);
 
     // So the log that a player sends says what ran, and the report of a crash does too.
@@ -157,6 +157,12 @@ int runShowingEscapes(const std::function<int()>& body, const std::string& shown
     return EXIT_FAILURE;
 }
 
+int runToEnd(const std::function<int()>& body, const std::string& shownAs) {
+    const int status = runShowingEscapes(body, shownAs);
+    Platform::shutdownPool();
+    return status;
+}
+
 } // namespace
 
 std::string programName(int argc, char** argv) {
@@ -185,16 +191,14 @@ int runProgram(
     const HostRole& role,
     const std::function<int(Engine::Project)>& steps
 ) {
-    const int status = runShowingEscapes([&] {
+    return runToEnd([&] {
         std::optional<Engine::Project> project = bootHost(argc, argv, role.ownLogs);
         return project ? steps(std::move(*project)) : stoppedBeforeFrames(role, EXIT_FAILURE);
     }, role.shownAs);
-    Platform::shutdownPool();
-    return status;
 }
 
 int runCaught(const std::function<int()>& body) {
-    return runShowingEscapes(body, {});
+    return runToEnd(body, {});
 }
 
 int firstFlagIndex(int argc, char** argv) {

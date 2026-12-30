@@ -44,7 +44,7 @@ std::optional<glm::vec2> ScreenView::toCanvas(const glm::vec3& world, const UICa
     if (clip.w <= glm::epsilon<float>()) return std::nullopt;
     const glm::vec2 ndc   = glm::vec2(clip) / clip.w;
     const glm::vec2 pixel = {(ndc.x * 0.5f + 0.5f) * m_size.x, (0.5f - ndc.y * 0.5f) * m_size.y};
-    return pixel / UICanvas::scaleIn(canvas, m_size.y);
+    return pixel / UICanvas::scaleIn(canvas, m_size);
 }
 
 } // namespace Vkm::Engine

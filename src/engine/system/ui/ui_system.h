@@ -45,6 +45,7 @@ class UISystem : public System {
             int32_t  sortOrder  = 0;
             EntityId entity;
             bool     pausesGame = false;  ///< A canvas below one that pauses shows only if it pauses too.
+            bool     faint      = false;  ///< One of HostChrome::faintScreens.
         };
 
         /// An element of the current layout that blocks the pointer, in the order of drawing.
@@ -67,13 +68,17 @@ class UISystem : public System {
             size_t   blockersBefore = 0;  ///< How many blockers were drawn before it.
         };
 
-        /// An element whose children the layout is laying out.
-        struct OpenElement {
-            EntityId       next;                         ///< Its next child to lay out; null once all are.
-            UIPlace        content;                      ///< Its rect moved by its scroll offset, with the clip, the scale and the opacity.
-            const UIStack* stack      = nullptr;         ///< Null on a canvas.
+        /// A shown element of the canvas that is being laid out, or the canvas itself, which comes first.
+        struct LaidElement {
+            EntityId       entity;
+            size_t         parent     = 0;               ///< Its place in m_laid.
+            UIElement*     element    = nullptr;         ///< Null for the canvas.
+            const UIStack* stack      = nullptr;
             UIScroll*      scroll     = nullptr;
-            float          taken      = 0.0f;            ///< Along the stack's axis, in screen pixels.
+            UIPlace        content;                      ///< Its rect moved by its scroll offset, with the clip, the scale and the opacity.
+            glm::vec2      slot       = {0.0f, 0.0f};    ///< The size of its parent, or of its place in a stack.
+            glm::vec2      inner      = {0.0f, 0.0f};    ///< How much room its words or its children take, on the axes that fit them.
+            float          taken      = 0.0f;            ///< Along the stack's axis, by the children that are placed.
             bool           clips      = false;           ///< It hands its own corner on, and not its children's.
             glm::vec2      own        = nothingDrawn();  ///< The far corner of what it drew itself.
             glm::vec2      contentMax = nothingDrawn();  ///< The far corner of what its children drew.
@@ -96,14 +101,14 @@ class UISystem : public System {
          */
         void resolveInteraction(FrameContext& ctx, bool covered);
 
-        /// The index in m_blockers of the topmost element under the pointer, or m_blockers.size().
-        size_t topmostBlocker() const;
+        /// The index in m_blockers of the topmost element under the pointer among those from @p from up to @p to, or @p to.
+        size_t topmostBlocker(size_t from, size_t to) const;
 
         /// Scroll the scroll view under the pointer by @p wheel notches: the innermost one on the topmost blocker, or else the nearest one that contains it.
         void scrollUnderPointer(Scene& scene, size_t topmost, float wheel) const;
 
         /**
-         * @brief Lay out every canvas that shows, in the order of sortOrder, and write it into m_drawData.
+         * @brief Lay out every canvas that shows, the faint ones first and then in the order of sortOrder, and write it into m_drawData.
          *
          * @param ctx      Gives the scene and the assets.
          * @param viewport The game's screen, in screen pixels.
@@ -111,7 +116,7 @@ class UISystem : public System {
         void layOutCanvases(FrameContext& ctx, const UIRect& viewport);
 
         /**
-         * @brief Lay out the elements below @p canvas, each before its children, by a loop and not a recursion, so any depth fits.
+         * @brief Lay out the elements below @p canvas by loops and not a recursion, so any depth fits.
          *
          * @param ctx    Gives the scene and the assets.
          * @param canvas Its children are laid out in @p screen.
@@ -119,22 +124,30 @@ class UISystem : public System {
          */
         void layOutCanvas(FrameContext& ctx, EntityId canvas, const UIPlace& screen);
 
-        /**
-         * @brief Lay out @p entity, write what it draws, record where the pointer can reach it, and open it for its children on m_open.
-         *
-         * @param ctx    Gives the scene and the assets.
-         * @param entity Draws nothing and opens nothing without a shown UIElement.
-         * @param parent The parent's rect, moved by its scroll offset, with the clip, the scale and the opacity; a UIStack's slot in it.
-         */
-        void openElement(FrameContext& ctx, EntityId entity, const UIPlace& parent);
+        /// List the shown elements below @p canvas in m_laid, in the order of drawing: each before its children.
+        void listElements(FrameContext& ctx, EntityId canvas, const UIPlace& screen);
 
         /**
-         * @brief Measure an element's scroll by its children, once they are all laid out.
+         * @brief Add @p entity to m_laid, once its settings and its parts show what they stand for in this frame.
          *
-         * @param open The element, its children laid out.
-         * @return The far corner of everything drawn, in screen pixels, or nothingDrawn(). An element that clips its children returns its own corner.
+         * @param ctx    Gives the scene and the player's settings.
+         * @param entity Is not added without a shown UIElement.
+         * @param parent Its parent's place in m_laid.
+         * @return Whether it was added.
          */
-        static glm::vec2 closeElement(const OpenElement& open);
+        bool listElement(FrameContext& ctx, EntityId entity, size_t parent);
+
+        /// Work out the size of each listed element, and of its slot in its parent.
+        void sizeElements(const FrameContext& ctx);
+
+        /// Measure what is in each listed element that fits its content on @p axis (LaidElement::inner).
+        void measureInner(const FrameContext& ctx, int axis);
+
+        /// Place a listed element, write what it draws, and record where the pointer can reach it.
+        void openElement(FrameContext& ctx, LaidElement& laid);
+
+        /// Measure an element's scroll by its children, once they are all drawn, and hand its parent the far corner of everything drawn.
+        void closeElement(const LaidElement& laid);
 
         /**
          * @brief Draw the UIImage of @p entity in @p place.
@@ -171,10 +184,11 @@ class UISystem : public System {
         std::vector<ButtonHit>   m_buttons;        ///< Of the last layout.
         std::vector<ScrollView>  m_scrollViews;    ///< Of the last layout. An inner one comes after the one around it.
         std::vector<glm::vec4>   m_blockingAreas;  ///< The visible rects that block the pointer, in window pixels.
-        std::vector<OpenElement> m_open;           ///< The layout's open elements, outermost first.
+        std::vector<LaidElement> m_laid;           ///< The canvas that is being laid out and its shown elements, in the order of drawing.
 
+        size_t    m_faintBlockers = 0;     ///< How many of m_blockers are on faint canvases: the first ones.
         glm::vec2 m_viewportOrigin{0.0f};  ///< In framebuffer pixels.
-        float     m_pointerScale = 1.0f;   ///< How many framebuffer pixels one window pixel is.
+        float     m_pointerScale  = 1.0f;  ///< How many framebuffer pixels one window pixel is.
 
         EntityId  m_pressedButton{};        ///< Where the current press began.
         glm::vec2 m_pointer{0.0f};          ///< In pixels from the viewport's corner.

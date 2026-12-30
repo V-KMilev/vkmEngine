@@ -3,20 +3,31 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
+#include <memory>
 #include <string>
 #include <utility>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <nlohmann/json.hpp>
 
 #include "base/math/axes.h"
+#include "cook/cook.h"
 #include "core/frame/pose_buffer.h"
 #include "core/frame/terrain_frame.h"
+#include "ecs/component/animation/animator.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/hidden.h"
 #include "ecs/hierarchy_operations.h"
 #include "base/fnv1a.h"
 #include "ecs/scene.h"
+#include "io/asset/asset_folder.h"
+#include "io/asset/asset_loader.h"
 #include "io/scene/prefab.h"
+#include "io/scene/scene_names.h"
+#include "preview/kept_pictures.h"
 #include "preview/preview_assets.h"
 #include "preview/preview_cache.h"
 #include "preview/preview_framing.h"
@@ -25,7 +36,9 @@
 #include "resource/asset/skeleton_asset.h"
 #include "resource/asset/texture_asset.h"
 #include "resource/resource_manager.h"
+#include "session/asset/editor_cook.h"
 #include "system/animation/pose/clip_pose.h"
+#include "system/animation/pose/scene_pose.h"
 #include "system/terrain/terrain_chunks.h"
 #include "system/terrain/terrain_window.h"
 
@@ -59,27 +72,34 @@ void addFace(MeshAsset& mesh, glm::vec3 a, glm::vec3 b, glm::vec3 c, const glm::
     }
 }
 
+std::vector<glm::mat4> paletteOf(const PoseBuffer& poses, const PoseSlice& posed) {
+    const auto from = poses.palette().begin() + posed.first;
+    return std::vector<glm::mat4>(from, from + posed.count);
+}
+
 } // namespace
+
+MaterialHandle ownMaterial(ResourceManager& resources, const std::string& name) {
+    const MaterialHandle loaded = resources.findByName<MaterialAsset>(name);
+    if (loaded || !servingRow(AssetFolder::project(), AssetType::Material, name, {})) return loaded;
+    return loadAsset<MaterialAsset>(name, resources);
+}
 
 std::vector<PreviewDraw> posedFigure(
     const ResourceManager& resources,
     const SkeletonAsset& rig,
     const PoseSample& sample,
-    PoseBuffer& pose,
-    MaterialHandle clay
+    PoseBuffer& pose
 ) {
     pose.clear();
     const uint32_t slice = pose.addSlice(static_cast<uint32_t>(rig.bones.size()));
     composePose(rig, sample, pose.writeTo(slice));
-    const PoseSlice& posed = pose.slices()[slice];
-    const auto from = pose.palette().begin() + posed.first;
-    const std::vector<glm::mat4> bones(from, from + posed.count);
+    const std::vector<glm::mat4> bones = paletteOf(pose, pose.slices()[slice]);
 
     std::vector<PreviewDraw> draws;
     resources.forEachOfType<MeshAsset>([&](MeshHandle mesh, const MeshAsset& asset) {
         if (asset.isHidden() || asset.skin.empty() || asset.skeleton != rig.name()) return;
-        const MaterialHandle own = resources.findByName<MaterialAsset>(asset.material);
-        draws.push_back({mesh, own ? own : clay, glm::mat4(1.0f), bones});
+        draws.push_back({mesh, {}, glm::mat4(1.0f), bones});
     });
     return draws;
 }
@@ -192,31 +212,112 @@ std::vector<uint8_t> soundPicture(const AudioClipAsset& clip, uint32_t side) {
     return pixels;
 }
 
-std::vector<PreviewDraw> prefabFigure(ResourceManager& resources, const std::string& path) {
-    Scene built;
-    if (!Prefab::instantiate(built, resources, path)) return {};
-    std::vector<PreviewDraw> draws;
-    built.forEach<Mesh>([&](EntityId entity, const Mesh& mesh) {
-        if (!mesh.mesh || !mesh.material || isHidden(built, entity)) return;
-        draws.push_back({mesh.mesh, mesh.material, HierarchyOperations::computeWorldMatrix(built, entity)});
-    });
-    return draws;
+namespace {
+
+// By words, because the tiles in view hash every bone of their rigs in each frame.
+uint64_t hashMatrix(const glm::mat4& matrix, uint64_t seed) {
+    std::array<uint64_t, sizeof(glm::mat4) / sizeof(uint64_t)> words;
+    std::memcpy(words.data(), &matrix, sizeof(matrix));
+    return fnv1a64Words(words.data(), words.size(), seed);
 }
 
-bool figureStands(const ResourceManager& resources, const std::vector<PreviewDraw>& figure) {
-    return std::all_of(figure.begin(), figure.end(), [&](const PreviewDraw& draw) {
-        return resources.isAlive(draw.mesh) && resources.isAlive(draw.material);
+} // namespace
+
+PrefabFigure prefabFigure(ResourceManager& resources, const std::string& path) {
+    Scene built;
+    if (!Prefab::instantiate(built, resources, path)) return {};
+    PoseBuffer poses;
+    poseAtRest(built, resources, poses);
+    PrefabFigure figure;
+    built.forEach<Mesh>([&](EntityId entity, const Mesh& mesh) {
+        if (!mesh.mesh || !mesh.material || isHidden(built, entity)) return;
+        // A mesh with no skin passes the bones over.
+        const PoseSlice* posed = poses.sliceOf(entity);
+        figure.draws.push_back({
+            mesh.mesh,
+            mesh.material,
+            HierarchyOperations::computeWorldMatrix(built, entity),
+            posed ? paletteOf(poses, *posed) : std::vector<glm::mat4>(),
+            mesh.color
+        });
     });
+    built.forEach<Animator>([&](EntityId, const Animator& animator) {
+        const SkeletonAsset* skeleton  = resources.tryGet(animator.skeleton);
+        const AnimationClipAsset* clip = resources.tryGet(animator.clip);
+        if (skeleton) figure.skeletons.emplace_back(animator.skeleton, skeleton->version());
+        if (clip) figure.clips.emplace_back(animator.clip, clip->version());
+    });
+    if (figure.skeletons.empty()) return figure;
+    // A character faces -Z in a scene, and the stage is seen from +Z.
+    const glm::mat4 turned = glm::rotate(glm::mat4(1.0f), glm::pi<float>(), Math::WORLD_UP);
+    for (PreviewDraw& draw : figure.draws) draw.model = turned * draw.model;
+    return figure;
+}
+
+namespace {
+
+bool stands(const ResourceManager& resources, const PrefabFigure& figure) {
+    const auto isDrawable = [&](const PreviewDraw& draw) {
+        return resources.isAlive(draw.mesh) && resources.isAlive(draw.material);
+    };
+    const auto isAsPosed = [&](const auto& source) {
+        const auto* asset = resources.tryGet(source.first);
+        return asset && asset->version() == source.second;
+    };
+    return figure.built && std::all_of(figure.draws.begin(), figure.draws.end(), isDrawable)
+        && std::all_of(figure.skeletons.begin(), figure.skeletons.end(), isAsPosed)
+        && std::all_of(figure.clips.begin(), figure.clips.end(), isAsPosed);
+}
+
+// The assets that a load of the prefab would have to cook. Its textures are left out, because a load cooks those off the frame, each for the use that it is named for.
+AssetNames uncookedOf(const std::string& path) {
+    nlohmann::json placed;
+    placed["entities"][0]["prefab"] = path;
+    AssetNames names = SceneSerializer::assetNames(placed);
+    const auto isLeftToLoad = [](const std::pair<AssetType, std::string>& named) {
+        return named.first == AssetType::Texture
+            || servingRow(AssetFolder::project(), named.first, named.second, {}).has_value();
+    };
+    names.erase(std::remove_if(names.begin(), names.end(), isLeftToLoad), names.end());
+    return names;
+}
+
+} // namespace
+
+bool refreshFigure(
+    PrefabFigure& figure,
+    EditorCook& cook,
+    ResourceManager& resources,
+    const std::string& path
+) {
+    if (stands(resources, figure)) return false;
+    if (figure.cook && !figure.cook->expired()) return false;
+    // Asked once, so what does not cook is left out of the figure.
+    AssetNames uncooked = figure.cook ? AssetNames{} : uncookedOf(path);
+    if (uncooked.empty()) {
+        figure       = prefabFigure(resources, path);
+        figure.built = true;
+        return true;
+    }
+    const auto held = std::make_shared<char>();
+    figure.cook = held;
+    cook.post("cooking what " + path + " names", [held, names = std::move(uncooked)]() -> EditorCook::Completion {
+        for (const auto& [type, name] : names) Cook::cookAsset(AssetFolder::project(), type, name, {});
+        return {};
+    });
+    return true;
 }
 
 GpuTextureId prefabPicture(
     PreviewCache& previews,
     ResourceManager& resources,
     const std::string& path,
-    const std::vector<PreviewDraw>& figure
+    const PrefabFigure& figure
 ) {
+    // It may draw an asset that is gone.
+    if (!stands(resources, figure)) return previews.latest(PreviewCache::prefabKey(path));
     uint64_t stamp = fnv1a64(path);
-    for (const PreviewDraw& draw : figure) {
+    for (const PreviewDraw& draw : figure.draws) {
         const MeshAsset* mesh = resources.tryGet(draw.mesh);
         const uint64_t parts[] = {
             mesh ? mesh->uid() : 0,
@@ -224,10 +325,12 @@ GpuTextureId prefabPicture(
             PreviewCache::materialStamp(resources, draw.material)
         };
         stamp = fnv1a64Bytes(parts, sizeof(parts), stamp);
-        stamp = fnv1a64Bytes(&draw.model, sizeof(draw.model), stamp);
+        stamp = fnv1a64Bytes(&draw.color, sizeof(draw.color), stamp);
+        stamp = hashMatrix(draw.model, stamp);
+        for (const glm::mat4& bone : draw.bones) stamp = hashMatrix(bone, stamp);
     }
     // Never kept on disk: no library key would tell that the prefab's file changed.
-    return previews.thumbnail(resources, PreviewCache::prefabKey(path), stamp, [&] { return figure; }, {});
+    return previews.thumbnail(resources, PreviewCache::prefabKey(path), stamp, [&] { return figure.draws; }, {});
 }
 
 namespace {
@@ -253,21 +356,46 @@ GpuTextureId pictureOfMaterial(PreviewCache& previews, ResourceManager& resource
     );
 }
 
+// The material that a mesh's picture shows: the mesh's own, or the clay where there is none. Null while its own is still to come (PreviewCache::Figure).
+MaterialHandle materialToShow(ResourceManager& resources, const std::string& name, bool toDraw) {
+    const bool loaded = bool(resources.findByName<MaterialAsset>(name));
+    if (!loaded && !toDraw && KeptPictures::keyInLibrary(AssetType::Material, name) != 0) return {};
+    const MaterialHandle own = ownMaterial(resources, name);
+    if (!own) return neutralPreviewMaterial(resources);
+    return PreviewCache::mapsRead(resources, resources.get(own)) ? own : MaterialHandle{};
+}
+
+std::vector<PreviewDraw> clipFigure(
+    ResourceManager& resources,
+    const SkeletonAsset& rig,
+    const PoseSample& sample,
+    bool toDraw
+) {
+    std::vector<PreviewDraw> draws = posedFigure(resources, rig, sample, t_pose);
+    for (PreviewDraw& draw : draws) {
+        draw.material = materialToShow(resources, resources.get(draw.mesh).material, toDraw);
+    }
+    return draws;
+}
+
 GpuTextureId pictureOfMesh(
     PreviewCache& previews,
     ResourceManager& resources,
     StorageIndex key,
     uint64_t version
 ) {
-    // The clay never changes, so it is not in the stamp.
     const MeshHandle mesh{key};
     const MeshAsset& asset   = resources.get(mesh);
+    const uint64_t   picture = PreviewCache::thumbnailKey(AssetType::Mesh, mesh.id());
+    // A material that is not loaded is told by its key in the library. The clay never changes, so it is not in the stamp.
     const MaterialHandle own = resources.findByName<MaterialAsset>(asset.material);
-    const uint64_t picture   = PreviewCache::thumbnailKey(AssetType::Mesh, mesh.id());
-    const uint64_t parts[]   = {version, PreviewCache::materialStamp(resources, own)};
-    const uint64_t stamp     = fnv1a64Bytes(parts, sizeof(parts));
+    const uint64_t parts[] = {
+        version,
+        own ? PreviewCache::materialStamp(resources, own) : KeptPictures::keyInLibrary(AssetType::Material, asset.material)
+    };
+    const uint64_t stamp = fnv1a64Bytes(parts, sizeof(parts));
     const auto figure = [&]() -> std::vector<PreviewDraw> {
-        return {{mesh, own ? own : neutralPreviewMaterial(resources)}};
+        return {{mesh, materialToShow(resources, asset.material, previews.isToBeDrawn(picture))}};
     };
     return previews.thumbnail(resources, picture, stamp, figure, {{AssetType::Mesh, &asset}});
 }
@@ -308,8 +436,6 @@ GpuTextureId pictureOfClip(
     const AnimationClipAsset& clip = resources.get(AnimationClipHandle{key});
     const SkeletonAsset* rig = resources.tryGet(resources.findByName<SkeletonAsset>(clip.skeleton));
     if (!rig) return 0;
-    // The first lookup loads the clay, which changes the revision that the stamp reads.
-    const MaterialHandle clay = neutralPreviewMaterial(resources);
     // A change to any mesh, material or texture can change the picture.
     const uint64_t parts[] = {
         version,
@@ -323,7 +449,8 @@ GpuTextureId pictureOfClip(
     const uint64_t stamp = fnv1a64Bytes(parts, sizeof(parts));
     const auto posed = [&]() -> std::vector<PreviewDraw> {
         if (!clipFitsRig(clip, *rig)) return {};
-        return posedFigure(resources, *rig, PoseSample{&clip, clip.duration * CLIP_MOMENT}, t_pose, clay);
+        const PoseSample moment{&clip, clip.duration * CLIP_MOMENT};
+        return clipFigure(resources, *rig, moment, previews.isToBeDrawn(picture));
     };
     return previews.thumbnail(
         resources,
@@ -409,7 +536,7 @@ GpuTextureId playingPicture(
 
     PreviewRequest req;
     const PoseSample now{&clip, std::fmod(seconds, clip.duration)};
-    req.draws = posedFigure(resources, *rig, now, t_pose, neutralPreviewMaterial(resources));
+    req.draws = clipFigure(resources, *rig, now, true);
     return previews.playing(resources, std::move(req));
 }
 

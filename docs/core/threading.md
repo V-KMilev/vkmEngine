@@ -19,7 +19,7 @@ parallelFor(entities.size(), [&](size_t i) {
 - **`addTask(task)`** starts work that nobody waits for, so the task must report its own errors. It holds everything it reads, as a copy or shared. It touches nothing that the frame owns: not the `ResourceManager`, not the `EventBus`, not the storage of a `Scene`. It may still run when its `Engine` is gone. Where the system starts no thread, it runs before `addTask` returns, so it may wait neither for its caller nor for a lock that its caller holds.
 - **`runQueued()`** runs one piece of what the pool has queued, on the thread that calls it. It is for a thread that would otherwise sleep while it waits. The frame's thread never calls it, as a task takes as long as it takes.
 - **`startPool(workers)`** sets the size of the pool, before its first use. `vkm_cook` calls it, as it has the whole machine for one job: it starts a worker for each logical CPU but one, as its own thread works too. The other programs keep the default, one worker fewer than the processor has cores, and at least one. `startPool(0)` makes the pool without workers: every loop and batch runs on the thread that calls it, in the order of its indices, and the tasks on one thread of their own. `workerCount()` counts only the threads that share loops.
-- **`shutdownPool()`** ends the pool, once, as the program ends. `runProgram` (`app/host_boot.h`) calls it when the program's `Engine` is gone, and a program that loaded a gameplay module unloads it only after that (`runHost`).
+- **`shutdownPool()`** ends the pool, once, as the program ends. `runProgram` and `runCaught` (`app/host_boot.h`) call it when the program's work is over and its `Engine` is gone, and a program that loaded a gameplay module unloads it only after that (`runHost`).
 
 ## The rules
 
@@ -36,8 +36,8 @@ parallelFor(entities.size(), [&](size_t i) {
 |---|---|
 | The loops of `VisibilitySystem`, `HierarchySystem`, `AnimationSystem`, `SkeletalAnimationSystem` and `ParticleSystem`, the physics' search for contacts (its narrowphase) and its islands, the bodies drawn between ticks (`DrawnAhead`), each emitter's billboards (`RenderView::build`), the decals compared with the scene (`DecalTable`), the keys the opaque draws are sorted by (`GLInstanceBatcher`), and in the cook a font's glyphs, a texture's blocks and the meshes unwrapped for baked light | `parallelFor` |
 | The shadow casters that each shadow tile sees | a batch: `GLShadowPlan::cullCasters` starts it, and `GLShadowPlan::finishCull` waits for it as the shadow pass begins |
-| The particles' order and bounds, one blend per index | a batch: `GLParticlePass::prepare` starts it as the backend begins to draw the world, and the particle pass waits for it as it begins |
-| The reading of assets and scenes, the triangles of mesh colliders, a terrain's chunks and plants, the waves of the next tick, a screenshot's file, the previews that the editor keeps on disk | tasks |
+| The particles' order, one blend per index | a batch: `GLParticlePass::prepare` starts it as the backend begins to draw the world, and the frame's first draw of particles waits for it |
+| The reading of assets and scenes, the triangles of mesh colliders, a terrain's chunks and plants, the waves of the next tick, a screenshot's file, the previews that the editor keeps on disk, a saved file on its way from the system's memory to the disk | tasks |
 | The loads that a program waits for, as `vkm_cook` does | `awaitAsyncLoads` runs queued tasks with `runQueued` while it waits |
 
 A terrain's chunks and plants are work ahead of need. The frame's thread copies what such a task reads, and publishes what it made, a little in each frame ([Work ahead of need](work-ahead-of-need.md)).

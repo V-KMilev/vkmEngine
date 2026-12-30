@@ -55,7 +55,7 @@ class EditorCook {
         EditorCook() = default;
 
         /**
-         * @brief Waits for the job that is running, and ends an unwrap.
+         * @brief Waits for the job that is running, ends a look and an unwrap early, and saves the table of the assets.
          *
          * The jobs behind it are given up, and the log names them.
          */
@@ -98,8 +98,21 @@ class EditorCook {
         /// The files under `assets/` that the last look found, sorted and relative to the project's root.
         const std::vector<std::string>& files() const { return m_files; }
 
+        /// The names of the loaded assets that do not cook as the last look found their files.
+        const std::vector<std::string>& failing() const { return m_failing; }
+
         /// A counter that changes when files() does.
         uint64_t filesRevision() const { return m_filesRevision; }
+
+        /**
+         * @brief The name of every asset of the project, loaded or not.
+         *
+         * An asset of a file that is gone is left out, once a look has listed the files.
+         *
+         * @param type The kind of the assets.
+         * @return The names, sorted.
+         */
+        std::vector<std::string> namesOf(AssetType type) const;
 
     private:
         /// A job that waits for its turn.
@@ -117,13 +130,18 @@ class EditorCook {
 
         /// What one look found.
         struct Found {
-            std::optional<std::vector<std::string>> files;       ///< Those under its assets/, sorted. None when the folder could not be read.
-            std::vector<Watched>                    changed;     ///< Loaded assets to reload, because their rows now name another cooked file.
-            size_t                                  failed = 0;  ///< Loaded assets that could not be cooked again.
+            std::optional<std::vector<std::string>> files;           ///< Those under its assets/, sorted. None when the folder could not be read.
+            std::vector<Watched>                    changed;         ///< Loaded assets to reload, because their rows now name another cooked file.
+            std::vector<std::string>                failing;         ///< As EditorCook::failing().
+            bool                                    failed = false;  ///< Whether one of them failed in this look, and not in one before.
         };
 
     private:
-        /// The loop of the thread.
+        /**
+         * @brief The loop of the thread.
+         *
+         * First it deletes what a killed program left half written among the project's files and the editor's own (WholeFileWrite::removeLeftovers).
+         */
         void run();
 
         /// Run what the finished jobs left for the main thread, in order.
@@ -173,10 +191,10 @@ class EditorCook {
 
     private:
         std::mutex              m_lock;
-        std::condition_variable m_wake;         ///< A job was added, or the object is being destroyed.
-        std::deque<Queued>      m_jobs;         ///< Oldest first.
-        std::vector<Completion> m_completions;  ///< Oldest first.
-        bool                    m_ending = false;
+        std::condition_variable m_wake;           ///< A job was added, or the object is being destroyed.
+        std::deque<Queued>      m_jobs;           ///< Oldest first.
+        std::vector<Completion> m_completions;    ///< Oldest first.
+        std::atomic<bool>       m_ending{false};  ///< Written under m_lock. A look that is running stops at its next file.
         std::thread             m_thread;
 
         // Only for the main thread.
@@ -185,6 +203,8 @@ class EditorCook {
         std::vector<Watched>     m_toReload;             ///< What the last look found changed. It waits while a play session runs or a gesture is open.
         std::vector<std::string> m_files;
         uint64_t                 m_filesRevision = 0;
+        std::vector<std::string> m_failing;
+        std::string              m_failingSays;          ///< The message on them, which goes once it is no longer true.
         std::unique_ptr<Unwraps> m_unwraps;              ///< Null before the first.
         std::future<void>        m_unwrapping;           ///< Its thread. After m_unwraps, which it reads.
 };

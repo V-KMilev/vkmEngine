@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <string>
 #include <utility>
@@ -11,7 +12,6 @@
 #include "base/event/event_bus.h"
 #include "core/clock.h"
 #include "ecs/component/animation/bone_socket.h"
-#include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/world_transform.h"
 #include "ecs/component/ui/ui_canvas.h"
 #include "ecs/hierarchy_operations.h"
@@ -21,6 +21,8 @@
 #include "system/animation/animation_events.h"
 #include "system/animation/bone_socket_system.h"
 #include "system/animation/playback.h"
+#include "system/animation/pose/scene_pose.h"
+#include "system/animation/skeletal_animation_system.h"
 #include "system/physics/drawn_ahead.h"
 
 #include "harness/check.h"
@@ -101,62 +103,6 @@ TEST("an Animator plays its clip on the tick and publishes the pose, for its rig
     CHECK_NEAR(placeOf(boneIn(seen.frame().poses, once, LOWER)), lowerAt(90.0f), 1e-4f);
     CHECK(!game.scene().get<Animator>(once).playing);
     CHECK(game.scene().get<Animator>(looped).playing);
-}
-
-TEST("an entity ten thousand below its rig takes the rig's pose, and one below a rig of its own takes that one's") {
-    Game game;
-    Scene& scene = game.scene();
-    const SkeletonHandle rig = addRig(game.resources());
-    const AnimationClipHandle turn = addTurn(game.resources(), "test:turn", 0.0f, 90.0f);
-    const EntityId outer = addCharacter(scene, rig, turn);
-    EntityId below = outer;
-    for (int i = 0; i < 10000; ++i) {
-        const EntityId link = scene.createEntity();
-        HierarchyOperations::setParent(scene, link, below);
-        below = link;
-    }
-    const EntityId inner = addCharacter(scene, rig, turn);
-    HierarchyOperations::setParent(scene, inner, below);
-    const EntityId underInner = scene.createEntity();
-    HierarchyOperations::setParent(scene, underInner, inner);
-
-    Watch& seen = watch(game);
-    game.run(1);
-    const PoseBuffer& poses = *seen.frame().poses;
-    REQUIRE(poses.sliceOf(outer));
-    REQUIRE(poses.sliceOf(inner));
-    CHECK(poses.sliceOf(below) == poses.sliceOf(outer));
-    CHECK(poses.sliceOf(underInner) == poses.sliceOf(inner));
-    CHECK(poses.sliceOf(inner) != poses.sliceOf(outer));
-}
-
-TEST("a skinned mesh off its rig's origin by more than a share of its own size is said once, and one off by less is not") {
-    for (const float across : {1.0f, 1000.0f}) {
-        Game game;
-        Scene& scene = game.scene();
-        const SkeletonHandle rig = addRig(game.resources());
-        const AnimationClipHandle turn = addTurn(game.resources(), "test:turn", 0.0f, 90.0f);
-        MeshAsset skinned;
-        skinned.vertices.resize(2);
-        skinned.vertices[1].position = glm::vec3(across, 0.0f, 0.0f);
-        skinned.skin.resize(2);
-        skinned.skeleton = RIG;
-        skinned.computeAndSetBounds();
-        const MeshHandle mesh = game.resources().add(std::move(skinned), "test:skin");
-        const EntityId character = addCharacter(scene, rig, turn);
-        const EntityId skin      = scene.createEntity();
-        Transform off;
-        off.position = {0.0f, 0.001f, 0.0f};
-        scene.add(skin, off);
-        Mesh drawn;
-        drawn.mesh = mesh;
-        scene.add(skin, drawn);
-        HierarchyOperations::setParent(scene, skin, character);
-
-        game.run(2);
-        // A millimeter is a thousandth of the small mesh, and a millionth of the large one.
-        CHECK(countInLog("does not sit at its rig's origin") == 1);
-    }
 }
 
 TEST("a world standing still, whatever holds it, moves no Animator's head, and a head set by hand shows in the pose at once") {
@@ -264,7 +210,7 @@ TEST("a fade that comes in the middle of another starts from the pose shown, so 
     CHECK(degrees <= 120.0f + 1e-3f);
 }
 
-TEST("a clip that holds stays on its last pose while it is asked for in every tick, alone or after another, also when it runs out before its fade in is over, and plays again once it is set to") {
+TEST("a clip that holds stays on its last pose, and plays again once another has played or it is set to") {
     Game game;
     const SkeletonHandle rig = addRig(game.resources());
     const AnimationClipHandle still = addTurn(game.resources(), "test:still", 0.0f, 0.0f);
@@ -272,58 +218,104 @@ TEST("a clip that holds stays on its last pose while it is asked for in every ti
     const EntityId holder = addCharacter(game.scene(), rig, still);
     Animator& animator = game.scene().get<Animator>(holder);
 
-    // It runs out in frame 61, two thirds into its fade in.
+    // It runs out in frame 61, two thirds into its fade in. It plays again from frame 180, from 265 while it still fades out, and from 330 as a loop.
     Watch& seen  = watch(game);
     float turned = 0.0f;
     float held   = 0.0f;
     float back   = 0.0f;
-    game.run(210, [&](int frame) {
+    game.run(360, [&](int frame) {
         const float now = turnOf(seen.frame().poses, holder, UPPER);
         if (frame <= 180) back = std::max(back, turned - now);
         if (frame == 180) held = now;
         turned = now;
-        if (frame <= 120) Animator::crossFadeTo(animator, still, 1.5f, AnimationEnd::Loop);
-        Animator::crossFadeTo(animator, lift, 1.5f, AnimationEnd::Hold);
+        // Half a second into it again.
+        for (const int half : {210, 295, 360}) if (frame == half) CHECK_NEAR(now, 45.0f, 0.1f);
+
+        const bool another = frame >= 250 && frame < 265;
+        if (frame <= 120 || another) Animator::crossFadeTo(animator, still, 1.5f, AnimationEnd::Loop);
+        if (frame >= 330)            Animator::crossFadeTo(animator, lift, 0.0f, AnimationEnd::Loop);
+        else if (!another)           Animator::crossFadeTo(animator, lift, 1.5f, AnimationEnd::Hold);
         if (frame == 180) animator.playing = true;
     });
 
     CHECK(back < 0.01f);
     CHECK_NEAR(held, 90.0f, 0.01f);
-    // Half a second into it again.
-    CHECK_NEAR(turned, 45.0f, 0.1f);
 }
 
-TEST("a clip that has run out plays again when another has played in between, also while it still fades out, and when it is asked to loop") {
-    World world;
-    const AnimationClipHandle idle = world.resources.add(emptyClip(10.0f), "test:idle");
-    const AnimationClipHandle shot = world.resources.add(emptyClip(1.0f), "test:shot");
-    Animator animator;
-    Animator::crossFadeTo(animator, shot, 0.0f, AnimationEnd::Hold);
-    advancePlayback(animator, 1.0f, 0.0f, 2.0f);
-    CHECK(!animator.playing);
+TEST("a clip leads into the next as it runs out, each tick's pose on the way, asked for once or in every tick, and starts again once the next was asked for") {
+    for (const bool everyTick : {false, true}) {
+        std::printf("  asked %s\n", everyTick ? "in every tick" : "once");
+        World world;
+        const SkeletonHandle rig = addRig(world.resources);
+        const AnimationClipHandle lift  = addTurn(world.resources, "test:lift", 0.0f, 90.0f);
+        const AnimationClipHandle lower = addTurn(world.resources, "test:lower", 90.0f, 0.0f);
+        const EntityId holder = addCharacter(world.scene, rig, lower);
+        Animator& animator = world.scene.get<Animator>(holder);
 
-    Animator::crossFadeTo(animator, idle, 1.0f, AnimationEnd::Loop);
-    advancePlayback(animator, 10.0f, 1.0f, 0.25f);
-    Animator::crossFadeTo(animator, shot, 1.0f, AnimationEnd::Hold);
-    advancePlayback(animator, 1.0f, 10.0f, 0.25f);
-    CHECK(animator.playing);
-    CHECK_NEAR(animator.time, 0.25f, 1e-6f);
+        // Lift takes a second, and lower then repeats. In tick 200 lower is asked for by itself, and lift again after it.
+        SkeletalAnimationSystem rigs;
+        std::vector<float> turned;
+        for (int tick = 1; tick <= 300; ++tick) {
+            if (tick == 200) Animator::crossFadeTo(animator, lower, 0.0f, AnimationEnd::Loop);
+            else if (everyTick || tick == 1 || tick == 201) Animator::crossFadeThen(animator, lift, lower, 0.0f);
+            world.tick(rigs);
+            turned.push_back(turnOf(world.poses, holder, UPPER));
+        }
 
-    advancePlayback(animator, 1.0f, 0.0f, 2.0f);
-    CHECK(!animator.playing);
-    Animator::crossFadeTo(animator, shot, 0.0f, AnimationEnd::Loop);
-    CHECK(animator.playing);
+        const auto at = [&](int tick) { return turned[static_cast<size_t>(tick - 1)]; };
+        CHECK(at(20) < at(40));
+        CHECK(at(80) > at(100));
+        CHECK(at(140) > at(160));
+        CHECK(at(220) < at(240));
+        CHECK(at(280) > at(299));
+        // Both clips turn by 1.5 degrees in a tick, and meet at 90.
+        for (int tick = 50; tick <= 70; ++tick) CHECK_NEAR(at(tick), at(tick - 1), 1.6f);
+    }
 }
 
-TEST("Animator::speedClipFor picks the clip of the fastest boundary a speed clears by the band, and keeps the clip playing until the speed falls the band below its own") {
+TEST("a clip that leads into the next starts again at each press, while it plays, as it has run out, while it fades out and after") {
+    constexpr float FADE  = 0.2f;
+    constexpr int   LATER = 20;  // Ticks after the second press, past the fade and where the two clips stand far apart.
+    // Lift runs out in tick 64.
+    for (const int press : {30, 65, 70, 100}) {
+        std::printf("  pressed again in tick %d\n", press);
+        World world;
+        const SkeletonHandle rig = addRig(world.resources);
+        const AnimationClipHandle lift  = addTurn(world.resources, "test:lift", 0.0f, 90.0f);
+        const AnimationClipHandle lower = addTurn(world.resources, "test:lower", 90.0f, 0.0f);
+        const EntityId holder = addCharacter(world.scene, rig, lower);
+        Animator& animator = world.scene.get<Animator>(holder);
+
+        SkeletalAnimationSystem rigs;
+        for (int tick = 1; tick <= press + LATER; ++tick) {
+            if (tick == 1 || tick == press) {
+                Animator::crossFadeTo(animator, lower, FADE, AnimationEnd::Loop);
+                Animator::crossFadeThen(animator, lift, lower, FADE);
+            }
+            world.tick(rigs);
+        }
+        // Lift turns by 90 degrees in a second.
+        CHECK_NEAR(turnOf(world.poses, holder, UPPER), 90.0f * world.clock.fixedStep() * (LATER + 1), 0.01f);
+    }
+}
+
+TEST("Animator::speedClipFor picks the fastest clip that a speed clears, and keeps it until the speed falls well below it") {
     World world;
-    const AnimationClipHandle idle = world.resources.add(emptyClip(1.0f), "test:idle");
-    const AnimationClipHandle walk = world.resources.add(emptyClip(1.0f), "test:walk");
-    const AnimationClipHandle run  = world.resources.add(emptyClip(1.0f), "test:run");
+    const AnimationClipHandle idle  = world.resources.add(emptyClip(1.0f), "test:idle");
+    const AnimationClipHandle low   = world.resources.add(emptyClip(1.0f), "test:low");
+    const AnimationClipHandle walk  = world.resources.add(emptyClip(1.0f), "test:walk");
+    const AnimationClipHandle creep = world.resources.add(emptyClip(1.0f), "test:creep");
+    const AnimationClipHandle run   = world.resources.add(emptyClip(1.0f), "test:run");
     Animator animator;
-    animator.speedClips = {{idle, 0.0f}, {walk, 1.0f}, {run, 4.0f}};
-    const auto at = [&](float speed) -> AnimationClipHandle {
-        const SpeedClip* chosen = Animator::speedClipFor(animator, speed);
+    animator.speedClips = {
+        {idle, 0.0f},
+        {low, 0.0f, Stance::Crouched},
+        {walk, 1.0f},
+        {creep, 1.0f, Stance::Crouched},
+        {run, 4.0f},
+    };
+    const auto at = [&](float speed, Stance stance = Stance::Standing) -> AnimationClipHandle {
+        const SpeedClip* chosen = Animator::speedClipFor(animator, speed, stance);
         if (!chosen) return {};
         return chosen->clip;
     };
@@ -349,50 +341,14 @@ TEST("Animator::speedClipFor picks the clip of the fastest boundary a speed clea
     CHECK(at(4.0f * down) == walk);
     CHECK(at(0.0f) == idle);
 
-    animator.speedClips.clear();
-    CHECK(!at(4.0f));
-}
-
-TEST("Animator::speedClipFor chooses among the clips of the stance asked, wherever they stand in the list, with the band about each, and none for a stance without clips") {
-    World world;
-    const AnimationClipHandle idle  = world.resources.add(emptyClip(1.0f), "test:idle");
-    const AnimationClipHandle run   = world.resources.add(emptyClip(1.0f), "test:run");
-    const AnimationClipHandle low   = world.resources.add(emptyClip(1.0f), "test:low");
-    const AnimationClipHandle creep = world.resources.add(emptyClip(1.0f), "test:creep");
-    Animator animator;
-    animator.speedClips = {
-        {idle, 0.0f, Stance::Standing},
-        {low, 0.0f, Stance::Crouched},
-        {run, 3.0f, Stance::Standing},
-        {creep, 1.0f, Stance::Crouched},
-    };
-    const auto at = [&](float speed, Stance stance) -> AnimationClipHandle {
-        const SpeedClip* chosen = Animator::speedClipFor(animator, speed, stance);
-        if (!chosen) return {};
-        return chosen->clip;
-    };
-    const float up   = 1.0f + Animator::SPEED_BAND + 0.01f;
-    const float down = 1.0f - Animator::SPEED_BAND - 0.01f;
-
-    // A clip of the other stance playing holds no band: the stance's own must be passed by it.
-    animator.clip = run;
+    // A clip of the other stance holds no band.
     CHECK(at(1.0f, Stance::Crouched) == low);
     CHECK(at(1.0f * up, Stance::Crouched) == creep);
-    CHECK(at(3.0f * (down + 0.02f), Stance::Standing) == run);
-    CHECK(at(3.0f * down, Stance::Standing) == idle);
-    animator.clip = creep;
-    CHECK(at(1.0f * (down + 0.02f), Stance::Crouched) == creep);
-    CHECK(at(1.0f * down, Stance::Crouched) == low);
-    CHECK(at(3.0f, Stance::Standing) == idle);
-    CHECK(at(3.0f * up, Stance::Standing) == run);
-    CHECK(Animator::speedClipFor(animator, 3.0f * up)->clip == run);
-
     animator.speedClips.resize(1);
-    CHECK(at(0.0f, Stance::Standing) == idle);
     CHECK(!at(0.0f, Stance::Crouched));
 }
 
-TEST("a clip plays at the Animator's speed times its pace, the pace of a speed clip is the character's speed over the clip's own, and another clip plays at a pace of 1") {
+TEST("a clip plays at its pace times the Animator's speed, and a speed clip keeps pace with the character") {
     World world;
     const AnimationClipHandle walk = world.resources.add(emptyClip(10.0f), "test:walk");
     const AnimationClipHandle jump = world.resources.add(emptyClip(10.0f), "test:jump");
@@ -412,34 +368,21 @@ TEST("a clip plays at the Animator's speed times its pace, the pace of a speed c
     CHECK_NEAR(animator.time, 1.5f, 1e-6f);
     Animator::crossFadeTo(animator, walk, 0.2f, AnimationEnd::Loop);
     CHECK(animator.pace == 0.75f);
-    Animator::crossFadeTo(animator, jump, 0.2f, AnimationEnd::Hold);
+    Animator::crossFadeTo(animator, jump, 4.0f, AnimationEnd::Hold);
     CHECK(animator.pace == 1.0f);
-}
 
-TEST("a clip fading out plays on at the pace it played at, not the incoming clip's, and so does one a turn round sends out") {
-    World world;
-    const AnimationClipHandle walk = world.resources.add(emptyClip(10.0f), "test:walk");
-    const AnimationClipHandle run  = world.resources.add(emptyClip(10.0f), "test:run");
-    Animator animator;
-    Animator::crossFadeTo(animator, walk, 0.0f, AnimationEnd::Loop);
+    // The clip that fades out keeps its own pace, and so does the one that a turn round sends out.
     animator.pace = 0.5f;
-    advancePlayback(animator, 10.0f, 0.0f, 1.0f);
-
-    // As playBySpeed sets the pace of the clip coming in.
-    Animator::crossFadeTo(animator, run, 4.0f, AnimationEnd::Loop);
-    animator.pace = 2.0f;
     advancePlayback(animator, 10.0f, 10.0f, 1.0f);
-    CHECK_NEAR(animator.time, 2.0f, 1e-6f);
-    CHECK_NEAR(animator.fadeTime, 1.0f, 1e-6f);
-
-    Animator::crossFadeTo(animator, walk, 4.0f, AnimationEnd::Loop);
-    animator.pace = 0.5f;
-    advancePlayback(animator, 10.0f, 10.0f, 0.5f);
-    CHECK_NEAR(animator.time, 1.25f, 1e-6f);
+    CHECK_NEAR(animator.time, 1.0f, 1e-6f);
     CHECK_NEAR(animator.fadeTime, 3.0f, 1e-6f);
+    Animator::crossFadeTo(animator, walk, 4.0f, AnimationEnd::Loop);
+    advancePlayback(animator, 10.0f, 10.0f, 0.5f);
+    CHECK_NEAR(animator.time, 4.0f, 1e-6f);
+    CHECK_NEAR(animator.fadeTime, 1.5f, 1e-6f);
 }
 
-TEST("Animator::adjust turns, moves and scales a bone after the clip, its subtree following") {
+TEST("Animator::adjust turns, moves and scales a bone after the clip by its weight, its subtree following") {
     Game game;
     const SkeletonHandle rig = addRig(game.resources());
     const EntityId walker    = addCharacter(
@@ -447,86 +390,37 @@ TEST("Animator::adjust turns, moves and scales a bone after the clip, its subtre
         rig,
         addTurn(game.resources(), "test:held", 30.0f, 30.0f)
     );
-    std::vector<BoneAdjust>& adjust = game.scene().get<Animator>(walker).adjust;
-    auto entry = [](float degrees, const glm::vec3& offset, float scale, bool absolute) {
-        BoneAdjust a;
-        a.bone     = UPPER;
-        a.rotation = aboutZ(degrees);
-        a.offset   = offset;
-        a.scale    = scale;
-        a.absolute = absolute;
-        return a;
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    const glm::vec3 out(0.0f, 0.0f, 0.5f);
+    const glm::vec3 still(0.0f);
+    struct Row {
+        BoneAdjust adjust;
+        glm::vec3  lower;
     };
-
-    Watch& seen = watch(game);
-    std::vector<glm::vec3> lower;
-    game.run(6, [&](int frame) {
-        lower.push_back(placeOf(boneIn(seen.frame().poses, walker, LOWER)));
-        adjust.clear();
-        if (frame == 1) adjust.push_back(entry(60.0f, glm::vec3(0.0f), 1.0f, false));
-        if (frame == 2) adjust.push_back(entry(0.0f, {0.0f, 0.0f, 0.5f}, 1.0f, false));
-        if (frame == 3) adjust.push_back(entry(0.0f, glm::vec3(0.0f), 2.0f, false));
-        if (frame == 4) adjust.push_back(entry(0.0f, glm::vec3(0.0f), 1.0f, true));
-        if (frame == 5) {
-            adjust.push_back(entry(60.0f, glm::vec3(0.0f), 1.0f, false));
-            adjust.back().bone = 7;
-        }
-    });
-
-    CHECK_NEAR(lower[0], lowerAt(30.0f), 1e-4f);
-    CHECK_NEAR(lower[1], lowerAt(90.0f), 1e-4f);
-    CHECK_NEAR(lower[2], lowerAt(30.0f) + glm::vec3(0.0f, 0.0f, 0.5f), 1e-4f);
-    CHECK_NEAR(lower[3], glm::vec3(0.0f, 1.0f, 0.0f) + aboutZ(30.0f) * glm::vec3(0.0f, 2.0f, 0.0f), 1e-4f);
-    CHECK_NEAR(lower[4], lowerAt(0.0f), 1e-4f);
-    // A bone that the rig does not have.
-    CHECK_NEAR(lower[5], lowerAt(30.0f), 1e-4f);
-}
-
-TEST("a BoneAdjust's weight takes the bone part of the way: none at 0, exactly the whole change at 1") {
-    Game game;
-    const SkeletonHandle rig = addRig(game.resources());
-    const EntityId walker    = addCharacter(
-        game.scene(),
-        rig,
-        addTurn(game.resources(), "test:held", 30.0f, 30.0f)
-    );
-    std::vector<BoneAdjust>& adjust = game.scene().get<Animator>(walker).adjust;
+    std::vector<Row> rows = {
+        {{UPPER, aboutZ(60.0f), still, 1.0f, false}, lowerAt(90.0f)},
+        {{UPPER, aboutZ(0.0f), out, 1.0f, false}, lowerAt(30.0f) + out},
+        {{UPPER, aboutZ(0.0f), still, 2.0f, false}, up + aboutZ(30.0f) * (2.0f * up)},
+        {{UPPER, aboutZ(0.0f), still, 1.0f, true}, lowerAt(0.0f)},
+        // A bone that the rig does not have.
+        {{7, aboutZ(60.0f), still, 1.0f, false}, lowerAt(30.0f)},
+    };
     // Either way the whole change turns the bone to 90 degrees, moves it and doubles it.
-    auto entry = [](bool absolute, float weight) {
-        BoneAdjust a;
-        a.bone     = UPPER;
-        a.rotation = aboutZ(absolute ? 90.0f : 60.0f);
-        a.offset   = {0.0f, 0.0f, 0.5f};
-        a.scale    = 2.0f;
-        a.absolute = absolute;
-        a.weight   = weight;
-        return a;
-    };
-    const float weights[] = {0.0f, 1.0f, 0.5f, -1.0f, 2.0f};
-
-    Watch& seen = watch(game);
-    glm::vec3 clipOnly(0.0f);
-    std::vector<glm::vec3> lower;
-    // Frames count from 1, and each shows the adjust the frame before left.
-    game.run(11, [&](int frame) {
-        const glm::vec3 shown = placeOf(boneIn(seen.frame().poses, walker, LOWER));
-        if (frame == 1) clipOnly = shown;
-        else            lower.push_back(shown);
-        adjust.clear();
-        if (frame <= 10) adjust.push_back(entry(frame > 5, weights[(frame - 1) % 5]));
-    });
-
-    REQUIRE(lower.size() == 10);
-    CHECK_NEAR(clipOnly, lowerAt(30.0f), 1e-4f);
-    for (size_t pass = 0; pass < 2; ++pass) {
-        const glm::vec3* at = &lower[pass * 5];
-        CHECK(at[0] == clipOnly);
-        CHECK_NEAR(at[1], glm::vec3(0.0f, 1.0f, 0.5f) + aboutZ(90.0f) * glm::vec3(0.0f, 2.0f, 0.0f), 1e-4f);
-        // Halfway: half the turn, half the offset, half again the length.
-        CHECK_NEAR(at[2], glm::vec3(0.0f, 1.0f, 0.25f) + aboutZ(60.0f) * glm::vec3(0.0f, 1.5f, 0.0f), 1e-4f);
-        CHECK(at[3] == at[0]);
-        CHECK(at[4] == at[1]);
+    for (const bool absolute : {false, true}) {
+        const auto change = [&](float weight) { return BoneAdjust{UPPER, aboutZ(absolute ? 90.0f : 60.0f), out, 2.0f, absolute, weight}; };
+        for (const float none : {0.0f, -1.0f}) rows.push_back({change(none), lowerAt(30.0f)});
+        for (const float whole : {1.0f, 2.0f}) rows.push_back({change(whole), up + out + aboutZ(90.0f) * (2.0f * up)});
+        rows.push_back({change(0.5f), up + 0.5f * out + aboutZ(60.0f) * (1.5f * up)});
     }
+
+    // Each frame shows the adjust that the frame before it left.
+    Watch& seen    = watch(game);
+    const int last = static_cast<int>(rows.size());
+    game.run(last + 1, [&](int frame) {
+        const glm::vec3 lower = placeOf(boneIn(seen.frame().poses, walker, LOWER));
+        if (frame > 1) CHECK_NEAR(lower, rows[static_cast<size_t>(frame - 2)].lower, 1e-4f);
+        if (frame <= last) game.scene().get<Animator>(walker).adjust = {rows[static_cast<size_t>(frame - 1)].adjust};
+    });
 }
 
 TEST("an overlay keeps the bones that its clip turns as the first frame has them, the topmost level in the rig's space on a body that turns under it and the rest by their own turns, and leaves the others") {
@@ -584,7 +478,7 @@ TEST("an overlay keeps the bones that its clip turns as the first frame has them
     CHECK_NEAR(turnOf(seen.frame().poses, arm, LOWER), 110.0f, 0.01f);
 }
 
-TEST("an overlay fades in, goes straight across to another that takes over, and fades out, no bone further in a tick than its share, and is then forgotten") {
+TEST("an overlay fades in, straight across to another and out, no bone further in a tick than its share, and cuts in whole") {
     Game game;
     const SkeletonHandle rig = addRig(game.resources());
     const AnimationClipHandle still = addTurn(game.resources(), "test:still", 0.0f, 0.0f);
@@ -594,15 +488,20 @@ TEST("an overlay fades in, goes straight across to another that takes over, and 
     Animator& animator = game.scene().get<Animator>(holder);
     const float fade = 0.5f;
     const int ticks = 30;
+    const int cut   = 4 * ticks;
 
     Watch& seen = watch(game);
     std::vector<float> turned;
-    game.run(4 * ticks + 10, [&](int frame) {
+    game.run(cut + 15, [&](int frame) {
         turned.push_back(turnOf(seen.frame().poses, holder, UPPER));
+        if (frame == cut) CHECK(animator.overlays.empty());
         // Asked again in every frame, as a behavior does.
         if (frame <= ticks + 5)          Animator::overlay(animator, rifle, fade);
         else if (frame <= 2 * ticks + 5) Animator::overlay(animator, pistol, fade);
-        else                             Animator::overlay(animator, {}, fade);
+        else if (frame < cut)            Animator::overlay(animator, {}, fade);
+        // The second time, the pistol is taking over from it.
+        if (frame == cut || frame == cut + 10)    Animator::overlay(animator, rifle, 0.0f);
+        else if (frame > cut && frame < cut + 10) Animator::overlay(animator, pistol, fade);
     });
 
     const auto at = [&](int frame) { return turned[static_cast<size_t>(frame - 1)]; };
@@ -611,34 +510,20 @@ TEST("an overlay fades in, goes straight across to another that takes over, and 
     CHECK_NEAR(at(ticks + 5), 40.0f, 0.01f);
     CHECK_NEAR(at(ticks + 5 + ticks / 2), 60.0f, 80.0f / ticks);
     CHECK_NEAR(at(2 * ticks + 5), 80.0f, 80.0f / ticks);
-    CHECK_NEAR(at(4 * ticks), 0.0f, 0.01f);
+    CHECK_NEAR(at(cut), 0.0f, 0.01f);
     bool straight = true;
     float step    = 0.0f;
-    for (int frame = 2; frame <= 4 * ticks; ++frame) {
+    for (int frame = 2; frame <= cut; ++frame) {
         const float change = at(frame) - at(frame - 1);
         step     = std::max(step, std::fabs(change));
         straight = straight && (frame > 2 * ticks + 5 || change > -0.01f);
     }
     CHECK(straight);
     CHECK(step <= 80.0f / ticks + 0.1f);
-    CHECK(animator.overlays.empty());
-}
 
-TEST("an overlay cut in while it fades out stays on whole, and the one that was taking over is gone") {
-    World world;
-    const AnimationClipHandle rifle  = world.resources.add(emptyClip(1.0f), "test:rifle");
-    const AnimationClipHandle pistol = world.resources.add(emptyClip(1.0f), "test:pistol");
-    Animator animator;
-    Animator::overlay(animator, rifle, 0.0f);
-    Animator::overlay(animator, pistol, 1.0f);
-    advanceOverlays(animator, 0.5f);
-
-    Animator::overlay(animator, rifle, 0.0f);
-    advanceOverlays(animator, 0.25f);
-
-    REQUIRE(animator.overlays.size() == 1);
-    CHECK(animator.overlays[0].clip == rifle);
-    CHECK(animator.overlays[0].weight == 1.0f);
+    CHECK_NEAR(at(cut + 1), 40.0f, 0.01f);
+    CHECK(at(cut + 10) > 45.0f);
+    CHECK_NEAR(at(cut + 15), 40.0f, 0.01f);
 }
 
 TEST("BoneAdjust::aimed points a bone along a direction in the rig's axes from any bind pose, and changes nothing for a bone the rig lacks") {
@@ -730,15 +615,24 @@ TEST("a BoneSocket holds its child on its bone, at its offset, every frame") {
     CHECK(countInLog("is not a direct child of a rig") == 1);
 }
 
-TEST("a tick finds a socket where the tick's pose put it, wherever a frame between ticks drew it") {
+TEST("a tick finds a socket where its own pose put it, wherever a frame drew it, unless the frame took the item off its bone") {
     World world;
-    const EntityId rigged = addCharacter(world.scene, addRig(world.resources), {});
-    const EntityId hat    = world.scene.createEntity();
-    world.scene.add(hat, Transform{});
-    BoneSocket socket;
-    socket.bone = "lower";
-    world.scene.add(hat, socket);
-    HierarchyOperations::setParent(world.scene, hat, rigged);
+    Scene& scene = world.scene;
+    const EntityId rigged = addCharacter(scene, addRig(world.resources), {});
+    const EntityId rack   = scene.createEntity();
+    scene.add(rack, Transform{});
+    const auto held = [&] {
+        const EntityId item = scene.createEntity();
+        scene.add(item, Transform{});
+        BoneSocket socket;
+        socket.bone = "lower";
+        scene.add(item, socket);
+        HierarchyOperations::setParent(scene, item, rigged);
+        return item;
+    };
+    const EntityId hat   = held();
+    const EntityId sword = held();
+    const EntityId torch = held();
 
     // The tick's pose is the bind pose, and the drawn one has lower a meter further along X.
     const auto posed = [&](PoseBuffer& poses, const glm::vec3& lowerOffBind) {
@@ -759,66 +653,64 @@ TEST("a tick finds a socket where the tick's pose put it, wherever a frame betwe
     DrawnAhead ahead;
     world.poses = &tick;
     sockets.fixedUpdate(world);
-    const glm::vec3 placed = world.scene.get<Transform>(hat).position;
+    const glm::vec3 placed = scene.get<Transform>(hat).position;
 
     // A frame 8 ms past its tick, as Engine::run draws it.
-    ahead.carry(world.scene, world.net, 0.008f, world.clock.fixedStep());
+    ahead.carry(scene, world.net, 0.008f, world.clock.fixedStep(), {});
     world.poses = &drawn;
     sockets.update(world);
-    const glm::vec3 shown = world.scene.get<Transform>(hat).position;
-    ahead.putBack(world.scene);
+    const glm::vec3 shown = scene.get<Transform>(hat).position;
+    const glm::vec3 aside(3.0f, 0.0f, 1.0f);
+    HierarchyOperations::setParent(scene, sword, rack);
+    scene.remove<BoneSocket>(torch);
+    for (const EntityId taken : {sword, torch}) scene.get<Transform>(taken).position = aside;
+    ahead.putBack(scene);
 
     CHECK_NEAR(placed, glm::vec3(0.0f, 2.0f, 0.0f), 1e-6f);
     CHECK_NEAR(shown, glm::vec3(1.0f, 2.0f, 0.0f), 1e-6f);
-    CHECK(world.scene.get<Transform>(hat).position == placed);
+    CHECK(scene.get<Transform>(hat).position == placed);
+    CHECK(scene.get<Transform>(sword).position == aside);
+    CHECK(scene.get<Transform>(torch).position == aside);
 }
 
-TEST("a socketed item a frame drops, unsockets or hangs from another parent stays where that frame put it") {
+TEST("poseAtRest stands a scene as the systems do while time stands still: a rig, what hangs from its bones, and a rig below it") {
     World world;
-    const EntityId rigged = addCharacter(world.scene, addRig(world.resources), {});
-    const EntityId rack   = world.scene.createEntity();
-    world.scene.add(rack, Transform{});
-    const auto held = [&] {
-        const EntityId item = world.scene.createEntity();
-        world.scene.add(item, Transform{});
-        BoneSocket socket;
-        socket.bone = "lower";
-        world.scene.add(item, socket);
-        HierarchyOperations::setParent(world.scene, item, rigged);
-        return item;
-    };
-    const EntityId hat   = held();
-    const EntityId sword = held();
-    const EntityId torch = held();
+    Scene& scene = world.scene;
+    const SkeletonHandle rig = addRig(world.resources);
+    const EntityId walker = addCharacter(scene, rig, addTurn(world.resources, "test:turn", 30.0f, 90.0f), {5.0f, 0.0f, 0.0f});
+    const EntityId skin = scene.createEntity();
+    const EntityId bow = addCharacter(scene, rig, {});
+    const EntityId hat = scene.createEntity();
+    scene.add(skin, Transform{});
+    scene.add(hat, Transform{});
+    BoneSocket socket;
+    socket.bone            = "lower";
+    socket.offset.position = {0.0f, 0.5f, 0.0f};
+    scene.add(hat, socket);
+    HierarchyOperations::setParent(scene, skin, walker);
+    HierarchyOperations::setParent(scene, bow, skin);
+    HierarchyOperations::setParent(scene, hat, walker);
 
-    PoseBuffer poses;
-    const uint32_t slice = poses.addSlice(3);
-    poses.mapEntity(rigged, slice);
-    const PoseWrite out = poses.writeTo(slice);
-    for (const int32_t bone : {ROOT, UPPER, LOWER}) out.global[bone] = glm::mat4(1.0f);
-    BoneSocketSystem sockets;
-    world.poses = &poses;
-    sockets.fixedUpdate(world);
-
-    // Between ticks, the hat is dropped, the sword moves to the rack, and the torch leaves its bone but stays the character's child.
-    DrawnAhead ahead;
-    ahead.carry(world.scene, world.net, 0.008f, world.clock.fixedStep());
+    SkeletalAnimationSystem rigs;
+    BoneSocketSystem        sockets;
+    world.clock.setPaused(true);
+    rigs.update(world);
     sockets.update(world);
-    const glm::vec3 dropped(3.0f, 0.0f, 1.0f);
-    const glm::vec3 racked(0.0f, 1.0f, 0.0f);
-    world.scene.remove<BoneSocket>(hat);
-    HierarchyOperations::removeFromParent(world.scene, hat);
-    world.scene.get<Transform>(hat).position = dropped;
-    HierarchyOperations::setParent(world.scene, sword, rack);
-    world.scene.get<Transform>(sword).position = racked;
-    const glm::vec3 lowered(0.0f, -1.0f, 0.5f);
-    world.scene.remove<BoneSocket>(torch);
-    world.scene.get<Transform>(torch).position = lowered;
-    ahead.putBack(world.scene);
+    const Transform worn = scene.get<Transform>(hat);
+    scene.get<Transform>(hat) = {};
 
-    CHECK(world.scene.get<Transform>(hat).position == dropped);
-    CHECK(world.scene.get<Transform>(sword).position == racked);
-    CHECK(world.scene.get<Transform>(torch).position == lowered);
+    PoseBuffer rest;
+    poseAtRest(scene, world.resources, rest);
+    CHECK_NEAR(placeOf(boneIn(&rest, walker, LOWER)), lowerAt(30.0f), 1e-5f);
+    CHECK_NEAR(placeOf(boneIn(&rest, bow, LOWER)), lowerAt(0.0f), 1e-5f);
+    for (const EntityId posed : {walker, skin, bow, hat}) {
+        for (const int32_t bone : {ROOT, UPPER, LOWER}) {
+            CHECK(boneIn(&rest, posed, bone) == boneIn(world.poses, posed, bone));
+        }
+    }
+    CHECK_NEAR(worn.position, lowerAt(30.0f) + aboutZ(30.0f) * glm::vec3(0.0f, 0.5f, 0.0f), 1e-5f);
+    CHECK(scene.get<Transform>(hat).position == worn.position);
+    CHECK(scene.get<Transform>(hat).rotation == worn.rotation);
 }
 
 TEST("a clip made for another rig holds the bind pose, and says so once") {

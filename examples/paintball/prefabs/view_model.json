@@ -121,7 +121,12 @@
       "components": {
         "Mesh": {
           "castShadows": true,
-          "material": "assets/materials/jersey_red.material",
+          "color": [
+            0.8,
+            0.05,
+            0.04
+          ],
+          "material": "assets/materials/jersey.material",
           "mesh": "assets/arms/arms.glb:mesh0",
           "movable": true,
           "seenBy": "Viewmodel"
@@ -155,6 +160,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/arms_glove.material",
           "mesh": "assets/arms/arms.glb:mesh1",
           "movable": true,
@@ -189,6 +199,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/pod.material",
           "mesh": "assets/arms/arms.glb:mesh2",
           "movable": true,
@@ -244,6 +259,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/marker.material",
           "mesh": "assets/models/marker/marker.gltf:mesh0",
           "movable": true,
@@ -278,6 +298,11 @@
       "components": {
         "Mesh": {
           "castShadows": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/marker_smoked.material",
           "mesh": "assets/models/marker/marker.gltf:mesh2",
           "movable": true,
@@ -352,6 +377,7 @@
           "drag": 7.0,
           "emission": 0.0,
           "emitting": false,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.5,
@@ -417,7 +443,8 @@
           "texture": "",
           "trailLength": 0.3,
           "turbulence": 0.0,
-          "turbulenceScale": 1.0
+          "turbulenceScale": 1.0,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -519,6 +546,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/marker.material",
           "mesh": "assets/models/marker/marker.gltf:mesh1",
           "movable": true,

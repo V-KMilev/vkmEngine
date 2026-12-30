@@ -5,7 +5,6 @@
 #include <glm/glm.hpp>
 
 #include "base/math/aabb.h"
-#include "system/loading/loading_palette.h"
 #include "system/render/editor_render_hooks.h"
 
 namespace Vkm::Engine {
@@ -14,14 +13,14 @@ struct TextureAsset;
 
 /// What is around a preview's meshes, and what lights them.
 enum class PreviewBackground : uint8_t {
-    Dark,  ///< The studio, in the editor's own dark color.
+    Dark,  ///< The studio, in a dark gray that sets dark things off.
     Gray,  ///< The studio, in a mid gray.
     Sky,   ///< The scene's baked sky and its sun. Dark until the sky is baked.
 
     Count
 };
 
-inline constexpr uint32_t PREVIEW_SHADE = LoadingPalette::SHADE;  ///< The loading screen's shade, at the edges of the Dark backdrop.
+inline constexpr uint32_t PREVIEW_SHADE = 0x252629;  ///< The Dark backdrop at its edges, and what the picture of a texture or a sound stands on.
 
 inline constexpr uint32_t CHECKER_DARK  = 0x4E4E54;  ///< One color of the checkerboard behind a transparent texture.
 inline constexpr uint32_t CHECKER_LIGHT = 0x6E6E74;  ///< The other color.

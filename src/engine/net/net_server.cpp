@@ -12,12 +12,17 @@
 #include "vkm_log/logger.h"
 
 #include "base/container/slot_allocator.h"
+#include "ecs/component/physics/character_controller.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/scene/name.h"
+#include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
+#include "ecs/settings/physics_settings.h"
+#include "ecs/settings/weather_course.h"
 #include "io/project/tick_rate.h"
 #include "net/latency/command_buffer.h"
 #include "net/latency/command_packet.h"
+#include "net/latency/ground.h"
 #include "net/latency/pacing.h"
 #include "net/latency/timing.h"
 #include "net/message_bodies.h"
@@ -28,6 +33,34 @@
 #include "net/wire/schema.h"
 
 namespace Vkm::Engine {
+
+namespace {
+
+// A slot past the last that a client makes is left out, which NetSnapshotStats::entitiesUnmade reports.
+uint32_t sayableSlot(EntityId entity) {
+    return entity.slot() <= SlotAllocator::MAX_CLAIMED_INDEX ? entity.slot() : 0u;
+}
+
+// The body that carries who stands on `ground`, and that their own end draws later than this end has it. That end simulates a loose body itself, so for one the answer is what holds it up.
+EntityId carrierOf(const Scene& scene, EntityId ground) {
+    for (size_t left = scene.count<Rigidbody>(); left > 0; --left) {
+        const Rigidbody* body = scene.tryGet<Rigidbody>(ground);
+        if (!body || body->motion == Physics::Motion::Static || movesAtEachEnd(scene, ground)) return {};
+        if (body->motion == Physics::Motion::Kinematic || scene.has<CharacterController>(ground)) return ground;
+        // One that floats or flies touches nothing but what lies on it.
+        ground = body->supportNormal.y > 0.0f ? body->supportBody : EntityId{};
+    }
+    return {};
+}
+
+// Whether a character off its ground for `seconds` has been so for longer than a jump takes to come down as high as it began.
+bool isJumpOver(const Scene& scene, const CharacterController& walk, float seconds) {
+    // Not what pulls this character, as a game eases that for one that glides.
+    const float pull = -scene.physics().gravity.y;
+    return pull <= 0.0f || seconds * pull > 2.0f * walk.jumpSpeed;
+}
+
+} // namespace
 
 // Made anew for each player. State left over would describe changes to a world that the next one never had.
 struct NetServer::Seat {
@@ -44,6 +77,10 @@ struct NetServer::Seat {
     PlayerId         id   = NO_PLAYER;         ///< Never NO_PLAYER once the seat is made.
     EntityId         entity;                   ///< Null while the player drives nothing.
 
+    EntityId ground;         ///< What carries its character (carrierOf), found from what that stands on, and for as long as a jump lasts from what it left. Null for none.
+    uint32_t stoodTick = 0;  ///< The last tick in which it stood there.
+    uint8_t  teleports = 0;  ///< Its body's Rigidbody::teleports then.
+
     uint8_t driveGeneration = 0;  ///< Counts the entities it was given to drive. A client begins at zero, with none.
 
     bool toldGone      = false;  ///< That what this player drove is gone.
@@ -51,6 +88,9 @@ struct NetServer::Seat {
     bool toldMalformed = false;  ///< Once, as the player decides how often it sends.
 
     uint8_t worldGeneration = 0;  ///< Of the world this client last said it has loaded.
+
+    uint32_t weather   = 0;  ///< Which weather of the world its snapshots say or said (WeatherForecast::changes); 0 for none yet.
+    uint64_t weatherIn = 0;  ///< The first snapshot that said it (NetBaseline::Pending::order), or 0 once the client has confirmed one that did.
 
     double   renderTick    = 0.0;  ///< The server tick this client was drawing when it had just made the command of tick drewAtCommand.
     uint32_t drewAtCommand = 0;    ///< The client tick of the newest command in the packet that said so.
@@ -87,14 +127,41 @@ void NetServer::beginTick(uint32_t tick) {
 }
 
 void NetServer::endTick(const Scene& scene, uint32_t tick) {
-    // Only players are rewound.
-    for (const auto& seat : m_seats) {
-        const Transform* at = scene.tryGet<Transform>(seat->entity);
-        if (!at) continue;
-        const Rigidbody* body  = scene.tryGet<Rigidbody>(seat->entity);
+    // Only players are rewound, and what carries the one who shoots.
+    const auto record = [&](EntityId entity) {
+        const Transform* at = scene.tryGet<Transform>(entity);
+        if (!at) return true;
+        const Rigidbody* body  = scene.tryGet<Rigidbody>(entity);
         const uint8_t    jumps = body ? body->teleports : uint8_t{0};
-        m_rewind.record(seat->entity, tick, at->position, at->rotation, jumps);
+        m_rewind.record(entity, tick, at->position, at->rotation, jumps);
+        return true;
+    };
+    for (const auto& seat : m_seats) {
+        record(seat->entity);
+        followGround(scene, *seat, tick);
+        HierarchyOperations::forSelfAndAncestors(scene, seat->ground, record);
     }
+    m_rewind.dropGone(tick);
+}
+
+void NetServer::followGround(const Scene& scene, Seat& seat, uint32_t tick) {
+    const CharacterController* walk = scene.tryGet<CharacterController>(seat.entity);
+    const Rigidbody* body = scene.tryGet<Rigidbody>(seat.entity);
+    // One with a parent is said as it counts from that, so nothing else carries it.
+    if (!walk || !body || HierarchyOperations::parentOf(scene, seat.entity)) {
+        seat.ground = {};
+        return;
+    }
+    const bool  jumped = std::exchange(seat.teleports, body->teleports) != body->teleports;
+    const float off    = static_cast<float>(tick - seat.stoodTick) / static_cast<float>(m_game.tickRate);
+    if (walk->groundEntity || jumped) {
+        seat.ground    = walk->groundEntity;
+        seat.stoodTick = tick;
+    } else if (isJumpOver(scene, *walk, off)) {
+        // Who climbs or flies on does not come down on it.
+        seat.ground = {};
+    }
+    seat.ground = carrierOf(scene, seat.ground);
 }
 
 const InputCommand* NetServer::commandFor(EntityId entity) const {
@@ -129,9 +196,8 @@ bool NetServer::letDrive(PlayerId player, EntityId entity) {
 }
 
 void NetServer::drive(Seat& seat, EntityId entity) {
-    // Another player may drive it next.
-    m_rewind.forget(seat.entity);
     seat.entity = entity;
+    seat.ground = {};
     ++seat.driveGeneration;
     // Not dropped, as the client counts on the ticks it has sent.
     seat.commands.clearInput();
@@ -143,7 +209,11 @@ void NetServer::forgetWorld() {
     m_rewound.clear();
 
     // The baselines are keyed by entity id too.
-    for (auto& seat : m_seats) seat->baseline.clear();
+    for (auto& seat : m_seats) {
+        seat->baseline.clear();
+        seat->ground  = {};
+        seat->weather = 0;
+    }
 }
 
 void NetServer::receive(Scene& scene, ResourceManager& resources) {
@@ -166,7 +236,9 @@ void NetServer::receive(Scene& scene, ResourceManager& resources) {
 }
 
 void NetServer::readPayload(Seat& seat) {
-    for (uint16_t sequence : m_event.acknowledged) seat.baseline.confirm(sequence);
+    for (uint16_t sequence : m_event.acknowledged) {
+        if (seat.baseline.confirm(sequence) >= seat.weatherIn) seat.weatherIn = 0;
+    }
     // An empty payload is a keep-alive.
     if (m_event.bytes.empty()) return;
 
@@ -376,7 +448,8 @@ void NetServer::sendWorld(Seat& seat) {
 }
 
 void NetServer::changeWorld(Scene& scene, ResourceManager& resources) {
-    if (!isProjectJsonPath(m_game.worldPath)) {
+    const bool hasFile = isProjectJsonPath(m_game.worldPath);
+    if (!hasFile) {
         LOG_ERROR(
             "The world was replaced with no scene its players can be told to load ('%s'); they are let go",
             m_game.worldPath.c_str()
@@ -394,10 +467,16 @@ void NetServer::changeWorld(Scene& scene, ResourceManager& resources) {
         Seat& seat = *m_seats[i];
         // The client has the world as it was loaded, so it must be told which of those entities are gone.
         for (const EntityId loaded : m_game.loaded) seat.baseline.seed(loaded);
-        const EntityId entity = isProjectJsonPath(m_game.worldPath) ? spawnFor(scene, resources, seat.id) : EntityId{};
+        const EntityId entity = hasFile ? spawnFor(scene, resources, seat.id) : EntityId{};
         if (!entity) {
             const Network::PeerId peer = seat.peer;
-            dropSeat(scene, resources, peer, "it has no place in the new world");
+            // With no scene to go to, the game never said that it has no place for this one.
+            if (hasFile) {
+                Network::BitWriter writer(m_payload, Network::MAX_PAYLOAD);
+                writeKind(writer, NetMessage::Declined);
+                sendPayload(seat, writer);
+            }
+            dropSeat(scene, resources, peer, hasFile ? "it has no place in the new world" : "the new world has no scene file that it could be told to load");
             m_host.drop(peer);
             continue;
         }
@@ -421,7 +500,6 @@ void NetServer::dropSeat(Scene& scene, ResourceManager& resources, Network::Peer
     LOG_INFO("Player %u left: %s", seat.id, why);
     const EntityId entity = scene.isAlive(seat.entity) ? seat.entity : EntityId{};
     m_despawn(scene, resources, seat.id, entity);
-    m_rewind.forget(seat.entity);
     // Their messages go too, as DespawnPlayer has already run.
     const PlayerId id = seat.id;
     const auto theirs = [id](const PlayerMessageEvent& said) { return said.player == id; };
@@ -546,12 +624,17 @@ NetSnapshotStats NetServer::sendSnapshot(Scene& scene, Seat& seat, uint32_t tick
     SnapshotHeader header;
     header.worldGeneration = m_worldGeneration;
     header.driveGeneration = seat.driveGeneration;
-    // A client makes no entity past this slot, which NetSnapshotStats::entitiesUnmade reports.
-    if (seat.entity.slot() <= SlotAllocator::MAX_CLAIMED_INDEX) header.slot = seat.entity.slot();
+    header.slot            = sayableSlot(seat.entity);
+    header.ground          = sayableSlot(seat.ground);
     header.serverTick      = tick;
     header.confirmedTick   = seat.commands.newestRunTick();
     header.heard           = seat.commands.heardTick();
     header.lowWater        = seat.commands.settle();
+    const WeatherForecast* forecast = scene.findState<WeatherForecast>();
+    if (forecast && std::exchange(seat.weather, forecast->changes) != forecast->changes) {
+        seat.weatherIn = seat.baseline.nextOrder();
+    }
+    if (forecast && seat.weatherIn != 0) header.weather = forecast->course;
     writeKind(writer, NetMessage::Snapshot);
     header.write(writer);
 
@@ -609,25 +692,34 @@ void NetServer::rewind(Scene& scene, EntityId shooter) {
     // The client only claims this moment. One outside the poses remembered gets the nearest of them.
     const double drawn = firing->renderTick - queued;
 
-    const auto rewindOne = [&](EntityId entity) {
-        if (entity == shooter) return;
-        Transform* at = scene.tryGet<Transform>(entity);
-        if (!at) return;
-
-        glm::vec3 position;
-        glm::quat rotation;
-        if (!m_rewind.poseAt(entity, drawn, position, rotation)) return;
-
-        m_rewound.push_back({entity, *at});
-        at->position = position;
-        at->rotation = rotation;
+    const auto poseAt = [this](double tick) {
+        return [this, tick](EntityId part, Transform& at) { m_rewind.poseAt(part, tick, at.position, at.rotation); };
     };
-    for (const auto& seat : m_seats) rewindOne(seat->entity);
+    const auto rewindOne = [&](EntityId entity) {
+        Transform* at = scene.tryGet<Transform>(entity);
+        if (!at) return true;
+        m_rewound.push_back({entity, *at});
+        poseAt(drawn)(entity, *at);
+        return true;
+    };
+
+    // The shooter's own end drew it on its ground, and that where it was then.
+    const glm::mat4 now  = groundPose(scene, firing->ground, poseAt(std::numeric_limits<double>::max()));
+    const glm::mat4 then = groundPose(scene, firing->ground, poseAt(drawn));
+    if (Transform* at = scene.tryGet<Transform>(shooter)) {
+        m_rewound.push_back({shooter, *at});
+        at->position = glm::vec3(carriedAlong(now, then) * glm::dvec4(at->position, 1.0));
+    }
+    HierarchyOperations::forSelfAndAncestors(scene, firing->ground, rewindOne);
+    for (const auto& seat : m_seats) {
+        if (seat->entity != shooter) rewindOne(seat->entity);
+    }
 }
 
 void NetServer::restore(Scene& scene) {
-    for (const Rewound& was : m_rewound) {
-        if (Transform* at = scene.tryGet<Transform>(was.entity)) *at = was.transform;
+    // The last first, as another player can be the shooter's ground and so be in it twice.
+    for (auto was = m_rewound.rbegin(); was != m_rewound.rend(); ++was) {
+        if (Transform* at = scene.tryGet<Transform>(was->entity)) *at = was->transform;
     }
     m_rewound.clear();
 }

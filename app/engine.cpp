@@ -2,6 +2,7 @@
 
 #include "engine.h"
 
+#include <algorithm>
 #include <chrono>
 
 #include "vkm_log/assert.h"
@@ -19,6 +20,8 @@
 #include "core/project_boot.h"
 #include "core/services.h"
 #include "debug/draw/debug_draw.h"
+#include "system/animation/animation_system.h"
+#include "system/physics/character_controller_system.h"
 #include "system/physics/drawn_ahead.h"
 #include "system/ui/ui_system.h"
 
@@ -41,16 +44,17 @@ constexpr bool SHOWS_DEBUG_DRAWING = true;
 } // namespace
 
 struct Engine::Parts {
-    Services   services;
-    DebugDraw  debug;       ///< What FrameContext::debug points to in a host that shows frames.
-    DrawnAhead drawnAhead;
+    Services               services;
+    DebugDraw              debug;     ///< What FrameContext::debug points to in a host that shows frames.
+    DrawnAhead             drawnAhead;
+    std::vector<DrawnPose> animated;  ///< What the Animations and the CharacterEyes move, for drawnAhead.
 };
 
 Engine::Engine()
     : m_parts(std::make_unique<Parts>())
     , m_frame(m_parts->services)
 {
-    m_spawnLane.add(m_spawns, 0, "Net/Spawns");
+    m_spawnLane.add({*this, &Engine::nextSpawn, &Engine::buildSpawn}, 0, "Net/Spawns");
 }
 
 Engine::~Engine() {
@@ -153,7 +157,8 @@ void Engine::readInputs() {
 
     // The input is read once, so that everybody who reads it in this frame sees the same.
     const HostChrome& chrome = m_frame.chrome;
-    m_frame.input.update(m_frame.device, chrome.capturePointer, chrome.captureKeyboard);
+    m_frame.input.update(chrome.hands ? *chrome.hands : m_frame.device, chrome.capturePointer, chrome.captureKeyboard);
+    if (chrome.hands) chrome.hands->endFrame();
 
     // The direction in which the player looked in the last frame. A tick steers by the view that the player saw when giving the input (BehaviorBase::alongView).
     const EntityId eye = m_frame.camera.of(m_frame.scene);
@@ -167,7 +172,7 @@ void Engine::replayTicks() {
     m_parts->debug.setMuted(true);
     for (const InputCommand& command : m_frame.net.replayCommands()) {
         PROFILE_SCOPE("Replay");
-        m_frame.net.beginReplayTick(command);
+        m_frame.net.beginReplayTick(m_frame.scene, command);
         for (auto& stage : m_systemsByStage) {
             for (auto& system : stage) {
                 if (system->isReplayed()) system->fixedUpdate(m_frame);
@@ -197,8 +202,8 @@ void Engine::runTicks() {
         PROFILE_SCOPE("FixedUpdate");
         ticked = true;
         m_parts->debug.beginTick();
-        m_frame.input.beginTick(m_frame.clock.tick());
-        m_frame.net.beginTick(m_frame.clock.tick(), m_frame.input.command());
+        m_frame.input.beginTick(m_frame.clock.tick(), m_frame.cursor.menu);
+        m_frame.net.beginTick(m_frame.clock.tick(), m_frame.input.command(), m_frame.clock.ticksToFrame());
         runStages(&System::fixedUpdate);
 
         // Kept, so that it can be compared with the server's answer.
@@ -219,8 +224,8 @@ void Engine::readyTick() {
 
     // See docs/core/frame.md, "The fixed step".
     const bool awaited = ticksWait(m_frame.scene, m_frame.resources);
-    const bool unseen  = m_frame.readiness.compiling() && m_frame.net.isOffline();
-    m_frame.clock.setWorldWaiting(awaited || unseen);
+    const bool unseen  = m_frame.readiness.compiling() || m_frame.sceneChange.waitsToBeSeen();
+    m_frame.clock.setWorldWaiting(awaited || (unseen && m_frame.net.isOffline()));
 }
 
 void Engine::runFrameStages() {
@@ -228,7 +233,9 @@ void Engine::runFrameStages() {
     const NetSession::Drawn drawn(m_frame.net, m_frame.scene, m_frame.clock.deltaTime());
 
     const float ahead = m_frame.window ? m_frame.clock.secondsPastTick() : 0.0f;
-    m_parts->drawnAhead.carry(m_frame.scene, m_frame.net, ahead, m_frame.clock.fixedStep());
+    AnimationSystem::gatherDrawnPoses(m_frame.scene, m_frame.net, ahead, m_parts->animated);
+    CharacterControllerSystem::gatherDrawnEyes(m_frame.scene, ahead, m_parts->animated);
+    m_parts->drawnAhead.carry(m_frame.scene, m_frame.net, ahead, m_frame.clock.fixedStep(), m_parts->animated);
     runStages(&System::update);
     m_parts->drawnAhead.putBack(m_frame.scene);
 }
@@ -242,7 +249,9 @@ void Engine::runStages(void (System::*step)(FrameContext&)) {
         // By now the splash and the loading screen have said whether they hide the frame, and no stage has run such work yet.
         if (step == &System::update && s == static_cast<size_t>(SystemStage::Transform)) {
             const bool covered = m_frame.sceneChange.covered();
-            m_frame.work.beginFrame(m_frame.clock.frameBegan(), m_frame.refresh, covered);
+            // A game that draws more frames than the display shows would otherwise do more of such work a second, and each frame would last the longer by it.
+            const float lasts = covered ? m_frame.refresh : std::min(m_frame.refresh, m_frame.clock.deltaTime());
+            m_frame.work.beginFrame(m_frame.clock.frameBegan(), lasts, covered);
         }
 
         for (auto& system : m_systemsByStage[s]) (system.get()->*step)(m_frame);
@@ -261,7 +270,7 @@ void Engine::present() {
         m_frame.pacer.sleepUntil(m_frame.work.until());
     }
     if (Platform::Window* window = m_frame.window.get()) {
-        window->setCursorMode(m_frame.cursor.shown());
+        window->setCursorMode(m_frame.chrome.hands ? Platform::CursorMode::Normal : m_frame.cursor.shown());
 
         // The CPU waits here for a slower GPU or for the display (vsync).
         PROFILE_SCOPE("SwapBuffers");

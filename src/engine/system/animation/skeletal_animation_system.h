@@ -101,7 +101,7 @@ class SkeletalAnimationSystem : public System {
          * @brief Fill m_work with every rig whose skeleton has bones, in the order of their entity slots.
          *
          * @param ctx  Gives the scene and the assets.
-         * @param step Seconds to move the overlays' fades on by, 0 outside a tick.
+         * @param step Seconds to move the overlays' fades on by, 0 outside a tick, when no clip goes on to its next one either.
          */
         void gatherRigs(FrameContext& ctx, float step);
 

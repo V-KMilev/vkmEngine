@@ -6,6 +6,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "base/math/rotation.h"
+#include "core/frame/body_pose.h"
 #include "ecs/scene.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/component/physics/ragdoll.h"
@@ -25,13 +26,14 @@ void gatherRagdollBodies(const Scene& scene, const Ragdoll& ragdoll, std::vector
     // If the character moved since its root was pinned (Ragdoll::pinnedWorld), the bodies do not move with it.
     glm::mat4 unmoved(1.0f);
     if (ragdoll.active && ragdoll.pinned && scene.has<Transform>(ragdoll.root)) {
-        unmoved = ragdoll.pinnedWorld * HierarchyOperations::spaceOf(scene, ragdoll.root).fromWorld;
+        unmoved = ragdoll.pinnedWorld * HierarchyOperations::bodySpaceOf(scene, ragdoll.root).fromWorld;
     }
     for (const RagdollBone& bone : ragdoll.bones) {
         RagdollBodyPose& pose = out.emplace_back();
         if (!scene.has<Transform>(bone.body)) continue;
 
-        const glm::mat4 world = unmoved * HierarchyOperations::computeWorldMatrix(scene, bone.body);
+        const BodyPose  at    = worldPoseOf(scene, bone.body, scene.get<Transform>(bone.body));
+        const glm::mat4 world = unmoved * glm::translate(glm::mat4(1.0f), at.position) * glm::mat4_cast(at.rotation);
         const glm::mat4 turn  = glm::mat4_cast(Math::worldRotationOf(world));
 
         // The scale is left out, because bodyFromBone already has it.

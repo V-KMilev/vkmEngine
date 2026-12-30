@@ -26,9 +26,17 @@ The [reference](../reference/components.md#ui) gives every field.
 
 **Units.** `position` and `size` are in the canvas's reference pixels. They are scaled by the height of the view over the canvas's `referenceHeight`, so an element keeps its corner and its proportions on any screen. At a `referenceHeight` of 0 the canvas is not scaled: one of its pixels is one of the screen's.
 
+**A narrow screen.** By its height alone, a canvas on a 4:3 screen shows less of its width than on a 16:9 one, so a wide menu loses its edges. Give such a canvas a `referenceWidth`, the width that all of it needs. In a view too narrow for that width, the canvas is scaled by the width and nothing is cut. In a wider view the height decides, as before.
+
 **Size from the parent.** `relativeSize` adds a share of the parent's size to `size`. So `(1, 1)` with a `size` of zero covers the whole parent, and with a negative `size` it leaves a margin. A size below zero counts as zero.
 
-**Rows and columns.** A `UIStack` places its children one after another, in a column or a row. A hidden child takes no room, so the rest close up. The stack itself keeps its size.
+**Size from the content.** With `fit`, an element takes its width, its height or both from what is in it: its words or its children, whichever need more room. `size` is then the margin around them, so a centered label with a `size` of `(32, 16)` has 16 pixels on its left and its right, and 8 above and below. A changed word shows in its new size at once. Held by an `anchor` and a `pivot` of 1, the element grows to the left.
+
+- A text that wraps and fits its height is as high as its lines, which break at the width that the element has.
+- A child counts with its size alone. Its `position` adds nothing, and neither does its `relativeSize`, which is a share of the size that comes out.
+- An empty text is as large as its `size` alone, and a picture always keeps the size you gave it.
+
+**Rows and columns.** A `UIStack` places its children one after another, in a column or a row. A hidden child takes no room, so the rest close up. The stack keeps its own size, unless it fits its children: then it is as long as all of them, with the `spacing` between. So a line in two colors is a row that fits, of texts that fit. A stack begins at its own edge, so for a frame around a row, put the row into an element that fits it.
 
 ## Menus that pause the game
 
@@ -43,7 +51,7 @@ A pause menu is a canvas with two fields set. It needs no code but a Resume butt
 
 Save the canvas with a `Hidden` on it, so the game starts without it. Leave the `Hidden` away for a main menu over the first level: the world then stands still from its first frame, and the behaviors under the canvas still start, so they can answer its buttons.
 
-Neither field does anything while the editor holds the world, by its Pause or because the scene is only open. In a network game the world belongs to the server, so `pausesGame` does not stop it.
+Neither field does anything while the editor holds the world, by its Pause or because the scene is only open. In a network game the world belongs to the server, so `pausesGame` does not stop it. The player's character gets no keys there while the menu shows: each tick's command has every action up.
 
 **Write a menu's words while it shows.** The engine shows some menus without a call of the game's: a main menu at the world's start or on a Back, a pause menu on its `toggleAction`. Write such a menu in `onRealtimeUpdate` while it is not hidden: that runs after the Menu action and before the canvas is laid out, so the menu never shows a frame of old words. Write one that only the game opens where it calls `openMenu`.
 
@@ -119,7 +127,7 @@ A `UISetting` on a slider, a toggle or a choice ties it to one of the choices th
 | `Reflections` | 1 on, 0 off: the screen-space reflections |
 | `Bloom` | 1 on, 0 off |
 | `RenderScale` | the scene's resolution in percent of the view's, from 50 to 100 |
-| `Fullscreen` | 1 fullscreen, 0 in a window |
+| `Fullscreen` | 0 in a window, 1 fullscreen, 2 borderless ([what they are](../render/using.md)). A toggle, or a choice of two options, offers the first two |
 | `VSync` | 1 on, 0 off. On, no picture tears, and what the player does shows about two refreshes later; a player who wants a shorter latency turns it off ([from input to picture](../core/frame.md#from-input-to-picture)) |
 | `FrameCap` | frames a second at most, 0 for none; none until the player chooses. The loading screen is not held to it |
 | `ShowStats` | 1 shows each `UIStats`, 0 hides them; off until the player chooses |
@@ -185,7 +193,7 @@ For a field of another kind, the pieces are there: `input().text()` gives the ch
 
 ## The loading screen
 
-While a world is on its way in, the engine's loading screen covers it, and fades once the world is ready. This happens for a load, a restart and a server's next scene. The world already runs under it, and a behavior asks `isCovered()` whether the player can see it yet.
+While a world is on its way in, the engine's loading screen covers it, and fades once the world is ready. This happens for a load, a restart and a server's next scene. A world played alone starts under it, and then stands still until it begins to fade ([Time and pause](../script/using.md#time-and-pause)). A server's runs on there, and a behavior asks `isCovered()` whether the player can see it yet.
 
 The screen waits for what the world has from its scene file and its first tick: its assets, those of each prefab that a behavior's field names, its terrain, its light and its bakes. It does not wait for what the game loads, spawns or changes later. So load in `onStart` what else must be there when the screen lifts. A game that changes something in every frame does not keep the screen up.
 
@@ -206,4 +214,4 @@ The splash at startup is the game's too: list your logos under `splash` in `proj
 
 ## Not built
 
-A stack that grows to fit its children or spreads them, 9-slice sprites, parts of a larger picture, a scrollbar, controls beyond the slider, the toggle, the choice, the tab, the key button and the text field, selecting, copying and pasting text in a field, a field of several lines, moving the focus with the keyboard, animation of the UI, UI in the world (place a label each frame with `ScreenView::toCanvas`), a flat view to lay a canvas out in (the elements are dragged in [the scene's view](../editor/using.md#the-view)), a loading screen laid out as a canvas, and tips on the loading screen.
+A stack that spreads its children over its length, 9-slice sprites, parts of a larger picture, a scrollbar, controls beyond the slider, the toggle, the choice, the tab, the key button and the text field, selecting, copying and pasting text in a field, a field of several lines, moving the focus with the keyboard, animation of the UI, UI in the world (place a label each frame with `ScreenView::toCanvas`), a flat view to lay a canvas out in (the elements are dragged in [the scene's view](../editor/using.md#the-view)), a loading screen laid out as a canvas, and tips on the loading screen.

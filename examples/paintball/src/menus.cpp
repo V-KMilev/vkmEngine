@@ -34,6 +34,7 @@ std::string whyGone(GameNet net) {
         case NetEnd::ServerClosed:
         case NetEnd::ServerSilent:
         case NetEnd::ServerEnded:  return "THE SERVER IS GONE";
+        case NetEnd::GivenUp:      return "THE CONNECTION WAS LOST";
         default:                   return toString(net.ending());
     }
 }

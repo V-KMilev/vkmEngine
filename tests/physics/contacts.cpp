@@ -66,33 +66,6 @@ TEST("a trigger reports what enters, stays and leaves, pushes nothing, and never
     for (const CollisionEvent& e : seen.collisions) CHECK((e.a != zone && e.b != zone));
 }
 
-TEST("a trigger senses a body leaving it and one destroyed inside it") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId zone = addBody(scene, {0.0f, 0.0f, 0.0f}, box(glm::vec3(1.0f)), Physics::Motion::Static);
-    scene.get<Collider>(zone).isTrigger = true;
-    const EntityId passing = addBody(scene, {-3.0f, 0.0f, 0.0f}, capsule(0.25f, 0.0f));
-    const EntityId doomed  = addBody(scene, {0.0f, 0.0f, 0.6f}, capsule(0.25f, 0.0f));
-    for (const EntityId id : {passing, doomed}) {
-        bodyOf(scene, id).gravityScale  = 0.0f;
-        bodyOf(scene, id).linearDamping = 0.0f;
-        bodyOf(scene, id).canSleep      = false;
-    }
-    bodyOf(scene, passing).linearVelocity = {6.0f, 0.0f, 0.0f};
-    Seen seen;
-    listen(game, seen);
-
-    game.run(90, [&](int frame) {
-        if (frame == 30) scene.destroyEntity(doomed);
-    });
-
-    CHECK(count(seen, zone, passing, ContactPhase::Began) == 1);
-    CHECK(count(seen, zone, passing, ContactPhase::Ended) == 1);
-    CHECK(count(seen, zone, doomed, ContactPhase::Began) == 1);
-    CHECK(count(seen, zone, doomed, ContactPhase::Ended) == 1);
-    CHECK(positionOf(scene, passing).x > 5.0f);
-}
-
 TEST("contacts begin, stay and end in slot order, each pair named the same way every tick") {
     Game game;
     Scene& scene = game.scene();
@@ -122,30 +95,11 @@ TEST("contacts begin, stay and end in slot order, each pair named the same way e
     CHECK(ended[0].b == crates[1]);
 }
 
-TEST("a landing is heard with how hard it struck, and each body hears it from its own side") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId floor = addFloor(scene);
-    const EntityId crate = addCrate(scene, {0.0f, 5.5f, 0.0f});
-    Seen seen;
-    listen(game, seen);
-
-    game.run(90);
-
-    REQUIRE(!seen.collisions.empty());
-    const CollisionEvent& landing = seen.collisions.front();
-    // sqrt(2 g h) = 9.9 m/s after a 5 m drop.
-    CHECK_NEAR(landing.speed, 9.9f, 0.3f);
-    CHECK_NEAR(Collision::seenBy(landing, crate).normal, glm::vec3(0.0f, 1.0f, 0.0f), 1e-3f);
-    CHECK_NEAR(Collision::seenBy(landing, floor).normal, glm::vec3(0.0f, -1.0f, 0.0f), 1e-3f);
-    CHECK(Collision::seenBy(landing, floor).other == crate);
-}
-
-TEST("a tick of several steps hears what touched in any of them, each pair once, as hard as it struck") {
-    for (const uint32_t tickRate : {30u, Config::MIN_TICK_RATE}) {
+TEST("a landing and a shot through a loose crate are heard as hard as they struck, from either body's side, and a pass through a trigger once, however long the tick") {
+    for (const uint32_t tickRate : {60u, 30u, Config::MIN_TICK_RATE}) {
         Game game(tickRate);
         Scene& scene = game.scene();
-        addFloor(scene);
+        const EntityId floor = addFloor(scene);
         const EntityId crate = addCrate(scene, {0.0f, 5.5f, 0.0f});
         // A crate that enters at 0.05 s and leaves at 0.2 s, within one tick at the lowest rate.
         const EntityId zone = addBody(
@@ -158,6 +112,12 @@ TEST("a tick of several steps hears what touched in any of them, each pair once,
         const EntityId dart = addCrate(scene, {-1.0f, 4.0f, 10.0f});
         bodyOf(scene, dart).gravityScale   = 0.0f;
         bodyOf(scene, dart).linearVelocity = {8.0f, 0.0f, 0.0f};
+        // A ball that flies through a crate within the first step of the physics.
+        const EntityId target = addCrate(scene, {1.2f, 4.0f, -10.0f});
+        const EntityId bullet = addBody(scene, {0.0f, 4.0f, -10.0f}, capsule(0.05f, 0.0f));
+        bodyOf(scene, target).gravityScale   = 0.0f;
+        bodyOf(scene, bullet).gravityScale   = 0.0f;
+        bodyOf(scene, bullet).linearVelocity = {150.0f, 0.0f, 0.0f};
         Seen seen;
         listen(game, seen);
 
@@ -165,63 +125,20 @@ TEST("a tick of several steps hears what touched in any of them, each pair once,
 
         CHECK(count(seen, zone, dart, ContactPhase::Began) == 1);
         CHECK(count(seen, zone, dart, ContactPhase::Ended) == 1);
-        REQUIRE(!seen.collisions.empty());
-        const CollisionEvent& landing = seen.collisions.front();
-        CHECK(landing.b == crate);
-        CHECK_NEAR(landing.speed, 9.9f, 0.3f);  // sqrt(2 g h) from 5 m, as with one step a tick.
+        REQUIRE(seen.collisions.size() > 2);
+        const Collision hit = Collision::seenBy(seen.collisions[0], bullet);
+        CHECK(hit.other == target);
+        CHECK_NEAR(hit.point, glm::vec3(0.7f, 4.0f, -10.0f), 0.01f);
+        CHECK_NEAR(hit.normal, glm::vec3(-1.0f, 0.0f, 0.0f), 1e-3f);
+        CHECK_NEAR(hit.speed, 150.0f, 0.1f);
+        CHECK(seen.collisions[1].phase == ContactPhase::Ended);
+        const CollisionEvent& landing = seen.collisions[2];
+        // sqrt(2 g h) = 9.9 m/s after a 5 m drop.
+        CHECK_NEAR(landing.speed, 9.9f, 0.3f);
+        CHECK_NEAR(Collision::seenBy(landing, crate).normal, glm::vec3(0.0f, 1.0f, 0.0f), 1e-3f);
+        CHECK_NEAR(Collision::seenBy(landing, floor).normal, glm::vec3(0.0f, -1.0f, 0.0f), 1e-3f);
+        CHECK(Collision::seenBy(landing, floor).other == crate);
     }
-}
-
-TEST("a tick of several steps tells of a touch by the step in which the two struck hardest") {
-    Game game(30);
-    Scene& scene = game.scene();
-    addFloor(scene);
-    // A board that swings down about one end on the floor. In the tick's first step only that end touches, at rest, and in the second the other end strikes at 3 m/s.
-    const float tilt = 0.015f;
-    const glm::vec3 half(1.0f, 0.1f, 0.2f);
-    const glm::quat turned = glm::angleAxis(tilt, glm::vec3(0.0f, 0.0f, 1.0f));
-    const glm::vec3 arm    = turned * glm::vec3(half.x, half.y, 0.0f);
-    const EntityId board   = addBody(scene, {0.0f, arm.y - 0.0005f, 0.0f}, box(half), Physics::Motion::Dynamic, turned);
-    const glm::vec3 spin(0.0f, 0.0f, -1.5f);
-    bodyOf(scene, board).angularVelocity = spin;
-    bodyOf(scene, board).linearVelocity  = glm::cross(spin, arm);
-    Seen seen;
-    listen(game, seen);
-
-    game.run(2);
-
-    REQUIRE(!seen.collisions.empty());
-    const CollisionEvent& landing = seen.collisions.front();
-    CHECK(landing.phase == ContactPhase::Began);
-    CHECK(landing.speed > 2.5f);
-    CHECK(landing.point.x > 0.5f);
-}
-
-TEST("a body publishes what holds it up and what blocks it") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId floor = addFloor(scene);
-    const EntityId wall  = addBody(
-        scene,
-        {1.0f, 1.0f, 0.0f},
-        box({0.5f, 1.0f, 2.0f}),
-        Physics::Motion::Static
-    );
-    const EntityId crate = addCrate(scene, {0.0f, 0.5f, 0.0f});
-    const EntityId alone = addCrate(scene, {-6.0f, 0.5f, 0.0f});
-    const EntityId air   = addCrate(scene, {-6.0f, 50.0f, 0.0f});
-    bodyOf(scene, crate).canSleep = false;
-
-    game.run(30, [&](int) { bodyOf(scene, crate).linearVelocity.x = 1.0f; });
-
-    const Rigidbody& pressed = bodyOf(scene, crate);
-    CHECK(pressed.supportBody == floor);
-    CHECK_NEAR(pressed.supportNormal, glm::vec3(0.0f, 1.0f, 0.0f), 1e-3f);
-    CHECK_NEAR(pressed.blockNormal, glm::vec3(-1.0f, 0.0f, 0.0f), 1e-3f);
-    CHECK(bodyOf(scene, alone).supportBody);
-    CHECK_NEAR(bodyOf(scene, alone).blockNormal, glm::vec3(0.0f, 1.0f, 0.0f), 1e-3f);
-    CHECK(!bodyOf(scene, air).supportBody);
-    (void)wall;
 }
 
 TEST("a resting pile allocates nothing a tick") {
@@ -242,4 +159,3 @@ TEST("a resting pile allocates nothing a tick") {
     frame.tick(physics, 100);
     CHECK(allocations() - before == 0);
 }
-

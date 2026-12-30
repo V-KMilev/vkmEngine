@@ -35,7 +35,7 @@ class Host {
         /**
          * @brief Make the Engine with its systems.
          *
-         * In a host that plays the world of its project, this also opens the project's asset table, loads the gameplay module and gives the Engine the project.
+         * In a host that plays the world of its project, this also opens the project's asset table, deletes what a killed run left half written in the player's folder, loads the gameplay module and gives the Engine the project.
          *
          * @return False when a host that plays has no project, or no module it can load. The log says why.
          */

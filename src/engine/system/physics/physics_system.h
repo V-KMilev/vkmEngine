@@ -52,7 +52,7 @@ Physics::StepParams stepParamsOf(const PhysicsSettings& physics, float tick);
  * @param scene    Holds its collider and its controller.
  * @param id       The entity. Its slot is the body's id.
  * @param rb       Its Rigidbody.
- * @param posed    Whether it is a bone that an inactive ragdoll poses. It is then Kinematic and collides with nothing.
+ * @param inactive Whether it is one that markInactive() found. It is then Kinematic and collides with nothing.
  * @param position Where the step takes it to be.
  * @param rotation How the step takes it to be turned. Its surface turns with it.
  * @param parts    The body's own are added.
@@ -62,7 +62,7 @@ Physics::Body stepBodyOf(
     const Scene& scene,
     EntityId id,
     const Rigidbody& rb,
-    bool posed,
+    bool inactive,
     const glm::vec3& position,
     const glm::quat& rotation,
     std::vector<Physics::Part>& parts
@@ -317,7 +317,7 @@ class PhysicsSystem : public System {
         std::vector<glm::mat4>      m_parents;          ///< By body index, the world matrix of its parent.
         std::vector<Joint*>         m_jointOf;          ///< By joint index.
         std::vector<uint32_t>       m_bodyIndexBySlot;  ///< NO_BODY for a slot without one.
-        std::vector<bool>           m_posedBone;        ///< By entity slot, whether the animation poses the body.
+        std::vector<bool>           m_inactive;         ///< By entity slot (markInactive).
         std::vector<EntityId>       m_leased;           ///< The bodies that leaseContacts() gives the session.
         std::vector<uint8_t>        m_leaseCarries;     ///< By body index, whether a push passes on through it.
         DisjointSets                m_leaseIslands;     ///< The groups of bodies that push each other.

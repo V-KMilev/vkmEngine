@@ -83,7 +83,7 @@ class ArrivalStages {
          *
          * Nothing can close it then.
          *
-         * @param rests  Whether nothing a stage waits on is under way or owed: no load, no piece of the frame's work, no bake, nothing of a terrain, no snapshot.
+         * @param rests  Whether nothing a stage waits on is under way or owed: no load, no piece of the frame's work, nothing of the renderer's (RenderReadiness::rests) or of a terrain, no snapshot.
          * @param tick   The world's tick (Clock::tick()).
          * @param stands Whether the world's time stands, so that no tick comes.
          * @return True where it owes the same at rest a second time.

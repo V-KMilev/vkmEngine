@@ -2,15 +2,12 @@
 
 #include "editor_settings.h"
 
-#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <iterator>
 #include <string>
 #include <system_error>
-#include <tuple>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -61,6 +58,8 @@ constexpr const char* USER_FILE       = "editor_user.json";
 constexpr const char* LAYOUT_FILE     = "imgui.ini";         ///< ImGui's dock layout.
 constexpr const char* PROJECTS_FOLDER = "projects";
 constexpr const char* RECOVERY_FOLDER = "recovery";
+constexpr const char* AGENTS_FOLDER   = "agents";
+constexpr const char* STARTS_FOLDER   = "agent_starts";
 
 std::filesystem::path inFolder(const char* name) {
     const std::filesystem::path kept = folder();
@@ -91,23 +90,6 @@ bool readVersioned(const std::filesystem::path& file, const char* label, int ver
     return true;
 }
 
-// A settings file can be edited by hand. A field whose min equals its max has no bounds.
-template <typename T>
-void clampToRanges(T& value) {
-    const auto clampField = [](auto& member, float lo, float hi) {
-        using M = std::decay_t<decltype(member)>;
-        if constexpr (Reflect::IS_REFLECTED<M>) {
-            clampToRanges(member);
-        } else if constexpr (std::is_arithmetic_v<M> && !std::is_same_v<M, bool>) {
-            if (lo < hi) member = static_cast<M>(std::clamp(static_cast<float>(member), lo, hi));
-        }
-    };
-    std::apply(
-        [&](const auto&... field) { (clampField(value.*(field.ptr), field.min, field.max), ...); },
-        Reflect::Traits<T>::fields()
-    );
-}
-
 std::filesystem::path projectFile() {
     return pathFor(Roots::projectRoot());
 }
@@ -116,12 +98,6 @@ const json& objectAt(const json& j, const char* key) {
     static const json s_none = json::object();
     const auto found = j.find(key);
     return found != j.end() && found->is_object() ? *found : s_none;
-}
-
-template <typename E>
-void readEnum(const json& j, const char* key, E& value) {
-    const auto found = j.find(key);
-    if (found != j.end() && found->is_string()) ReflectJson::leafFromJson(*found, value);
 }
 
 void readNames(const json& j, const char* key, std::vector<std::string>& names, size_t keep) {
@@ -138,9 +114,10 @@ void loadUser(Person& person) {
     json j;
     if (!readVersioned(userPath(), "Per-user editor settings", USER_FILE_VERSION, j)) return;
 
+    const std::string file = userPath().string();
     const json& prefs = objectAt(j, "preferences");
-    ReflectJson::fromJson(prefs, person.prefs, userPath().string());
-    clampToRanges(person.prefs);
+    ReflectJson::fromJson(prefs, person.prefs, file);
+    Reflect::clampToRanges(person.prefs);
     const json& binds = objectAt(prefs, "keybinds");
     for (const KeybindEntry& e : KEYBINDS) {
         if (!binds.contains(e.jsonName)) continue;
@@ -151,9 +128,11 @@ void loadUser(Person& person) {
         }
     }
 
-    ReflectJson::fromJson(objectAt(j, "panels"), person.panels, userPath().string());
-    readEnum(j, "tool", person.tool);
-    readEnum(j, "gizmoMode", person.gizmoMode);
+    ReflectJson::fromJson(objectAt(j, "panels"), person.panels, file);
+    ReflectJson::OwnFile own;
+    own.source = file.c_str();
+    ReflectJson::loadField(j, "tool", person.tool, own, nullptr);
+    ReflectJson::loadField(j, "gizmoMode", person.gizmoMode, own, nullptr);
     readNames(j, "recentProjects", person.recentProjects, MAX_RECENT_ENTRIES);
     readNames(j, "recentCreated", person.recentCreated, RECENT_CREATED);
 }
@@ -196,6 +175,14 @@ std::filesystem::path layoutFile() {
     return inFolder(LAYOUT_FILE);
 }
 
+std::filesystem::path agentDoors() {
+    return inFolder(AGENTS_FOLDER);
+}
+
+std::filesystem::path agentStarts() {
+    return inFolder(STARTS_FOLDER);
+}
+
 std::filesystem::path recoveryFolder() {
     return inFolder(RECOVERY_FOLDER);
 }
@@ -222,6 +209,8 @@ bool load(ProjectView& view) {
 
     ReflectJson::fromJson(objectAt(j, "display"), view.display, projectFile().string());
     ReflectJson::fromJson(objectAt(j, "gizmos"), view.gizmos, projectFile().string());
+    const auto hidden = j.find("hiddenGrid");
+    if (hidden != j.end() && fitsIn<int>(*hidden)) view.hiddenGrid = hidden->get<int>();
 
     // The paths are relative to the project, so the list still works when the project moves.
     if (j.contains("recentScenes") && j["recentScenes"].is_array()) {
@@ -240,7 +229,7 @@ bool load(ProjectView& view) {
         if (!std::filesystem::exists(Roots::resolveProjectPath(scene), existsEc)) continue;
         EditorViewpoint read;
         ReflectJson::fromJson(seen, read, projectFile().string());
-        clampToRanges(read);
+        Reflect::clampToRanges(read);
         view.sceneViews[scene] = read;
     }
     return true;
@@ -249,9 +238,10 @@ bool load(ProjectView& view) {
 bool save(const EditorState& state) {
     json j;
     const ProjectView& view = state.project;
-    j["version"] = FILE_VERSION;
-    j["display"] = ReflectJson::toJson(view.display);
-    j["gizmos"]  = ReflectJson::toJson(view.gizmos);
+    j["version"]    = FILE_VERSION;
+    j["display"]    = ReflectJson::toJson(view.display);
+    j["hiddenGrid"] = view.hiddenGrid;
+    j["gizmos"]     = ReflectJson::toJson(view.gizmos);
 
     json recents = json::array();
     for (const std::string& scenePath : view.recentScenes) {

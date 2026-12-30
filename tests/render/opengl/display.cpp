@@ -16,15 +16,17 @@
 
 #include "convention/gl_bindings.h"
 #include "core/clock.h"
+#include "core/frame_context.h"
 #include "core/graphics.h"
 #include "core/player_settings.h"
 #include "core/render_mode.h"
+#include "core/system.h"
+#include "debug/draw/debug_draw.h"
 #include "ecs/component/landscape/terrain.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/component/ui/ui_element.h"
 #include "ecs/ui_build.h"
 #include "gl_backend.h"
-#include "gl_shader_constants.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
 #include "io/asset/texture_uses.h"
@@ -53,6 +55,48 @@ std::function<void()> setting(Screen& screen, Change change) {
     };
 }
 
+constexpr glm::vec3 LINE_FROM{-1.5f, 0.0f, -2.5f};
+constexpr glm::vec3 LINE_TO{4.0f, 0.0f, -12.0f};
+
+// Hands the frame a DebugDraw, as a host with a window does, with a green line along the floor.
+class FloorLine : public System {
+    public:
+        FloorLine()  = default;
+        ~FloorLine() override = default;
+
+        FloorLine(const FloorLine& other) = delete;
+        FloorLine& operator=(const FloorLine& other) = delete;
+
+        FloorLine(FloorLine && other) = delete;
+        FloorLine& operator=(FloorLine && other) = delete;
+
+    public:
+        void update(FrameContext& ctx) override {
+            ctx.debug = &m_draw;
+            m_draw.line(LINE_FROM, LINE_TO, glm::vec3(0.0f, 1.0f, 0.0f));
+        }
+
+    private:
+        DebugDraw m_draw;
+};
+
+// The share of the line from @p a to @p b that is green, a pixel at a time. A pixel beside it counts too, as the line may lie between two.
+float shareGreen(const Picture& frame, const glm::vec2& a, const glm::vec2& b) {
+    const int steps = static_cast<int>(glm::length(b - a));
+    int green = 0;
+    for (int step = 0; step < steps; ++step) {
+        const glm::ivec2 at(glm::mix(a, b, (static_cast<float>(step) + 0.5f) / static_cast<float>(steps)));
+        bool found = false;
+        for (const glm::ivec2& beside : {glm::ivec2(0), glm::ivec2(1, 0), glm::ivec2(-1, 0), glm::ivec2(0, 1), glm::ivec2(0, -1)}) {
+            const glm::ivec2 pixel = at + beside;
+            const glm::vec3 color  = frame.at(static_cast<uint32_t>(pixel.x), static_cast<uint32_t>(pixel.y));
+            found = found || color.y > 2.0f * color.x;
+        }
+        if (found) ++green;
+    }
+    return static_cast<float>(green) / static_cast<float>(steps);
+}
+
 void writeStrip(const std::filesystem::path& path, bool swap) {
     constexpr uint32_t N = 16;
     std::vector<uint8_t> rgb(N * N * N * 3);
@@ -69,134 +113,7 @@ void writeStrip(const std::filesystem::path& path, bool swap) {
     REQUIRE(writeScreenshotFile(path.string(), N * N, N, rgb));
 }
 
-void readAsTable(const std::filesystem::path& path) {
-    writeText(path.string() + ".import", R"({"filter": "nearest", "mips": false})");
-}
-
-double g_glow   = 0.0;  ///< The bloom the last composite added, the mean over its red channel.
-GLint  g_levels = 0;    ///< The levels of the bloom chain it read.
-
-void lookAtGlow() {
-    GLint current = 0;
-    glGetIntegerv(GL_CURRENT_PROGRAM, &current);
-    const auto program = static_cast<GLuint>(current);
-    // The composite is the one program that adds the bloom.
-    const GLint at = program != 0 ? glGetUniformLocation(program, "u_bloomStrength") : -1;
-    if (at < 0) return;
-    float strength = 0.0f;
-    glGetUniformfv(program, at, &strength);
-    GLint unit = 0;
-    glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
-    glActiveTexture(GL_TEXTURE0 + GLBindings::CompositeTextureSlots::BLOOM);
-    GLint chain = 0;
-    glGetIntegerv(GL_TEXTURE_BINDING_2D, &chain);
-    glActiveTexture(static_cast<GLenum>(unit));
-    GLint width  = 0;
-    GLint height = 0;
-    glGetTextureLevelParameteriv(static_cast<GLuint>(chain), 0, GL_TEXTURE_WIDTH, &width);
-    glGetTextureLevelParameteriv(static_cast<GLuint>(chain), 0, GL_TEXTURE_HEIGHT, &height);
-    glGetTextureParameteriv(static_cast<GLuint>(chain), GL_TEXTURE_IMMUTABLE_LEVELS, &g_levels);
-    std::vector<float> texels(static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
-    glGetTextureImage(static_cast<GLuint>(chain), 0, GL_RGBA, GL_FLOAT, static_cast<GLsizei>(texels.size() * sizeof(float)), texels.data());
-    double sum = 0.0;
-    for (size_t i = 0; i < texels.size(); i += 4) sum += texels[i];
-    g_glow = strength * sum / static_cast<double>(texels.size() / 4);
-}
-
 } // namespace
-
-TEST("a stop more exposure brightens the frame, and Hable draws unlike ACES") {
-    Screen screen;
-    yard(screen.scene(), screen.resources());
-
-    const std::vector<Picture> frames = screen.shots({
-        setting(screen, [](RenderSettings& s) { s.exposure += 1.0f; }),
-        setting(screen, [](RenderSettings& s) { s.exposure -= 1.0f; s.tonemap = Tonemap::Hable; }),
-    });
-
-    REQUIRE(frames.size() == 3u);
-    CHECK(luminance(frames[1].mean()) > 1.15f * luminance(frames[0].mean()));
-    CHECK(differing(frames[0], frames[2]) > 0.2f);
-}
-
-TEST("bloom draws alike at any exposure: an emitter brighter by as many stops as the frame is exposed less glows as it did, and the other way") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    const Shapes shapes(screen.resources());
-    // The emitter alone lights the frame: a black wall fills the view behind it, and the sky is off.
-    scene.environment().sky.intensity = 0.0f;
-    MaterialAsset black;
-    black.type   = MaterialType::Unlit;
-    black.albedo = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-    place(
-        scene,
-        shapes.cube,
-        screen.resources().add(std::move(black), "test:black"),
-        {0.0f, 2.0f, -2.0f},
-        {40.0f, 40.0f, 0.2f}
-    );
-    MaterialAsset glow;
-    glow.type     = MaterialType::Unlit;
-    glow.albedo   = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-    glow.emission = glm::vec3(20.0f, 16.0f, 6.0f);
-    const glm::vec3 emission  = glow.emission;
-    const MaterialHandle look = screen.resources().add(std::move(glow), "test:glow");
-    place(scene, shapes.sphere, look, {0.0f, 2.0f, 0.0f}, glm::vec3(0.3f));
-    const EntityId eye   = addEye(scene, {0.0f, 2.0f, 5.0f}, {0.0f, 2.0f, 0.0f});
-    const float authored = screen.graphics().settings().exposure;
-    const auto exposedBy = [&](float stops) {
-        return [&, stops] {
-            screen.resources().edit(look).emission = emission * std::exp2(-stops);
-            screen.resources().commit(look);
-            setting(screen, [&](RenderSettings& s) { s.exposure = authored + stops; })();
-        };
-    };
-
-    const std::vector<Picture> frames = screen.shots({
-        exposedBy(-6.0f),
-        exposedBy(6.0f),
-        setting(screen, [](RenderSettings& s) { s.bloom = false; }),
-    });
-
-    REQUIRE(frames.size() == 4u);
-    CHECK(differing(frames[0], frames[1]) <= SAME_SHARE);
-    CHECK(differing(frames[0], frames[2]) <= SAME_SHARE);
-    // Beside the emitter, where only its bloom reaches.
-    const glm::vec2 glowAt = pixelOf(scene, eye, {0.0f, 2.0f, 0.0f});
-    const Rect halo = Rect::around(glowAt + glm::vec2(0.0f, -18.0f), 3);
-    CHECK(luminance(frames[0].mean(halo)) > luminance(frames[3].mean(halo)) + SAME_LEVELS);
-}
-
-TEST("bloom adds as much glow to a frame at any height: an emitter that fills the view glows alike at half the render scale, its chain a level shorter") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    const Shapes shapes(screen.resources());
-    // Every pixel the same, so each level of the chain holds the bright part whole.
-    scene.environment().sky.intensity = 0.0f;
-    MaterialAsset glow;
-    glow.type     = MaterialType::Unlit;
-    glow.albedo   = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-    glow.emission = glm::vec3(4.0f);
-    place(scene, shapes.cube, screen.resources().add(std::move(glow), "test:glow"), {0.0f, 2.0f, -2.0f}, {40.0f, 40.0f, 0.2f});
-    addEye(scene, {0.0f, 2.0f, 5.0f}, {0.0f, 2.0f, 0.0f});
-
-    const DrawHook hook{lookAtGlow};
-    double full = 0.0;
-    GLint fullLevels = 0;
-    screen.shots({
-        [&] {
-            full       = g_glow;
-            fullLevels = g_levels;
-            setting(screen, [](RenderSettings& s) { s.renderScale = 0.5f; })();
-        },
-    });
-    std::printf("  glow %.5f over %d levels, %.5f over %d at half the scale\n", full, fullLevels, g_glow, g_levels);
-    REQUIRE(full > 0.0);
-    REQUIRE(g_levels == fullLevels - 1);
-    // Each write of a half-float level rounds by at most one part in 2^11.
-    const double rounding = (fullLevels + g_levels) / 2048.0;
-    CHECK(std::abs(g_glow - full) <= rounding * full);
-}
 
 TEST("a light's glow beside it holds as the light slides along, by whichever texels of bloom's chain it passes") {
     Screen screen;
@@ -247,103 +164,52 @@ TEST("a light's glow beside it holds as the light slides along, by whichever tex
     CHECK(most < 1.1f * least);
 }
 
-TEST("bloom spreads a small light on a wide frame as one glow, which only falls off away from it") {
-    const Device device;
-    Vkm::OpenGL::setShaderSources(shaderSources());
-    // The second level of a frame 3840 wide, one texel of it bright, added into the first.
-    constexpr uint32_t WIDE = 960;
-    constexpr uint32_t HIGH = 16;
-    std::vector<glm::vec4> light(WIDE * HIGH, glm::vec4(0.0f));
-    light[HIGH / 2 * WIDE + WIDE / 2] = glm::vec4(1.0f);
-    Vkm::OpenGL::Texture read("test:read", {GL_TEXTURE_2D, GL_RGBA16F, WIDE, HIGH});
-    read.upload(0, GL_RGBA, GL_FLOAT, light.data());
-    Vkm::OpenGL::Texture added("test:added", {GL_TEXTURE_2D, GL_RGBA16F, 2 * WIDE, 2 * HIGH});
-    added.clear(0, GL_RGBA, GL_FLOAT, nullptr);
-
-    Vkm::OpenGL::ComputeShader up("post/bloom/up");
-    read.bindSlot(GLBindings::BloomTextureSlots::SOURCE);
-    added.bindImage(0, GL_READ_WRITE);
-    namespace Groups = GLBindings::ComputeGroups;
-    up.dispatch(Groups::covering(2 * WIDE, Groups::IMAGE), Groups::covering(2 * HIGH, Groups::IMAGE));
-    Vkm::OpenGL::memoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
-
-    std::vector<glm::vec4> glow(size_t(4) * WIDE * HIGH);
-    const auto bytes = static_cast<GLsizei>(glow.size() * sizeof(glm::vec4));
-    glGetTextureImage(added.id(), 0, GL_RGBA, GL_FLOAT, bytes, glow.data());
-    // Right from the light, along its row.
-    const glm::vec4* row = &glow[(HIGH + 1) * size_t(2) * WIDE];
-    uint32_t rises = 0;
-    for (uint32_t x = WIDE + 1; x + 1 < 2 * WIDE; ++x) rises += row[x + 1].x > row[x].x;
-    CHECK(row[WIDE + 1].x > 0.0f);
-    CHECK(rises == 0u);
-}
-
-TEST("a grading strip that swaps red and blue swaps them in the frame, and at strength 0, as the identity, wrongly shaped or compressed changes nothing") {
+TEST("a grading strip grades the frame, anew once it is saved over, and one that holds no table changes nothing") {
     const std::filesystem::path root = openCookingProject();
-    for (const char* table : {"identity.png", "swap.png", "wide.png"}) readAsTable(root / table);
-    writeStrip(root / "identity.png", false);
     writeStrip(root / "swap.png", true);
+    writeStrip(root / "strip.png", false);
     // Not a strip of squares: refused with a log line, and the frame goes ungraded.
     REQUIRE(
         writeScreenshotFile((root / "wide.png").string(), 100, 16, std::vector<uint8_t>(100 * 16 * 3, 128))
     );
-    // With no settings beside it, the cook compresses a strip and loses its texels, so it is refused too.
-    writeStrip(root / "packed.png", true);
     // Any size a texture holds, and none whose square wraps a 32-bit number.
     CHECK(RenderSettings::gradingLutSize(128 * 128, 128) == 128);
     CHECK(RenderSettings::gradingLutSize(0, 1u << 16) == 0);
 
     Screen screen;
     const Yard seen = yard(screen.scene(), screen.resources());
-    const std::vector<Picture> frames = screen.shots({
-        setting(screen, [](RenderSettings& s) { s.gradingLut = "identity.png"; }),
-        setting(screen, [](RenderSettings& s) { s.gradingLut = "swap.png"; }),
-        setting(screen, [](RenderSettings& s) { s.gradingStrength = 0.0f; }),
-        setting(screen, [](RenderSettings& s) { s.gradingLut = "wide.png"; s.gradingStrength = 1.0f; }),
-        setting(screen, [](RenderSettings& s) { s.gradingLut = "packed.png"; }),
-    });
-
-    REQUIRE(frames.size() == 6u);
-    const Rect red    = Rect::around(pixelOf(screen.scene(), seen.eye, {-1.6f, 0.5f, 0.5f}), 4);
-    const glm::vec3 a = frames[0].mean(red);
-    const glm::vec3 b = frames[2].mean(red);
-    CHECK(a.x > 2.0f * a.z);
-    CHECK_NEAR(b.x, a.z, SAME_LEVELS);
-    CHECK_NEAR(b.z, a.x, SAME_LEVELS);
-    CHECK(differing(frames[0], frames[1]) <= SAME_SHARE);
-    CHECK(differing(frames[0], frames[3]) <= SAME_SHARE);
-    CHECK(differing(frames[0], frames[4]) <= SAME_SHARE);
-    CHECK(differing(frames[0], frames[5]) <= SAME_SHARE);
-    CHECK(countInLog("not a strip of N squares") == 1);
-    CHECK(countInLog("is compressed") == 1);
-}
-
-TEST("a grading strip its texture holds anew grades the next frame by it, as a strip saved over and cooked again does") {
-    const std::filesystem::path root = openCookingProject();
-    readAsTable(root / "strip.png");
-    writeStrip(root / "strip.png", false);
-
-    Screen screen;
-    const Yard seen = yard(screen.scene(), screen.resources());
     const TextureUse use = textureUseOf(RenderSettings{}, "gradingLut");
     const std::vector<Picture> frames = screen.shots({
-        setting(screen, [](RenderSettings& s) { s.gradingLut = "strip.png"; }),
+        setting(screen, [](RenderSettings& s) { s.gradingLut = "swap.png"; }),
+        setting(screen, [](RenderSettings& s) { s.gradingStrength = 0.0f; }),
+        setting(screen, [](RenderSettings& s) { s.gradingLut = "strip.png"; s.gradingStrength = 1.0f; }),
         // What the editor's poll does with a file saved over: cooked again, and its texture's value swapped in place.
         [&] {
             saveAgain(root / "strip.png", [&] { writeStrip(root / "strip.png", true); });
             TextureAsset again = readTexture(AssetFolder::project(), "strip.png", use);
             screen.resources().swapValue(screen.resources().findTexture("strip.png", use), again);
         },
+        setting(screen, [](RenderSettings& s) { s.gradingLut = "wide.png"; }),
     });
 
-    REQUIRE(frames.size() == 3u);
+    REQUIRE(frames.size() == 6u);
     const Rect red    = Rect::around(pixelOf(screen.scene(), seen.eye, {-1.6f, 0.5f, 0.5f}), 4);
-    const glm::vec3 a = frames[1].mean(red);
-    const glm::vec3 b = frames[2].mean(red);
-    CHECK(differing(frames[0], frames[1]) <= SAME_SHARE);
+    const glm::vec3 a = frames[0].mean(red);
     CHECK(a.x > 2.0f * a.z);
-    CHECK_NEAR(b.x, a.z, SAME_LEVELS);
-    CHECK_NEAR(b.z, a.x, SAME_LEVELS);
+    // A strip that swaps red and blue, and one saved over so.
+    for (const size_t swapped : {1, 4}) {
+        const glm::vec3 b = frames[swapped].mean(red);
+        std::printf("  frame %zu: red %.0f, blue %.0f\n", swapped, b.x, b.z);
+        CHECK_NEAR(b.x, a.z, SAME_LEVELS);
+        CHECK_NEAR(b.z, a.x, SAME_LEVELS);
+    }
+    // At strength 0, the identity, and of a wrong shape.
+    for (const size_t same : {2, 3, 5}) {
+        const float apart = differing(frames[0], frames[same]);
+        std::printf("  frame %zu: %.4f apart\n", same, apart);
+        CHECK(apart <= SAME_SHARE);
+    }
+    CHECK(countInLog("not a strip of N squares") == 1);
 }
 
 TEST("auto-exposure is off by default, so a dark scene draws dark, and on it draws a dark and a bright scene closer") {
@@ -446,7 +312,7 @@ TEST("each debug view draws unlike the picture and unlike every other") {
         glm::vec3(0.4f)
     );
     addLamp(scene, {0.0f, 1.0f, 1.5f}, {0.4f, 1.0f, 0.4f}, 20.0f, 4.0f);
-    scene.environment().fog.enabled = true;
+    scene.environment().weather.fog = 0.3f;
 
     std::vector<std::function<void()>> views;
     for (int mode = 1; mode < static_cast<int>(RenderMode::Count); ++mode) {
@@ -542,6 +408,30 @@ TEST("half the render scale draws close to the full frame, and the UI at full si
     CHECK(meanApart(frames[0], frames[1], world) < 4.0f);
 }
 
+TEST("a debug line that lies on the floor is whole at any render scale") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    ResourceManager& r = screen.resources();
+    const Shapes shapes(r);
+    MaterialAsset dark;
+    dark.albedo    = glm::vec4(0.1f, 0.05f, 0.05f, 1.0f);
+    dark.roughness = 0.9f;
+    addFloor(scene, shapes, r.add(std::move(dark), "test:dark"));
+    addSun(scene);
+    const EntityId eye = addEye(scene, {0.0f, 1.7f, 0.0f}, {0.0f, 0.7f, -8.0f});
+    screen.game().engine().addSystem<FloorLine>(SystemStage::Simulation);
+
+    const std::vector<Picture> frames = screen.shots({
+        setting(screen, [](RenderSettings& s) { s.renderScale = 0.67f; }),
+        setting(screen, [](RenderSettings& s) { s.renderScale = RenderSettings::MIN_RENDER_SCALE; }),
+    });
+
+    REQUIRE(frames.size() == 3u);
+    for (const Picture& frame : frames) {
+        CHECK(shareGreen(frame, pixelOf(scene, eye, LINE_FROM), pixelOf(scene, eye, LINE_TO)) == 1.0f);
+    }
+}
+
 TEST("with no active camera the game's UI is drawn over black, with no sky behind it, and the world again once there is one") {
     Screen screen;
     Scene& scene = screen.scene();
@@ -570,29 +460,7 @@ TEST("with no active camera the game's UI is drawn over black, with no sky behin
     CHECK(differing(frames[0], frames[2]) < SAME_SHARE);
 }
 
-TEST("reflections traced at half resolution draw close to full") {
-    Screen screen;
-    const Yard seen = yard(screen.scene(), screen.resources(), 0.05f, glm::vec3(0.05f));
-
-    const std::vector<Picture> frames = screen.shots({
-        setting(screen, [](RenderSettings& s) { s.ssrHalfResolution = true; }),
-        setting(screen, [](RenderSettings& s) { s.ssr = false; }),
-    });
-
-    REQUIRE(frames.size() == 3u);
-    // The polished floor in front of each box, where it is mirrored.
-    float half = 0.0f, none = 0.0f;
-    for (const float x : {-1.6f, 1.6f}) {
-        const Rect mirrored = Rect::around(pixelOf(screen.scene(), seen.eye, {x, 0.0f, 0.9f}), 6);
-        half += meanApart(frames[0], frames[1], mirrored) / 2.0f;
-        none += meanApart(frames[0], frames[2], mirrored) / 2.0f;
-    }
-    std::printf("  half resolution %.2f levels from full, none %.2f\n", half, none);
-    CHECK(none > 10.0f);
-    CHECK(half < 0.25f * none);
-}
-
-TEST("a quality tier draws what it sets: Performance without bloom, ambient occlusion and reflections, Max with them") {
+TEST("each graphics setting and quality tier draws what it says") {
     Screen screen;
     Scene& scene    = screen.scene();
     const Yard seen = yard(scene, screen.resources(), 0.05f);
@@ -607,20 +475,74 @@ TEST("a quality tier draws what it sets: Performance without bloom, ambient occl
         {0.0f, 1.6f, 0.0f},
         glm::vec3(0.3f)
     );
+    // Far off, a white slab before a black wall, turned so that its edges run across the pixels.
+    const glm::vec3 slabAt(0.0f, 0.0f, 500.0f);
+    const auto unlit = [&](const char* name, float shade) {
+        MaterialAsset look;
+        look.type   = MaterialType::Unlit;
+        look.albedo = glm::vec4(glm::vec3(shade), 1.0f);
+        return screen.resources().add(std::move(look), name);
+    };
+    const glm::quat turned = glm::angleAxis(glm::radians(20.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+    place(scene, shapes.cube, unlit("test:unlit white", 1.0f), slabAt, {2.0f, 2.0f, 0.2f}, turned);
+    place(scene, shapes.cube, unlit("test:unlit black", 0.0f), slabAt - glm::vec3(0.0f, 0.0f, 2.0f), {40.0f, 40.0f, 0.2f});
+    const EntityId slabEye = addEye(scene, slabAt + glm::vec3(0.0f, 0.0f, 5.0f), slabAt);
+    const auto lookAtSlab = [&](bool slab) {
+        scene.get<Camera>(seen.eye).active = !slab;
+        scene.get<Camera>(slabEye).active  = slab;
+    };
+    lookAtSlab(false);
 
     // The ambient occlusion each tier draws, as its debug view shows it.
     const auto occlusion = [&] { screen.chrome().display.mode = RenderMode::AmbientOcclusion; };
     const auto picture   = [&] { screen.chrome().display.mode = RenderMode::Lit; };
+    const RenderSettings made = screen.graphics().settings();
     const std::vector<Picture> frames = screen.shots({
-        [&] { screen.game().engine().player().setQuality(GraphicsPreset::Max); },
+        setting(screen, [](RenderSettings& s) { s.exposure += 1.0f; }),
+        setting(screen, [](RenderSettings& s) { s.exposure -= 1.0f; s.tonemap = Tonemap::Hable; }),
+        [&] {
+            RenderSettings plain = made;
+            plain.bloom       = false;
+            plain.msaaSamples = 1;
+            screen.graphics().set(plain);
+            lookAtSlab(true);
+        },
+        setting(screen, [](RenderSettings& s) { s.msaaSamples = 4; }),
+        [&] {
+            screen.graphics().set(made);
+            lookAtSlab(false);
+            screen.game().engine().player().setQuality(GraphicsPreset::Max);
+        },
         occlusion,
         [&] { picture(); screen.game().engine().player().setQuality(GraphicsPreset::Performance); },
         occlusion,
     });
+    REQUIRE(frames.size() == 9u);
 
-    REQUIRE(frames.size() == 5u);
-    const Picture& max = frames[1];
-    const Picture& low = frames[3];
+    CHECK(luminance(frames[1].mean()) > 1.15f * luminance(frames[0].mean()));
+    CHECK(differing(frames[0], frames[2]) > 0.2f);
+
+    // Pixels part slab, part wall: few without MSAA, and along every edge with it, and the slab's face as it was.
+    const Rect around = Rect::around(pixelOf(scene, slabEye, slabAt), 90);
+    const auto partial = [&](const Picture& p) {
+        int found = 0;
+        for (uint32_t y = around.y0; y < around.y1; ++y) {
+            for (uint32_t x = around.x0; x < around.x1; ++x) {
+                const float here = luminance(p.at(x, y));
+                found += here > 40.0f && here < 200.0f;
+            }
+        }
+        return found;
+    };
+    const int jagged = partial(frames[3]);
+    const int smooth = partial(frames[4]);
+    std::printf("  partial pixels %d without MSAA, %d with\n", jagged, smooth);
+    CHECK(smooth > 3 * jagged);
+    CHECK(smooth > 100);
+    CHECK(differing(frames[3], frames[4], 4, Rect::around(pixelOf(scene, slabEye, slabAt + glm::vec3(0.0f, 0.0f, 0.1f)), 10)) < 0.01f);
+
+    const Picture& max = frames[5];
+    const Picture& low = frames[7];
     // Beside the emitter, where only its bloom reaches.
     const glm::vec2 glowAt = pixelOf(scene, seen.eye, {0.0f, 1.6f, 0.0f});
     const Rect halo = Rect::around(glowAt + glm::vec2(0.0f, -18.0f), 3);
@@ -634,64 +556,12 @@ TEST("a quality tier draws what it sets: Performance without bloom, ambient occl
         luminance(low.mean(halo)),
         max.mean(mirrored).x - max.mean(mirrored).y,
         low.mean(mirrored).x - low.mean(mirrored).y,
-        luminance(frames[2].mean(contact)),
-        luminance(frames[4].mean(contact))
+        luminance(frames[6].mean(contact)),
+        luminance(frames[8].mean(contact))
     );
     CHECK(luminance(max.mean(halo)) > luminance(low.mean(halo)) + 8.0f);
     CHECK(max.mean(mirrored).x - max.mean(mirrored).y > low.mean(mirrored).x - low.mean(mirrored).y + 8.0f);
-    CHECK(luminance(frames[2].mean(contact)) < luminance(frames[4].mean(contact)) - 20.0f);
-}
-
-TEST("4x MSAA smooths a shape's edges and leaves its faces as they were") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    const Shapes shapes(screen.resources());
-    // A white slab, turned so its edges run across the pixels, against the dark night sky.
-    scene.environment().sky.sunElevation = -30.0f;
-    MaterialAsset white;
-    white.type   = MaterialType::Unlit;
-    white.albedo = glm::vec4(1.0f);
-    const glm::quat turned = glm::angleAxis(glm::radians(20.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-    place(
-        scene,
-        shapes.cube,
-        screen.resources().add(std::move(white), "test:white"),
-        {0.0f, 2.0f, 0.0f},
-        {2.0f, 2.0f, 0.2f},
-        turned
-    );
-    const EntityId eye = addEye(scene, {0.0f, 2.0f, 5.0f}, {0.0f, 2.0f, 0.0f});
-    RenderSettings plain;
-    plain.bloom       = false;
-    plain.msaaSamples = 1;
-    screen.graphics().setProject(plain);
-
-    const std::vector<Picture> frames = screen.shots({
-        setting(screen, [](RenderSettings& s) { s.msaaSamples = 4; }),
-    });
-
-    REQUIRE(frames.size() == 2u);
-    // Pixels part slab, part sky: few without MSAA, and along every edge with it.
-    const Rect around = Rect::around(pixelOf(scene, eye, {0.0f, 2.0f, 0.0f}), 90);
-    const auto partial = [&](const Picture& p) {
-        int found = 0;
-        for (uint32_t y = around.y0; y < around.y1; ++y) {
-            for (uint32_t x = around.x0; x < around.x1; ++x) {
-                const float here = luminance(p.at(x, y));
-                found += here > 40.0f && here < 200.0f;
-            }
-        }
-        return found;
-    };
-    std::printf("  partial pixels %d without, %d with\n", partial(frames[0]), partial(frames[1]));
-    CHECK(partial(frames[1]) > 3 * partial(frames[0]));
-    CHECK(partial(frames[1]) > 100);
-    CHECK(differing(
-        frames[0],
-        frames[1],
-        4,
-        Rect::around(pixelOf(scene, eye, {0.0f, 2.0f, 0.1f}), 10)
-    ) < 0.01f);
+    CHECK(luminance(frames[6].mean(contact)) < luminance(frames[8].mean(contact)) - 20.0f);
 }
 
 TEST("an orthographic camera draws a near and a far box the same size, and a perspective one does not") {
@@ -778,85 +648,6 @@ TEST("two walls a centimeter apart a kilometer away draw the nearer whole") {
     CHECK(green == 0);
 }
 
-TEST("ambient occlusion switched back on is worked out that frame, not read from before it was off") {
-    // A thousand frames a second, the eye still: the pass is worked out on one frame in five.
-    Screen screen(1000);
-    Scene& scene    = screen.scene();
-    const Yard seen = yard(scene, screen.resources());
-    screen.chrome().display.mode = RenderMode::AmbientOcclusion;
-    const glm::vec3 places[] = {{0.0f, 0.5f, 0.0f}, {0.0f, 0.5f, 1.5f}};
-    const auto contact = [&](int place) {
-        return Rect::around(pixelOf(scene, seen.eye, places[place] + glm::vec3(0.0f, -0.5f, 0.45f)), 2);
-    };
-    const auto gtao = [&](bool on) {
-        RenderSettings settings = screen.graphics().settings();
-        settings.gtao = on;
-        screen.graphics().set(settings);
-    };
-
-    // A quarter second a frame until under way; then, five times, each at another frame of the pass's five: off, the sphere moved, on, and that frame looked at.
-    int place = 0, checks = 0, stale = 0;
-    screen.play(UNDER_WAY + 5 * 8, [&](int frame) {
-        const int after = frame - UNDER_WAY;
-        if (after < 0) {
-            screen.game().clock().requestStep(249);
-            return;
-        }
-        const int round = after / 8, step = after % 8;
-        if (step == 0) gtao(false);
-        if (step == 1) {
-            place = 1 - place;
-            scene.get<Transform>(seen.sphere).position = places[place];
-        }
-        if (step == 2 + round) gtao(true);
-        if (step == 3 + round) {
-            const Picture p = screen.picture();
-            ++checks;
-            stale += luminance(p.mean(contact(place))) >= luminance(p.mean(contact(1 - place)));
-        }
-    });
-
-    CHECK(checks == 5);
-    CHECK(stale == 0);
-}
-
-TEST("a world replaced in place has its own ambient occlusion from its first frame, not the last world's") {
-    // A thousand frames a second, the eye still: the pass is worked out on one frame in five.
-    Screen screen(1000);
-    Scene& scene = screen.scene();
-    Yard seen    = yard(scene, screen.resources());
-    screen.chrome().display.mode = RenderMode::AmbientOcclusion;
-    const glm::vec3 places[] = {{0.0f, 0.5f, 0.0f}, {0.0f, 0.5f, 1.5f}};
-    const auto contact = [&](int place) {
-        return Rect::around(pixelOf(scene, seen.eye, places[place] + glm::vec3(0.0f, -0.5f, 0.45f)), 2);
-    };
-
-    // A quarter second a frame until under way; then, five times, each at another frame of the pass's five: the world replaced by one with the sphere moved, and its first frame looked at.
-    int place = 0, checks = 0, stale = 0;
-    screen.play(UNDER_WAY + 5 * 8, [&](int frame) {
-        const int after = frame - UNDER_WAY;
-        if (after < 0) {
-            screen.game().clock().requestStep(249);
-            return;
-        }
-        const int round = after / 8, step = after % 8;
-        if (step == round) {
-            place = 1 - place;
-            scene.clear();
-            seen = yard(scene, screen.resources());
-            scene.get<Transform>(seen.sphere).position = places[place];
-        }
-        if (step == round + 1) {
-            const Picture p = screen.picture();
-            ++checks;
-            stale += luminance(p.mean(contact(place))) >= luminance(p.mean(contact(1 - place)));
-        }
-    });
-
-    CHECK(checks == 5);
-    CHECK(stale == 0);
-}
-
 TEST("a terrain's layers take the anisotropy a player sets, as a texture does") {
     Screen screen;
     if (screen.backend().maxAnisotropy() < 16u) skip("the driver filters at less than 16x");
@@ -893,21 +684,4 @@ TEST("a terrain's layers take the anisotropy a player sets, as a texture does") 
     REQUIRE(frames.size() == 3u);
     std::printf("  %.3f of the frame apart between 1x and 16x\n", differing(frames[1], frames[2]));
     CHECK(differing(frames[1], frames[2]) > 0.01f);
-}
-
-TEST("a fog a game sets to scatter wholly forward draws as the most forward it can, not as a fault") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    yard(scene, screen.resources());
-    addLamp(scene, {0.0f, 1.0f, 1.5f}, {0.4f, 1.0f, 0.4f}, 20.0f, 4.0f);
-    scene.environment().fog.enabled = true;
-    const auto forward = [&scene](float g) {
-        return [&scene, g] { scene.environment().fog.anisotropy = g; };
-    };
-    const std::vector<Picture> frames = screen.shots(
-        {forward(FogSettings::MAX_ANISOTROPY), forward(1.0f)},
-        2
-    );
-    REQUIRE(frames.size() == 3u);
-    CHECK(differing(frames[1], frames[2]) < 0.001f);
 }

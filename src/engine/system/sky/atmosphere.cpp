@@ -10,8 +10,8 @@ namespace Vkm::Engine::Atmosphere {
 namespace {
 
 // As a length at full density: x is Rayleigh, y is Mie and z is ozone. Negative when the planet is in the way.
-glm::vec3 opticalDepth(float sinElevation) {
-    const double r0   = PLANET_RADIUS + EYE_ALTITUDE;
+glm::vec3 opticalDepth(float sinElevation, float altitude) {
+    const double r0   = PLANET_RADIUS + altitude;
     const double mu   = sinElevation;
     const double disc = r0 * r0 * (mu * mu - 1.0);
 
@@ -34,7 +34,7 @@ glm::vec3 opticalDepth(float sinElevation) {
 
 // Depends only on the planet.
 const glm::vec3& zenithDepth() {
-    static const glm::vec3 s_zenith = opticalDepth(1.0f);
+    static const glm::vec3 s_zenith = opticalDepth(1.0f, EYE_ALTITUDE);
     return s_zenith;
 }
 
@@ -52,24 +52,24 @@ Coefficients coefficients(const SkySettings& sky) {
     return air;
 }
 
-glm::vec3 sunTransmittance(const Coefficients& air, float sunHeight) {
-    const glm::vec3 toSun = opticalDepth(sunHeight);
+glm::vec3 sunTransmittance(const Coefficients& air, float sunHeight, float altitude) {
+    const glm::vec3 toSun = opticalDepth(sunHeight, altitude);
     if (toSun.x < 0.0f) return glm::vec3(0.0f);
 
     // The ratio of the two transmittances, as a difference in the exponent.
     return glm::exp(-(extinction(air, toSun) - extinction(air, zenithDepth())));
 }
 
-glm::vec3 sunTransmittance(const SkySettings& sky) {
-    return sunTransmittance(coefficients(sky), std::sin(glm::radians(sky.sunElevation)));
+glm::vec3 sunTransmittance(const SkySettings& sky, float altitude) {
+    return sunTransmittance(coefficients(sky), std::sin(glm::radians(sky.sunElevation)), altitude);
 }
 
 glm::vec3 solarIlluminance(const SkySettings& sky) {
     return sky.lightIntensity * sky.lightColor * glm::exp(extinction(coefficients(sky), zenithDepth()));
 }
 
-glm::vec3 sunlight(const SkySettings& sky) {
-    return sky.lightColor * sunTransmittance(sky);
+glm::vec3 sunlight(const SkySettings& sky, float altitude) {
+    return sky.lightColor * sunTransmittance(sky, altitude);
 }
 
 } // namespace Vkm::Engine::Atmosphere

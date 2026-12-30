@@ -36,16 +36,7 @@ bool complete(const ResourceManager& resources, const std::vector<PreviewDraw>& 
     for (const PreviewDraw& draw : draws) {
         const MeshAsset* mesh = resources.tryGet(draw.mesh);
         const MaterialAsset* material = resources.tryGet(draw.material);
-        if (!mesh || mesh->loading || !material) return false;
-        bool landed = true;
-        const auto check = [&](TextureHandle map) {
-            const TextureAsset* texture = map ? resources.tryGet(map) : nullptr;
-            if (texture && texture->loading) landed = false;
-        };
-#define VKM_PREVIEW_CHECK_MAP(key, member, slot, usage) check(material->member);
-        VKM_MATERIAL_MAPS(VKM_PREVIEW_CHECK_MAP)
-#undef VKM_PREVIEW_CHECK_MAP
-        if (!landed) return false;
+        if (!mesh || mesh->loading || !material || !PreviewCache::mapsRead(resources, *material)) return false;
     }
     return true;
 }
@@ -71,7 +62,7 @@ void frameTile(PreviewRequest& req, const ResourceManager& resources, float fram
 PreviewCache::PreviewCache(EditorRenderHooks& hooks)
     : m_hooks(hooks)
     , m_lane(hooks.pictureTimer()) {
-    m_lane.add(m_job, 0, "PreviewCache/Pictures");
+    m_lane.add({*this, &PreviewCache::nextPiece, &PreviewCache::runPiece}, 0, "PreviewCache/Pictures");
     m_full.set();
 }
 
@@ -107,6 +98,18 @@ uint64_t PreviewCache::materialStamp(const ResourceManager& resources, MaterialH
     VKM_MATERIAL_MAPS(VKM_PREVIEW_FOLD_MAP)
 #undef VKM_PREVIEW_FOLD_MAP
     return stamp;
+}
+
+bool PreviewCache::mapsRead(const ResourceManager& resources, const MaterialAsset& material) {
+    bool read = true;
+    const auto check = [&](TextureHandle map) {
+        const TextureAsset* texture = map ? resources.tryGet(map) : nullptr;
+        if (texture && texture->loading) read = false;
+    };
+#define VKM_PREVIEW_CHECK_MAP(key, member, slot, usage) check(material.member);
+    VKM_MATERIAL_MAPS(VKM_PREVIEW_CHECK_MAP)
+#undef VKM_PREVIEW_CHECK_MAP
+    return read;
 }
 
 GpuTextureId PreviewCache::viewport(ResourceManager& resources, PreviewRequest req, uint64_t version) {
@@ -173,6 +176,12 @@ GpuTextureId PreviewCache::thumbnail(
     return make(key, stamp, DRAWN, from, draw);
 }
 
+bool PreviewCache::isToBeDrawn(uint64_t key) const {
+    const auto it   = m_shown.find(key);
+    const Step step = it == m_shown.end() ? Step::Ask : it->second.step;
+    return step == Step::Draw || (step == Step::Ask && !settled());
+}
+
 GpuTextureId PreviewCache::picture(
     const ResourceManager& resources,
     uint64_t key,
@@ -222,11 +231,11 @@ GpuTextureId PreviewCache::make(
     const bool asks = settled();
     if (shown.step == Step::Ask && asks) {
         spend(ASKED, [&] {
-            readFromDisk(key, from(), true);
+            readFromDisk(key, from());
             return true;
         });
     }
-    if (shown.step == Step::Draw || (shown.step == Step::Ask && !asks)) {
+    if (isToBeDrawn(key)) {
         spend(meter, [&] {
             Drawn drawn;
             if (!draw(drawn)) return false;
@@ -276,7 +285,7 @@ GpuTextureId PreviewCache::libraryPicture(uint64_t key, AssetType type, const st
             wanted.look = diskLook();
             wanted.sources.push_back({type, name, row});
         }
-        readFromDisk(key, std::move(wanted), false);
+        readFromDisk(key, std::move(wanted));
         return true;
     });
     return 0;
@@ -338,11 +347,18 @@ PictureMaking PreviewCache::makingOf(
         if (key == 0) keepable = false;
         making.sources.push_back({type, asset->name(), key});
     };
+    const auto addNamedBy = [&](const MeshAsset* mesh) {
+        const uint64_t key = mesh ? KeptPictures::keyInLibrary(AssetType::Material, mesh->material) : 0;
+        if (key != 0) making.sources.push_back({AssetType::Material, mesh->material, key});
+    };
     for (const Pictured& asset : pictured) add(asset.type, asset.asset);
     for (const PreviewDraw& draw : draws) {
         add(AssetType::Mesh, resources.tryGet(draw.mesh));
         const MaterialAsset* material = resources.tryGet(draw.material);
-        if (!material) continue;
+        if (!material) {
+            addNamedBy(resources.tryGet(draw.mesh));
+            continue;
+        }
         // The materials that it blends would not be listed as sources.
         if (material->layered()) keepable = false;
         add(AssetType::Material, material);
@@ -353,7 +369,7 @@ PictureMaking PreviewCache::makingOf(
     return keepable ? making : PictureMaking{};
 }
 
-void PreviewCache::readFromDisk(uint64_t key, PictureMaking making, bool exact) {
+void PreviewCache::readFromDisk(uint64_t key, PictureMaking making) {
     Shown& shown = m_shown[key];
     const uint64_t made = making.hash();
     // The stamp changed but the picture would show the same, as when a map finished loading after the picture came from the disk.
@@ -369,7 +385,7 @@ void PreviewCache::readFromDisk(uint64_t key, PictureMaking making, bool exact) 
     shown.asked = made;
     shown.step  = Step::Waiting;
     const PictureSource& first = making.sources.front();
-    m_disk.read(key, KeptPictures::pathOf(first.type, first.name), making, exact);
+    m_disk.read(key, KeptPictures::pathOf(first.type, first.name), making);
 }
 
 void PreviewCache::noted(uint64_t key, uint64_t look, PictureMaking making, std::vector<uint8_t> pixels) {
@@ -381,9 +397,11 @@ void PreviewCache::noted(uint64_t key, uint64_t look, PictureMaking making, std:
 
     if (!pixels.empty()) {
         m_disk.write(std::move(making), THUMB_SIZE, std::move(pixels));
-    } else if (m_keeping.count(key) == 0 && m_hooks.readPicture(key)) {
+    } else if (const auto it = m_keeping.find(key); it != m_keeping.end()) {
         // One read of a key at a time.
-        m_keeping.emplace(key, std::move(making));
+        it->second.next = std::move(making);
+    } else if (m_hooks.readPicture(key)) {
+        m_keeping.emplace(key, Keeping{std::move(making), {}});
     }
 }
 
@@ -401,13 +419,14 @@ void PreviewCache::evictOther(AssetType type, StorageIndex asset) {
     m_shown[key].generation = asset.generation;
 }
 
-void PreviewCache::follow(uint64_t graph) {
-    if (graph == m_graph) return;
-    m_graph = graph;
+void PreviewCache::follow(const std::filesystem::path& project) {
+    if (project == m_project) return;
+    m_project = project;
     m_shown.clear();
-    for (auto& [key, making] : m_keeping) making = {};
+    for (auto& [key, keeping] : m_keeping) keeping = {};
     m_inMemory.clear();
     m_disk.forget();
+    KeptPictures::removeUnread();
     m_answer.reset();
     m_hooks.releaseAllPreviews();
 }
@@ -426,8 +445,14 @@ void PreviewCache::onFrameBegin(FrameWork& work, const CommandStack& history, bo
     while (m_hooks.collectPicture(read)) {
         const auto it = m_keeping.find(read.key);
         if (it == m_keeping.end()) continue;
-        m_disk.write(std::move(it->second), read.side, std::move(read.pixels));
+        m_disk.write(std::move(it->second.making), read.side, std::move(read.pixels));
+        PictureMaking next = std::move(it->second.next);
         m_keeping.erase(it);
+        // By now the key can have another picture still, or none.
+        const auto     shown = m_shown.find(read.key);
+        const uint64_t made  = next.hash();
+        if (made == 0 || shown == m_shown.end() || shown->second.made != made) continue;
+        if (m_hooks.readPicture(read.key)) m_keeping.emplace(read.key, Keeping{std::move(next), {}});
     }
 
     while (m_answer || (m_answer = m_disk.nextAnswer())) {

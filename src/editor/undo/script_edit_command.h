@@ -46,7 +46,6 @@ class ScriptEditCommand : public Command {
         const char* label() const override { return m_label; }
         size_t bytes() const override { return sizeof(*this); }
         bool tryMerge(Command& incoming) override;
-        bool addresses(EntityId entity) const override { return m_entity == entity; }
         bool restoresBuild(EntityId entity) const override { return m_entity == entity; }
         void forEachScript(const std::function<void(ScriptComponent&)>& fn) override;
 

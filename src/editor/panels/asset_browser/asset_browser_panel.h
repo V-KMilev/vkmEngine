@@ -10,6 +10,7 @@
 #include "panels/asset_browser/asset_grid.h"
 #include "panels/asset_browser/asset_kinds.h"
 #include "panels/asset_browser/asset_tile.h"
+#include "preview/asset_pictures.h"
 #include "ui/file_picker.h"
 #include "ui/style/editor_style.h"
 #include "resource/asset_type.h"
@@ -56,11 +57,16 @@ class AssetBrowserPanel {
     private:
         /// A prefab of the project, with what its tile shows.
         struct PrefabTile {
-            std::string                     path;             ///< Its file, relative to the project's root.
-            std::string                     caption;          ///< The name of its file without the extension.
-            std::filesystem::file_time_type written;          ///< As of the listing. A prefab that was written since is read again.
-            std::vector<PreviewDraw>        figure;           ///< Its meshes, from prefabFigure.
-            bool                            figured = false;  ///< Whether `figure` was built.
+            std::string                     path;     ///< Its file, relative to the project's root.
+            std::string                     caption;  ///< The name of its file without the extension.
+            std::filesystem::file_time_type written;  ///< As of the listing. A prefab that was written since is read again.
+            PrefabFigure                    figure;
+        };
+
+        /// How many assets of a kind match the search.
+        struct KindCount {
+            ListedAt at;         ///< What they were counted at.
+            size_t   count = 0;
         };
 
         /**
@@ -73,6 +79,15 @@ class AssetBrowserPanel {
         const std::vector<std::string>& libraryNames(EditorContext& ec, AssetType type);
 
         void drawRail(EditorContext& ec);
+
+        /**
+         * @brief Count the assets of one kind again, if there is one whose count is out of date.
+         *
+         * One in a frame, because a cook or an import can change the names in many frames in a row.
+         *
+         * @param ec The editor context.
+         */
+        void countKind(EditorContext& ec);
 
         /**
          * @brief List the project's prefabs again when they may have changed.
@@ -96,9 +111,9 @@ class AssetBrowserPanel {
          * Dragging it or double-clicking it places an instance.
          *
          * @param ec     The editor context.
-         * @param prefab Its figure is built here when that is needed and @p mayBuild is true.
+         * @param prefab Its figure is brought up to date here (refreshFigure), if @p mayBuild is true.
          * @param face   The side of the tile's picture, in screen pixels.
-         * @return Whether a figure was built.
+         * @return What refreshFigure() returned.
          */
         bool drawPrefabTile(EditorContext& ec, PrefabTile& prefab, float face, bool mayBuild);
 
@@ -132,7 +147,7 @@ class AssetBrowserPanel {
         /// Import the files that were picked (FileImport::importFiles).
         void serviceImport(EditorContext& ec);
 
-        /// Open the picker for a folder of maps that a material is built from.
+        /// Open the picker for a folder of maps that materials are built from.
         void openMaterialFolder();
 
         /**
@@ -162,13 +177,12 @@ class AssetBrowserPanel {
         std::array<std::vector<std::string>, static_cast<size_t>(AssetType::Count)> m_library;  ///< Each list is sorted.
         std::array<uint64_t, static_cast<size_t>(AssetType::Count)>                 m_libraryAt{};
 
-        ListedAt                                                  m_railKey;        ///< What m_railCounts and m_prefabCount were counted at.
-        std::array<size_t, static_cast<size_t>(AssetType::Count)> m_railCounts{};   ///< How many assets of each kind match the search.
-        size_t                                                    m_prefabCount{};  ///< How many prefabs match the search.
+        std::array<KindCount, static_cast<size_t>(AssetType::Count)> m_counts;         ///< By the kind's place in BROWSER_KINDS.
+        size_t                                                       m_countNext = 0;  ///< The kind that countKind() looks at first, so that one that changes in every frame holds up no other.
 
         std::vector<PrefabTile>                m_prefabs;    ///< Sorted by path.
         std::vector<size_t>                    m_shown;      ///< The indices in m_prefabs of those that match the search, in order.
-        std::optional<std::array<uint64_t, 2>> m_prefabsAt;  ///< The resources' epoch and the undo history's revision when m_prefabs was listed. Empty before the first time.
+        std::optional<std::array<uint64_t, 2>> m_prefabsAt;  ///< The scene's epoch and the undo history's revision when m_prefabs was listed. Empty before the first time.
 };
 
 } // namespace Vkm::Engine

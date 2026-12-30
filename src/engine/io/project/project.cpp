@@ -32,10 +32,33 @@ fs::path normalDirectory(const fs::path& dir) {
 // A mistyped key leaves its setting at the default, which nothing else would tell.
 void warnUnread(const nlohmann::json& doc, const std::string& file) {
     std::set<std::string> unread;
-    ReflectJson::unreadKeys(doc, ReflectJson::toJson(ReflectJson::shapeOf<Project>()), "", unread);
+    ReflectJson::unreadKeys(doc, ReflectJson::shapeOf<Project>(ReflectJson::PlainData{}), "", unread);
     unread.erase("actions");  // Read by actionsFromJson.
     for (const std::string& key : unread) {
         LOG_WARNING("%s: '%s' is no key that this engine reads", file.c_str(), key.c_str());
+    }
+}
+
+Project inRange(Project project) {
+    project.tickRate   = Config::clampTickRate(project.tickRate);
+    project.maxPlayers = Config::clampSeats(project.maxPlayers);
+    project.maxLag     = std::clamp(project.maxLag, 0.0f, Config::MAX_LAG);
+    return project;
+}
+
+void warnOutOfRange(const Project& asked, const Project& given) {
+    if (given.tickRate != asked.tickRate) {
+        LOG_WARNING("Project asks for %u ticks a second; running at %u", asked.tickRate, given.tickRate);
+    }
+    if (given.maxPlayers != asked.maxPlayers) {
+        LOG_WARNING("Project asks for %u seats; serving %u", asked.maxPlayers, given.maxPlayers);
+    }
+    if (given.maxLag != asked.maxLag) {
+        LOG_WARNING(
+            "Project asks to make up for %g s of lag; making up for %g",
+            static_cast<double>(asked.maxLag),
+            static_cast<double>(given.maxLag)
+        );
     }
 }
 
@@ -52,30 +75,12 @@ std::optional<Project> loadProject(const fs::path& projectRoot) {
     nlohmann::json doc;
     if (!readJsonFile(file, doc, "project")) return std::nullopt;
 
-    Project out;
-    const std::string folder = normalDirectory(projectRoot).filename().string();
-    ReflectJson::fromJson(doc, out, file.string());
+    Project asked;
+    ReflectJson::fromJson(doc, asked, file.string());
     warnUnread(doc, file.string());
-    if (out.name.empty()) out.name = folder;
-    const uint32_t askedTick = out.tickRate;
-    out.tickRate = Config::clampTickRate(askedTick);
-    if (out.tickRate != askedTick) {
-        LOG_WARNING("Project asks for %u ticks a second; running at %u", askedTick, out.tickRate);
-    }
-    const uint32_t askedSeats = out.maxPlayers;
-    out.maxPlayers = Config::clampSeats(askedSeats);
-    if (out.maxPlayers != askedSeats) {
-        LOG_WARNING("Project asks for %u seats; serving %u", askedSeats, out.maxPlayers);
-    }
-    const float askedLag = out.maxLag;
-    out.maxLag = std::clamp(askedLag, 0.0f, Config::MAX_LAG);
-    if (out.maxLag != askedLag) {
-        LOG_WARNING(
-            "Project asks to make up for %g s of lag; making up for %g",
-            static_cast<double>(askedLag),
-            static_cast<double>(out.maxLag)
-        );
-    }
+    Project out = inRange(asked);
+    warnOutOfRange(asked, out);
+    if (out.name.empty()) out.name = normalDirectory(projectRoot).filename().string();
     if (doc.contains("actions")) out.actions = actionsFromJson(doc["actions"]);
 
     if (out.engineVersion.empty()) {
@@ -93,39 +98,57 @@ std::optional<Project> loadProject(const fs::path& projectRoot) {
     return out;
 }
 
+nlohmann::json projectToJson(const Project& project) {
+    nlohmann::json doc = ReflectJson::toJson(project);
+    doc["actions"] = actionsToJson(project.actions);
+    return doc;
+}
+
 namespace {
 
-nlohmann::json changedFrom(const nlohmann::json& value, const nlohmann::json& defaults) {
-    nlohmann::json changed = nlohmann::json::object();
-    for (auto it = value.begin(); it != value.end(); ++it) {
-        const auto base = defaults.find(it.key());
-        if (base != defaults.end() && it->is_object() && base->is_object()) {
-            nlohmann::json inner = changedFrom(*it, *base);
-            if (!inner.empty()) changed[it.key()] = std::move(inner);
-        } else if (base == defaults.end() || *it != *base) {
-            changed[it.key()] = *it;
+// As loadProject() reads it, which has given the warnings. A missing name stays missing, so that a save writes the one that the project got from its folder.
+Project readAgain(const nlohmann::json& doc) {
+    Project project;
+    ReflectJson::fromJsonAgain(doc, project);
+    if (const auto actions = doc.find("actions"); actions != doc.end()) project.actions = readableActions(*actions);
+    return inRange(project);
+}
+
+// What reads as it should already is left as written, with all that this engine does not read beside it.
+void writeChanges(
+    nlohmann::json& doc,
+    const nlohmann::json& read,
+    const nlohmann::json& wanted,
+    const nlohmann::json& defaults
+) {
+    for (const auto& [key, value] : wanted.items()) {
+        const auto held = read.find(key);
+        if (held != read.end() && *held == value) continue;
+        const auto usual = defaults.find(key);
+        if (value.is_object()) {
+            nlohmann::json& block = doc[key];
+            if (!block.is_object()) block = nlohmann::json::object();
+            writeChanges(block, *held, value, *usual);
+            if (block.empty()) doc.erase(key);
+        } else if (usual != defaults.end() && *usual == value) {
+            doc.erase(key);
+        } else {
+            doc[key] = value;
         }
     }
-    return changed;
+    // Of all that is read, only an action can be gone.
+    for (const auto& item : read.items()) {
+        if (!wanted.contains(item.key())) doc.erase(item.key());
+    }
 }
 
 } // namespace
 
 bool saveProject(const fs::path& projectRoot, const Project& project) {
     const fs::path file = projectRoot / Project::FILE;
-    // Its keys that this write does not set are kept.
     nlohmann::json doc;
     if (!readForWrite(file, doc, "project")) return false;
-
-    const nlohmann::json fields  = ReflectJson::toJson(project);
-    const nlohmann::json changed = changedFrom(fields, ReflectJson::toJson(Project{}));
-    for (auto it = fields.begin(); it != fields.end(); ++it) {
-        if (changed.contains(it.key())) doc[it.key()] = changed[it.key()];
-        else                           doc.erase(it.key());
-    }
-    if (project.actions.empty()) doc.erase("actions");
-    else                         doc["actions"] = actionsToJson(project.actions);
-
+    writeChanges(doc, projectToJson(readAgain(doc)), projectToJson(project), projectToJson(Project{}));
     return writeJsonFile(file, doc, "project");
 }
 
@@ -135,7 +158,10 @@ bool updateProject(const fs::path& projectRoot, const std::string& name) {
     if (!readForWrite(file, doc, "project")) return false;
 
     doc["engineVersion"] = VKM_ENGINE_VERSION;
-    if (!name.empty()) doc["name"] = name;
+    if (!name.empty()) {
+        doc["name"] = name;
+        doc.erase("playerFolder");
+    }
     return writeJsonFile(file, doc, "project");
 }
 

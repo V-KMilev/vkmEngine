@@ -9,6 +9,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "ecs/component/animation/animator.h"
 #include "ecs/component/light/irradiance_volume.h"
 #include "ecs/component/light/light.h"
 #include "ecs/component/light/reflection_probe.h"
@@ -19,6 +20,7 @@
 #include "ecs/settings/environment.h"
 #include "io/asset/engine_assets.h"
 #include "resource/asset/material_asset.h"
+#include "resource/asset/skeleton_asset.h"
 #include "resource/asset/texture_asset.h"
 #include "resource/asset/texture_params.h"
 #include "resource/resource_manager.h"
@@ -41,6 +43,18 @@ struct Shapes {
         , sphere(resources.add(engineShape(Engine::EngineShapes::SPHERE), "test:sphere"))
     {}
 };
+
+/// A cube that is drawn as @p level from @p from meters on, on an object of scale 1.
+inline Engine::MeshHandle leveledCube(
+    Engine::ResourceManager& resources,
+    Engine::MeshHandle level,
+    float from
+) {
+    resources.edit(level).drawnFrom = from;
+    Engine::MeshAsset cube = engineShape(Engine::EngineShapes::CUBE);
+    cube.levels = {level};
+    return resources.add(std::move(cube), "test:leveled");
+}
 
 /// A plain material of one color.
 inline Engine::MaterialHandle material(
@@ -128,6 +142,22 @@ inline Engine::EntityId place(
     drawn.material = look;
     scene.add(id, drawn);
     return id;
+}
+
+/// Binds the engine's cube wholly to the one bone of a rig at rest, and has @p id show it.
+inline void showPosed(Engine::Scene& scene, Engine::ResourceManager& resources, Engine::EntityId id) {
+    Engine::SkeletonAsset rig;
+    rig.bones       = {{"root", -1}};
+    rig.inverseBind = {glm::mat4(1.0f)};
+    rig.bindPose    = {Engine::BonePose{}};
+    Engine::MeshAsset skinned = engineShape(Engine::EngineShapes::CUBE);
+    skinned.skin.assign(skinned.vertices.size(), Engine::SkinVertex{{0, 0, 0, 0}, {255, 0, 0, 0}});
+    skinned.skeleton = "test:rig";
+    skinned.computeAndSetSkinRadius(rig);
+    Engine::Animator posed;
+    posed.skeleton = resources.add(std::move(rig), "test:rig");
+    scene.get<Engine::Mesh>(id).mesh = resources.add(std::move(skinned), "test:skinned");
+    scene.add(id, posed);
 }
 
 /// A slab 40 m across whose top is at 0.
@@ -313,7 +343,7 @@ inline Room bakedRoom(Engine::Scene& scene, Engine::ResourceManager& r) {
     room.probe = scene.createEntity();
     scene.add(room.probe, filling);
     Engine::ReflectionProbe captured;
-    captured.halfExtents = {4.0f, 2.0f, 4.0f};
+    captured.halfExtents = {4.2f, 2.2f, 4.2f};
     scene.add(room.probe, captured);
     place(
         scene,

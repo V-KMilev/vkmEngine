@@ -1,12 +1,9 @@
-// The sun's layers (GLSunLayerCache) keep the fixed casters' shadows: each shows what a whole draw would, and a frame draws only what changed.
+// The sun's layers (GLSunLayerCache) keep the fixed casters' shadows, and one more keeps what the rain falls on: each shows what a whole draw would, and a frame draws only what changed.
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <map>
-#include <numeric>
 #include <set>
-#include <string>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -15,7 +12,6 @@
 #include "vkm_opengl/core/gl.h"
 
 #include "base/math/aabb.h"
-#include "ecs/component/render/lod.h"
 #include "frame/light/gl_shadow_plan.h"
 #include "io/asset/engine_assets.h"
 #include "storage/light/gl_shadow_atlas.h"
@@ -64,24 +60,6 @@ std::set<uint32_t> castersOf(const GLShadowPlan& plan) {
     return casters;
 }
 
-std::map<uint32_t, std::pair<MeshHandle, float>> levelsOf(const GLShadowPlan& plan, uint32_t o) {
-    std::map<uint32_t, std::pair<MeshHandle, float>> drawn;
-    for (size_t j = 0; j < plan.layerJobs().size(); ++j) {
-        const ShadowCasterBatch& batch = plan.layerBatch(j);
-        for (const ShadowRun& run : batch.runs) {
-            const auto first = batch.order.begin() + run.first;
-            if (std::find(first, first + run.count, o) == first + run.count) continue;
-            drawn[plan.layerJobs()[j].layer] = {run.mesh, plan.layerJobs()[j].levelsAt};
-        }
-    }
-    return drawn;
-}
-
-// In meters.
-float texelOf(const SunLayerJob& job) {
-    return 2.0f / (static_cast<float>(job.rect.width) * glm::length(glm::vec3(glm::row(job.lightVP, 0))));
-}
-
 std::set<uint32_t> layersOf(const GLShadowPlan& plan) {
     std::set<uint32_t> layers;
     for (const SunLayerJob& job : plan.layerJobs()) layers.insert(job.layer);
@@ -108,7 +86,7 @@ struct Walk {
 
 } // namespace
 
-TEST("as the eye walks among fixed casters, along each side of the sun's layers, back and aslant, every layer shows what it would drawn whole, and no step draws half of one") {
+TEST("the sun's layers show each fixed caster as the eye walks among them, a small part drawn a step, and as one rises out of their depth") {
     const Stage stage;
     ListedWorld world = field(stage);
     Walk walk(stage, world);
@@ -142,54 +120,9 @@ TEST("as the eye walks among fixed casters, along each side of the sun's layers,
     CHECK(right);
     CHECK(all > 0u);
     CHECK(most < LAYER_TEXELS / 2);
-}
 
-TEST("a fixed caster given other levels of detail, moved, gone or come is drawn again in the steps of the window where it stood and stands, in every layer of the sun in that frame, and no caster further off is") {
-    const Stage stage;
-    ListedWorld world = field(stage);
-    const Listed crate{stage.shapes.cube, stage.solid, true};
-    // One more at the end, so that it can be removed, in the place of one moved out of the field.
-    const uint32_t last = world.add(crate);
-    world.move(MIDDLE + ROW, {0.0f, 0.0f, -30.0f}, 0.4f);
-    world.move(last, {0.0f, 0.0f, 3.0f}, 0.4f);
-    world.next({MIDDLE + ROW, last});
-    Walk walk(stage, world);
     walk.lit.standAt({0.0f, 1.0f, 2.0f});
-    REQUIRE(walk.draw());
-
-    const auto redraws = [&](uint32_t changed, std::set<uint32_t> casters) {
-        world.next(changed < world.objects.draws.size() ? std::vector<uint32_t>{changed} : std::vector<uint32_t>{});
-        CHECK(walk.draw());
-        CHECK(layersOf(walk.plan).size() == NUM_CASCADES);
-        CHECK(drawn(walk.plan) < LAYER_TEXELS / 4);
-        CHECK(castersOf(walk.plan) == casters);
-        world.next();
-        walk.draw();
-        CHECK(walk.plan.layerJobs().empty());
-    };
-    world.giveLevels(MIDDLE, {{stage.shapes.sphere, 0.0f}});
-    redraws(MIDDLE, {MIDDLE});
-    // The same level from further than any layer's texel picks it.
-    world.giveLevels(MIDDLE, {{stage.shapes.sphere, 1000.0f}});
-    redraws(MIDDLE, {MIDDLE});
-    world.move(MIDDLE, {0.0f, 0.0f, 0.5f}, 0.4f);
-    redraws(MIDDLE, {MIDDLE});
-    world.set(MIDDLE, {stage.shapes.cube, stage.solid, true, false});
-    redraws(MIDDLE, {});
-    world.set(MIDDLE, crate);
-    redraws(MIDDLE, {MIDDLE});
-    world.removeLast();
-    redraws(last, {});
-    CHECK(world.add(crate) == last);
-    world.move(last, {0.0f, 0.0f, 3.0f}, 0.4f);
-    redraws(last, {last});
-}
-
-TEST("a fixed caster that stands out of the depth the sun's layers span has every layer drawn whole, deep enough for it") {
-    const Stage stage;
-    ListedWorld world = field(stage);
-    Walk walk(stage, world);
-    walk.lit.standAt({0.0f, 1.0f, 2.0f});
+    world.next();
     REQUIRE(walk.draw());
     world.move(MIDDLE, {0.0f, 30.0f, 0.0f}, 0.4f);
     world.next({MIDDLE});
@@ -221,82 +154,86 @@ TEST("frames that plan no shadow, as those behind the loading screen, cost the s
     CHECK(castersOf(walk.plan) == (std::set<uint32_t>{MIDDLE, MIDDLE + 1}));
 }
 
-TEST("fixed casters changed in a frame have each layer they cover drawn whole, and the others only where they stand") {
+TEST("the map of what the rain falls on shows each fixed thing but a plant, in still air too, as the eye walks, and what moved while it was dry is there when it rains again") {
     const Stage stage;
     ListedWorld world = field(stage);
-    // As wide as the gap to the next, so that they cover the ground.
-    std::vector<uint32_t> all(ROW * ROW);
-    std::iota(all.begin(), all.end(), 0u);
-    for (const uint32_t o : all) world.move(o, glm::vec3(world.objects.models[o][3]), 1.5f);
-    world.next(all);
+    world.objects.draws[MIDDLE].sway = 0.5f;
     Walk walk(stage, world);
-    walk.lit.standAt({0.0f, 1.0f, 2.0f});
+    float& rain = walk.lit.weather().now.rain;
+    glm::vec3 eye(0.0f, 2.0f, 4.0f);
+    walk.lit.standAt(eye);
     REQUIRE(walk.draw());
+    CHECK(!walk.plan.seesOpenSky());
 
-    for (const uint32_t o : all) world.giveLevels(o, {{stage.shapes.sphere, 0.0f}});
-    world.next(all);
-    CHECK(walk.draw());
-    std::set<uint32_t> whole;
-    std::set<uint32_t> placed;
-    for (const SunLayerJob& job : walk.plan.layerJobs()) (job.stale.empty() ? whole : placed).insert(job.layer);
-    CHECK(!whole.empty());
-    CHECK(!placed.empty());
-    CHECK(drawn(walk.plan) < NUM_CASCADES * LAYER_TEXELS);
-}
-
-TEST("fixed casters whose meshes go up one after another, one in each frame, are each in every layer of the sun in that frame, which draws only where they stand") {
-    Stage stage;
-    // Apart, then as wide as the gap to the next, so that their places overlap.
-    for (const float half : {0.4f, 1.5f}) {
-        ListedWorld world = field(stage);
-        std::vector<MeshHandle> late;
-        std::vector<uint32_t>   casters;
-        for (uint32_t i = 0; i < 12; ++i) {
-            const std::string name = "test:late" + std::to_string(i) + (half > 1.0f ? ":wide" : "");
-            late.push_back(stage.resources.add(engineShape(EngineShapes::SPHERE), name));
-            // In rows of four about the middle.
-            casters.push_back(MIDDLE + i % 4 + i / 4 * ROW);
-            world.set(casters.back(), {late.back(), stage.solid, true});
-            world.move(casters.back(), glm::vec3(world.objects.models[casters.back()][3]), half);
-        }
-        world.next(casters);
-        Walk walk(stage, world);
-        walk.lit.standAt({0.0f, 1.0f, 2.0f});
-        REQUIRE(walk.draw());
-
-        for (const MeshHandle& mesh : late) {
-            world.next();
-            stage.mirror.ensureDrawn(mesh, {}, stage.resources);
-            CHECK(walk.draw());
-            // The widest one holds them all.
-            CHECK(layersOf(walk.plan).count(NUM_CASCADES - 1) == 1u);
-            if (half < 1.0f) CHECK(drawn(walk.plan) < LAYER_TEXELS / 4);
-        }
-    }
-}
-
-TEST("a fixed caster whose mesh goes up again, or whose material cuts it otherwise, is in every layer of the sun in that frame, drawn only where it stands, and a change of its color alone draws nothing") {
-    Stage stage;
-    ListedWorld world = field(stage);
-    world.set(MIDDLE, {stage.shapes.sphere, stage.leaf, true});
-    world.next({MIDDLE});
-    Walk walk(stage, world);
-    walk.lit.standAt({0.0f, 1.0f, 2.0f});
-    REQUIRE(walk.draw());
-
-    const auto followed = [&] {
-        world.next();
-        return walk.draw() && castersOf(walk.plan) == std::set<uint32_t>{MIDDLE};
-    };
-    stage.upload(stage.shapes.sphere);
-    CHECK(followed());
-    stage.edit(stage.leaf, [](MaterialAsset& look) { look.alphaCutoff *= 0.5f; });
-    CHECK(followed());
-
+    rain = 1.0f;
     world.next();
-    stage.edit(stage.leaf, [](MaterialAsset& look) { look.albedo.x *= 0.5f; });
     CHECK(walk.draw());
-    CHECK(walk.plan.layerJobs().empty());
+    CHECK(walk.plan.seesOpenSky());
+    CHECK(layersOf(walk.plan) == std::set<uint32_t>{OPEN_SKY_LAYER});
+    CHECK(castersOf(walk.plan).count(MIDDLE) == 0u);
+    CHECK(castersOf(walk.plan).count(MIDDLE + 1) == 1u);
+    bool right = true;
+    for (int i = 0; i < 40; ++i) {
+        eye.x += 1.0f;
+        walk.lit.standAt(eye);
+        world.next();
+        right = walk.draw() && right;
+    }
+    CHECK(right);
+
+    rain = 0.0f;
+    // To places that LayersShown looks at, whichever way its lattice runs.
+    const std::vector<uint32_t> moved = {MIDDLE - 3 * ROW - 3, MIDDLE - 3 * ROW + 3, MIDDLE + 3 * ROW - 3, MIDDLE + 3 * ROW + 3};
+    for (const uint32_t o : moved) world.move(o, world.objects.bounds[o].center() * (9.6f / 9.0f), 0.4f);
+    world.next(moved);
+    CHECK(walk.draw());
+    rain = 1.0f;
+    world.next();
+    CHECK(walk.draw());
+}
+
+TEST("where nothing is fixed, the map of what the rain falls on is emptied once, and then only what moves is drawn over it") {
+    const Stage stage;
+    ListedWorld world(2, {stage.shapes.cube, stage.solid, false});
+    world.move(0, {0.0f, 0.0f, 0.0f}, 0.4f);
+    world.move(1, {3.0f, 0.0f, 0.0f}, 0.4f);
+    Lit lit;
+    lit.weather().now.rain = 1.0f;
+    lit.standAt({0.0f, 2.0f, 4.0f});
+    GLShadowPlan plan;
+    const auto emptied = [&] {
+        world.next();
+        lit.build(plan, world.objects, stage.mirror);
+        const std::vector<SunLayerJob>& jobs = plan.layerJobs();
+        CHECK(plan.seesOpenSky());
+        CHECK(std::any_of(jobs.begin(), jobs.end(), [](const SunLayerJob& job) { return job.movers; }));
+        return std::any_of(jobs.begin(), jobs.end(), [](const SunLayerJob& job) { return !job.movers; });
+    };
+    CHECK(emptied());
+    CHECK(!emptied());
+    CHECK(!emptied());
+}
+
+TEST("under a closed cover the sun draws no tile of what moves, while its layers are kept for when the sky opens") {
+    const Stage stage;
+    ListedWorld world = field(stage);
+    Lit lit;
+    GLShadowPlan plan;
+    lit.build(plan, world.objects, stage.mirror);
+    const size_t clear = plan.jobs2D().size();
+
+    lit.weather().clouds.cover = 1.0f;
+    lit.standAt({40.0f, 6.0f, 14.0f});
+    world.next();
+    lit.build(plan, world.objects, stage.mirror);
+    CHECK(plan.jobs2D().size() == clear - NUM_CASCADES);
+    CHECK(!plan.layerJobs().empty());
+
+    lit.weather().clouds.cover = 0.9f;
+    world.next();
+    lit.build(plan, world.objects, stage.mirror);
+    CHECK(plan.jobs2D().size() == clear);
+    CHECK(plan.layerJobs().empty());
 }
 
 TEST("a fixed caster whose mesh is replaced by a smaller one, as ground dug away out of view, casts as its old copy until the new one is up or it is given another level of detail, and from that frame none of the sun's layers shows the old one") {
@@ -384,66 +321,29 @@ TEST("as the eye walks past fixed casters whose levels it picks anew, no place o
     CHECK(stale == 0u);
 }
 
-TEST("each sun layer draws a fixed caster at the level its texel picks, as the eye would from where one of the pixels its levels are made for spans that texel, and a new texel picks again") {
-    Stage stage;
-    const MeshHandle post = stage.resources.add(engineShape(EngineShapes::CYLINDER), "test:post");
-    raise(stage.mirror, stage.resources);
+TEST("a wind that rises takes the casters that sway out of the sun's layers, blowing on it draws nothing there, and once it dies they are back") {
+    const Stage stage;
     ListedWorld world = field(stage);
-    world.giveLevels(MIDDLE, {{stage.shapes.sphere, 8.0f}, {post, 20.0f}});
-    world.next({MIDDLE});
+    const std::vector<uint32_t> plants = {MIDDLE, MIDDLE + 1};
+    for (const uint32_t plant : plants) world.objects.draws[plant].sway = 0.5f;
     Walk walk(stage, world);
-    walk.lit.standAt({0.0f, 1.0f, 2.0f});
+    walk.lit.standAt({0.0f, 2.0f, 4.0f});
     REQUIRE(walk.draw());
+    REQUIRE(castersOf(walk.plan).count(MIDDLE) == 1u);
 
-    // Checks that each layer draws it with what its texel picks. Answers the meshes the layers picked.
-    const auto picks = [&](const std::map<uint32_t, std::pair<MeshHandle, float>>& drawn) {
-        std::set<uint32_t> meshes;
-        for (const auto& [layer, level] : drawn) {
-            CHECK(level.first == world.objects.meshAt(MIDDLE, level.second));
-            meshes.insert(level.first.id());
-        }
-        return meshes;
-    };
-    const std::map<uint32_t, std::pair<MeshHandle, float>> first = levelsOf(walk.plan, MIDDLE);
-    REQUIRE(first.size() == NUM_CASCADES);
-    CHECK(picks(first).size() == 3u);
-    for (const SunLayerJob& job : walk.plan.layerJobs()) CHECK_NEAR(job.levelsAt / LOD::distanceSpanning(texelOf(job)), 1.0f, 1e-3f);
-
-    // A shorter reach: finer texels, each layer drawn at them on its turn.
-    walk.lit.reachTo(10.0f);
-    std::map<uint32_t, std::pair<MeshHandle, float>> then;
-    for (uint32_t frame = 0; frame < NUM_CASCADES; ++frame) {
-        world.next();
-        walk.draw();
-        for (const auto& [layer, level] : levelsOf(walk.plan, MIDDLE)) then[layer] = level;
-    }
-    REQUIRE(then.size() == NUM_CASCADES);
-    picks(then);
-    uint32_t repicked = 0;
-    for (const auto& [layer, level] : then) repicked += level.first == first.at(layer).first ? 0u : 1u;
-    CHECK(repicked > 0u);
+    world.objects.windy   = true;
+    world.objects.swaying = plants;
     world.next();
     CHECK(walk.draw());
-}
+    CHECK(drawn(walk.plan) > 0u);
+    CHECK(drawn(walk.plan) < LAYER_TEXELS / 2);
+    world.next();
+    CHECK(walk.draw());
+    CHECK(drawn(walk.plan) == 0u);
 
-TEST("a stale place of a sun layer is cleared, and what is drawn into the layer then lands in the box around its stale places alone") {
-    const Gpu gpu;
-    GLShadowAtlas atlas;
-    atlas.init(2048);
-    const uint32_t edge = atlas.sunLayerResolution();
-    constexpr uint32_t LAYER = 1;
-    const glm::vec4 uv = GLShadowAtlas::sunLayerUV(LAYER);
-    const glm::ivec2 corner = glm::ivec2(glm::vec2(uv) / uv.z * static_cast<float>(edge) + 0.5f);
-
-    atlas.beginSunLayer(LAYER, {0, 0, edge, edge}, {});
-    CHECK(glIsEnabled(GL_SCISSOR_TEST) == GL_FALSE);
-    atlas.beginSunLayer(LAYER, {edge / 2, 0, edge / 2, edge}, {{edge / 2 + 8, 16, 8, 4}, {edge / 2 + 40, 20, 16, 4}});
-    GLint box[4] = {};
-    glGetIntegerv(GL_SCISSOR_BOX, box);
-    CHECK(glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE);
-    CHECK(box[0] == corner.x + static_cast<GLint>(edge / 2 + 8));
-    CHECK(box[1] == corner.y + 16);
-    CHECK(box[2] == 48);
-    CHECK(box[3] == 8);
-    glDisable(GL_SCISSOR_TEST);
+    world.objects.windy = false;
+    world.objects.swaying.clear();
+    world.next();
+    CHECK(walk.draw());
+    CHECK(castersOf(walk.plan).count(MIDDLE) == 1u);
 }

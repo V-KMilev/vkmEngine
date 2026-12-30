@@ -2,11 +2,13 @@
 
 #include <cstdint>
 #include <memory>
+#include <utility>
 
 #include "vkm_opengl/core/gl.h"
 #include <glm/glm.hpp>
 
 namespace Vkm::OpenGL {
+    class Buffer;
     class ShaderBase;
     class Texture;
 }
@@ -18,7 +20,7 @@ struct IrradianceVolumeData;
 /**
  * @brief GPU storage for one baked irradiance volume: SH-L1 on a probe grid.
  *
- * An RGBA16F 3D texture per coefficient, so hardware trilinear blends between probes, not between coefficients. GLIrradianceBaker writes them.
+ * An RGBA16F 3D texture per coefficient, so hardware trilinear blends between probes, not between coefficients. The walls between the probes lie beside them, so that a look-up takes no light through one. GLIrradianceBaker writes both.
  */
 class GLIrradianceVolume {
     public:
@@ -44,8 +46,15 @@ class GLIrradianceVolume {
         /// Whether the four volumes are there, with @p grid's probe counts per axis.
         bool isSized(const glm::uvec3& grid) const;
 
-        /// Frees the four volumes, leaving it not ready.
+        /// Frees the four volumes and lets go of the walls, leaving it not ready.
         void release();
+
+        /**
+         * @brief Sets the walls between the grid's probes.
+         *
+         * @param walls As the IrradianceWallBlock of shaders/opengl/include/irradiance_volume.glsl reads them. A bake's grids share them.
+         */
+        void setWalls(std::shared_ptr<const Vkm::OpenGL::Buffer> walls) { m_walls = std::move(walls); }
 
         /**
          * @brief Binds one SH coefficient volume as a compute image.
@@ -93,7 +102,7 @@ class GLIrradianceVolume {
         IrradianceVolumeData placed(const IrradianceVolumeData& asked) const;
 
         /**
-         * @brief Trades grids with @p other, which may differ in size.
+         * @brief Trades grids with @p other, which may differ in size, and takes its walls.
          *
          * Readiness and bakeId() stay with each; this takes a new lightId().
          *
@@ -110,12 +119,13 @@ class GLIrradianceVolume {
         uint32_t lightId() const { return m_lightId; }
 
     private:
-        std::unique_ptr<Vkm::OpenGL::Texture> m_sh[SH_COEFFS];
-        bool                                  m_ready   = false;
-        glm::vec3                             m_center{0.0f};  ///< The baked box, which placed() puts the grid over.
-        glm::vec3                             m_halfExtents{0.0f};
-        uint32_t                              m_bakeId  = 0;
-        uint32_t                              m_lightId = 0;
+        std::unique_ptr<Vkm::OpenGL::Texture>      m_sh[SH_COEFFS];
+        std::shared_ptr<const Vkm::OpenGL::Buffer> m_walls;         ///< Where walls stand between the probes; none before a bake has judged them.
+        bool                                       m_ready   = false;
+        glm::vec3                                  m_center{0.0f};  ///< The baked box, which placed() puts the grid over.
+        glm::vec3                                  m_halfExtents{0.0f};
+        uint32_t                                   m_bakeId  = 0;
+        uint32_t                                   m_lightId = 0;
 };
 
 } // namespace Vkm::Engine

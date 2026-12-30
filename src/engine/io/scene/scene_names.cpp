@@ -129,7 +129,7 @@ AssetNames unknownBehaviorNames(const ScriptComponent& script) {
     AssetNames names;
     for (const UnknownBehavior& unknown : script.unknown) {
         try {
-            forEachString(parseJson(unknown.properties), [&](const std::string& text) { addIfAsset(text, names); });
+            forEachString(parseJson(unknown.properties.text), [&](const std::string& text) { addIfAsset(text, names); });
         } catch (const json::parse_error& e) {
             LOG_ERROR("Behavior '%s', kept as text, holds no JSON: %s", unknown.type.c_str(), e.what());
         }

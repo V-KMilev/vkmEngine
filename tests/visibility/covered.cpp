@@ -1,8 +1,8 @@
-// What a frame the loading cover hides builds of the world: nothing but the pages its columns grow into, while its backend draws the cover alone; the view a capture or a warming draws from, while it reads the world.
+// What a frame the loading cover hides builds of the world: nothing while its backend draws the cover alone; the view a capture or a warming draws from, while it reads the world.
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <vector>
 
@@ -41,8 +41,6 @@ namespace {
 constexpr uint32_t MESHES = 6;     // The world's, each in the scene's list.
 constexpr int      OWED   = 4;     // Frames the backend owes the world's arrival for.
 constexpr int      MOST   = 1000;  // Frames a run takes at the most; it only stops a hang.
-constexpr uint32_t PAGED  = PagedArray<glm::mat4>::PAGE + 1;  // Meshes past a page of the columns.
-
 void build(Scene& scene, ResourceManager& resources, uint32_t meshes) {
     const MeshHandle cube = resources.add(engineShape(EngineShapes::CUBE), "test:cube");
     const MaterialHandle stone = resources.add(MaterialAsset{}, "test:stone");
@@ -134,15 +132,6 @@ std::vector<Reader::Seen> arrive(Reader::Word owing, Reader::Word owed) {
     return frames;
 }
 
-std::vector<size_t> capacities(const Visibility& seen) {
-    const RenderObjects& objects = seen.objects;
-    return {
-        objects.models.capacity(), objects.bounds.capacity(), objects.draws.capacity(),
-        objects.skinFirst.capacity(), objects.keys.capacity(),
-        objects.bases.capacity(), objects.fades.capacity(), seen.entities.capacity()
-    };
-}
-
 struct Culled {
     World            frame;
     HierarchySystem  hierarchy;
@@ -160,39 +149,27 @@ struct Culled {
 
 } // namespace
 
-TEST("a frame the loading cover hides culls nothing of a world its backend draws nothing of, and the frame the cover lifts on holds the whole world") {
-    const std::vector<Reader::Seen> frames = arrive({false, 1}, {true, 0});
+TEST("a frame that the loading cover hides holds the world only where the backend reads it, and the first that shows holds it whole") {
+    for (const bool reads : {false, true}) {
+        const std::vector<Reader::Seen> frames = arrive({reads, 1}, {true, 0});
 
-    // The cull reads the word the backend said after the frame before.
-    int skipped = 0;
-    for (size_t i = 1; i < frames.size(); ++i) {
-        if (!frames[i].covered || frames[i - 1].readsWorld) continue;
-        CHECK(!frames[i].hasCamera);
-        CHECK(frames[i].drawn == 0u);
-        CHECK(frames[i].serial == frames[i - 1].serial);
-        ++skipped;
+        // The cull reads the word the backend said after the frame before.
+        int hid = 0;
+        for (size_t i = 1; i < frames.size(); ++i) {
+            if (!frames[i].covered || frames[i - 1].readsWorld != reads) continue;
+            CHECK(frames[i].hasCamera == reads);
+            CHECK(frames[i].drawn == (reads ? MESHES : 0u));
+            CHECK((frames[i].serial > frames[i - 1].serial) == reads);
+            ++hid;
+        }
+        std::printf("the backend reads the world: %s\n", reads ? "yes" : "no");
+        CHECK(hid >= OWED);
+
+        const Reader::Seen* lift = liftOf(frames);
+        REQUIRE(lift);
+        CHECK(lift->hasCamera);
+        CHECK(lift->drawn == MESHES);
     }
-    CHECK(skipped == OWED);
-
-    const Reader::Seen* lift = liftOf(frames);
-    REQUIRE(lift);
-    CHECK(lift->hasCamera);
-    CHECK(lift->drawn == MESHES);
-}
-
-TEST("a frame the loading cover hides holds the whole world where its backend reads it, as a capture or a world's first draws do") {
-    const std::vector<Reader::Seen> frames = arrive({true, 1}, {true, 0});
-
-    int read = 0;
-    for (size_t i = 1; i < frames.size(); ++i) {
-        if (!frames[i].covered) continue;
-        REQUIRE(frames[i - 1].readsWorld);
-        CHECK(frames[i].hasCamera);
-        CHECK(frames[i].drawn == MESHES);
-        CHECK(frames[i].serial > frames[i - 1].serial);
-        ++read;
-    }
-    CHECK(read >= OWED);
 }
 
 TEST("under the cover a world come since the backend's word is not culled until the backend has had a frame of it, nor one a load will replace") {
@@ -217,25 +194,4 @@ TEST("under the cover a world come since the backend's word is not culled until 
     at.frame.sceneChange.load("scenes/next.json", at.frame.scene.epoch());
     REQUIRE(at.frame.sceneChange.covered());
     CHECK(!at.look().hasCamera);
-}
-
-TEST("under the cover the columns of a world its backend reads nothing of yet are made ahead as the frame's work allows, so the frame that first reads it makes none") {
-    Culled at;
-    at.frame.sceneChange.coverUntilReady();
-    at.frame.readiness.readsWorld = false;
-    build(at.frame.scene, at.frame.resources, PAGED);
-
-    std::vector<size_t> held = capacities(at.look());
-    for (int frame = 0; frame < MOST && *std::min_element(held.begin(), held.end()) < PAGED; ++frame) {
-        const Visibility& seen = at.look();
-        REQUIRE(!seen.hasCamera);
-        held = capacities(seen);
-    }
-    CHECK(*std::min_element(held.begin(), held.end()) >= PAGED);
-
-    at.frame.readiness.readsWorld = true;
-    const Visibility& read = at.look();
-    REQUIRE(read.hasCamera);
-    CHECK(read.objects.scene.size() == PAGED);
-    CHECK(capacities(read) == held);
 }

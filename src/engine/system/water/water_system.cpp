@@ -26,7 +26,9 @@
 #include "ecs/settings/environment.h"
 #include "ecs/settings/physics_settings.h"
 #include "ecs/scene.h"
+#include "core/frame/water/iced_water.h"
 #include "core/frame/water/swell.h"
+#include "core/frame/weather/weather_data.h"
 #include "net/net_session.h"
 #include "vkm_platform/threading/thread_pool.h"
 #include "resource/asset/mesh_asset.h"
@@ -39,6 +41,8 @@ namespace {
 
 constexpr float MIN_REACH    = 0.01f;  ///< The least that a box reaches below its middle, in meters.
 constexpr float EDGE_ON_SQ   = 1e-6f;  ///< A triangle whose unit normal has at most this upward part, squared, stands upright. It covers no cell.
+constexpr float ICE_BEARS    = 4.0f;   ///< The share of its depth that what floats is borne up each second as the ice closes, so that it lies on the ice and not in it.
+constexpr float ICE_GATHERS  = 0.8f;   ///< The share of IcedWater::CLOSED from which on it is.
 constexpr float CALM_DAMPING = 0.5f;   ///< How strongly the water calms a floating body's bobbing and rocking, as a share of critical damping.
 
 // A floating body as the water sees it: the box around its collider.
@@ -337,12 +341,14 @@ void WaterSystem::build(FrameContext& ctx) {
     WaterData& built = ctx.scene.state<WaterData>();
     const ResourceManager& resources = ctx.resources;
     m_kept.clear();
-    bool swelling = false;
+    bool swelling   = false;
+    const float ice = ctx.scene.state<WeatherData>().ground.ice;
     scene.forEach<Water, Mesh, Transform>(
         [&](EntityId id, const Water& water, const Mesh& mesh, const Transform& transform) {
             const MeshAsset* geometry = resources.tryGet(mesh.mesh);
             if (!geometry) return;
-            swelling = swelling || water.waves > 0.0f;
+            const IcedWater iced = IcedWater::of(water, ice);
+            swelling = swelling || iced.moves.waves > 0.0f;
             const glm::mat4 model = resolvedWorldMatrix(scene, id, transform);
 
             // Nothing that the grid was made from has changed. Only its place may be new.
@@ -351,13 +357,15 @@ void WaterSystem::build(FrameContext& ctx) {
             if (was != built.m_bodies.end() && was->turn == glm::mat3(model)
                 && was->meshUid == geometry->uid() && was->meshVersion == geometry->version()) {
                 m_kept.push_back(std::move(*was));
-                m_kept.back().water  = water;
+                m_kept.back().water  = iced.moves;
+                m_kept.back().frozen = iced.frozen;
                 m_kept.back().origin = glm::vec3(model[3]);
                 return;
             }
             WaterBody body;
             body.entity      = id;
-            body.water       = water;
+            body.water       = iced.moves;
+            body.frozen      = iced.frozen;
             body.meshUid     = geometry->uid();
             body.meshVersion = geometry->version();
             layOut(body, *geometry, model);
@@ -451,7 +459,7 @@ bool WaterSystem::floatBodies(FrameContext& ctx, float dt) {
             const Collider& shape
         ) {
             if (body.motion != Physics::Motion::Dynamic || !ctx.net.simulates(scene, id)) return;
-            // The physics lets a body under a parent scaled to zero wait, so the lift would only pile up in its speed.
+            // The physics lets a body under a parent scaled to nearly nothing wait, so the lift would only pile up in its speed.
             if (HierarchyOperations::isFlattened(scene, HierarchyOperations::parentOf(scene, id))) return;
             const FloatingBox box   = boxOf(scene, id, transform, shape);
             const WaterSample water = waters.at(box.middle);
@@ -479,6 +487,9 @@ bool WaterSystem::floatBodies(FrameContext& ctx, float dt) {
             glm::vec3 moving = carried + (middle - carried) * keep;
             moving.y = carried.y + (moving.y - carried.y) * still;
             moving.y += gravity * buoyant.buoyancy * under * dt;
+            // A speed and not a push, which would throw what is light. What sinks stays below.
+            const float closes = buoyant.buoyancy > 1.0f ? glm::smoothstep(ICE_GATHERS, 1.0f, water.frozen / IcedWater::CLOSED) : 0.0f;
+            if (closes > 0.0f) moving.y = glm::max(moving.y, carried.y + gravity * dt + ICE_BEARS * closes * 2.0f * box.reach * under);
             // A spin about the water's normal is no rocking.
             const glm::vec3 spun = (body.angularVelocity + turn * dt - below->turning) * keep;
             const glm::vec3 spin = normal * glm::dot(spun, normal);

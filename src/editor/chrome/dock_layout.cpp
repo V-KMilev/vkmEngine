@@ -8,7 +8,6 @@
 #include <imgui_internal.h>
 
 #include "ui/style/editor_style.h"
-#include "window_names.h"
 
 namespace Vkm::Engine {
 
@@ -67,6 +66,7 @@ void buildDefaultLayout(unsigned int dockspace, float width, float height) {
     ImGui::DockBuilderDockWindow(INSPECTOR_WINDOW,       right);
     ImGui::DockBuilderDockWindow(TERRAIN_WINDOW,         right);
     ImGui::DockBuilderDockWindow(RENDER_SETTINGS_WINDOW, right);
+    ImGui::DockBuilderDockWindow(CHAT_WINDOW,            right);
     ImGui::DockBuilderDockWindow(ASSETS_WINDOW,          bottom);
     ImGui::DockBuilderDockWindow(ANIMATION_WINDOW,       bottom);
     ImGui::DockBuilderDockWindow(CONSOLE_WINDOW,         bottom);
@@ -116,6 +116,18 @@ void fitSides(unsigned int dockspace, float width) {
         const float whole = std::round(was.x + part * share);
         ImGui::DockBuilderSetNodeSize(side.node->ID, ImVec2(whole, std::max(was.y, 1.0f)));
     }
+}
+
+bool isBehind(const char* window) {
+    const ImGuiWindow* found  = ImGui::FindWindowByName(window);
+    const ImGuiDockNode* node = found ? found->DockNode : nullptr;
+    return node && node->VisibleWindow && node->VisibleWindow != found;
+}
+
+void focusWindows(std::optional<EditorWindow> asked) {
+    ImGuiWindow* view = ImGui::FindWindowByName(VIEWPORT_WINDOW);
+    if (view && view->LastFrameJustFocused < 0) ImGui::FocusWindow(view);
+    if (asked) ImGui::SetWindowFocus(windowName(*asked));
 }
 
 void setViewportWindowClass() {

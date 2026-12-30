@@ -16,6 +16,7 @@
 #include "vkm_opengl/buffer/buffer.h"
 #include "vkm_opengl/buffer/readback_buffer.h"
 #include "vkm_opengl/core/context.h"
+#include "vkm_opengl/core/debug.h"
 #include "vkm_opengl/core/gl.h"
 #include "vkm_opengl/shader/compute_shader.h"
 #include "vkm_opengl/shader/shader_sources.h"
@@ -70,6 +71,7 @@ class OffscreenBackend : public RenderBackend {
             m_sized.objects       = &m_objects;
             m_sized.surfaceWidth  = WIDTH;
             m_sized.surfaceHeight = HEIGHT;
+            if (view.work) giveTime(*view.work);
             m_gl.render(m_sized, resources);
             std::fill(m_objects.scene.begin(), m_objects.scene.end(), PAST_EVERY_OBJECT);
             std::fill(m_objects.visible.begin(), m_objects.visible.end(), PAST_EVERY_OBJECT);
@@ -98,6 +100,12 @@ class OffscreenBackend : public RenderBackend {
         void presented(std::chrono::steady_clock::time_point began, bool vsync, double refresh) override { m_gl.presented(began, vsync, refresh); }
 
         const GLBackend& gl() const { return m_gl; }
+        GLBackend&       gl()       { return m_gl; }
+
+        void hurry(bool hurries, float least) {
+            m_hurries = hurries;
+            m_least   = least;
+        }
 
         // A reader of its own, so a screenshot's read in flight stays the screenshot's.
         Picture last() {
@@ -112,6 +120,16 @@ class OffscreenBackend : public RenderBackend {
         }
 
     private:
+        // Lets the work ahead of need take half of what the last frame took, on the CPU and on the GPU each. The engine's share of a frame at 60 Hz is hardly one piece on a driver that draws on the CPU, and the world would be drawn once more for each.
+        void giveTime(FrameWork& work) {
+            const auto now   = std::chrono::steady_clock::now();
+            const float half = std::chrono::duration<float>(now - std::exchange(m_began, now)).count() / 2.0f;
+            const float time = std::max(half, m_least);
+            if (!m_hurries || work.covered() || !work.rests() || time <= static_cast<float>(work.share())) return;
+            work.beginFrame(now, time / FrameWork::PLAY_SHARE, false);
+        }
+
+    private:
         static constexpr uint32_t PAST_EVERY_OBJECT = std::numeric_limits<uint32_t>::max();
 
         GLEditorBackend          m_gl;
@@ -119,6 +137,10 @@ class OffscreenBackend : public RenderBackend {
         Vkm::OpenGL::FrameBuffer m_window;  ///< The surface's framebuffer, which the pictures are read from.
         RenderView               m_sized;
         RenderObjects            m_objects;
+        bool                     m_hurries = false;
+        float                    m_least   = 0.0f;
+
+        std::chrono::steady_clock::time_point m_began = std::chrono::steady_clock::now();  ///< When the last frame began to be drawn.
 };
 
 namespace {
@@ -230,7 +252,10 @@ std::vector<float> readTexels(
 
 Device::Device() {
     const bool surface = m_context.available() && m_context.attachSurface(WIDTH, HEIGHT);
-    if (surface) return;
+    if (surface) {
+        Vkm::OpenGL::enableGLDebugLogging();
+        return;
+    }
     const std::string why = m_context.available()
         ? "the GPU offers no off-screen surface"
         : m_context.reason();
@@ -271,6 +296,7 @@ Screen::Screen(uint32_t tickRate)
 {
     auto backend = std::make_unique<OffscreenBackend>();
     m_backend = backend.get();
+    m_backend->gl().standIns().setDrawn(!asked("VKM_NO_STAND_INS"));
     m_game.systems().render.setBackend(std::move(backend), m_game.engine().window());
     // The window has no size, so the scene's rect is set as a host's chrome sets it.
     chrome().viewport = {0, 0, WIDTH, HEIGHT};
@@ -280,7 +306,10 @@ Screen::Screen(uint32_t tickRate)
     graphics().setProject(look);
 }
 
-Screen::~Screen() = default;
+Screen::~Screen() {
+    // Each driver finds other faults in a shader, and says them nowhere else.
+    CHECK(countInLog("[DRIVER] [ERROR]") == 0);
+}
 
 RenderBackend& Screen::backend() { return *m_backend; }
 
@@ -291,6 +320,8 @@ void Screen::drawAt(GraphicsPreset tier) {
     chosen.setQuality(tier);
     graphics().set(chosen.over(graphics().settings()));
 }
+
+void Screen::drawStandIns() { m_backend->gl().standIns().setDrawn(true); }
 
 RenderReadiness Screen::readiness() const { return m_backend->readiness(); }
 
@@ -315,15 +346,18 @@ void Screen::play(int frames, const std::function<void(int frame)>& each, int st
             // What a change asked to load lands here; this thread helps while the workers are busy.
             if (m_frozen) awaitAsyncLoads(resources());
             const RenderReadiness now = m_backend->readiness();
-            ready = now.ready() && !now.splashPending && !now.loadingPending ? ready + 1 : 0;
+            const bool lit = !m_frozen || now.rests;
+            ready = now.ready() && lit && !now.splashPending && !now.loadingPending ? ready + 1 : 0;
             if (ready == SETTLE_FRAMES) {
                 m_frozen = false;
                 clock.requestStep(steps);
             }
+            m_backend->hurry(m_hurries || ready < SETTLE_FRAMES, m_least);
             return;
         }
         ++played;
         if (each) each(played);
+        m_backend->hurry(m_hurries, m_least);
         if (m_finished || played >= frames) m_game.engine().quit();
         else if (m_frozen) ready = 0;
         else clock.requestStep(steps);
@@ -352,11 +386,11 @@ void Screen::drawWhole() {
     REQUIRE(drawn);
 }
 
-std::vector<Picture> Screen::shots(const std::vector<std::function<void()>>& changes, int settle) {
+std::vector<Picture> Screen::shots(const std::vector<std::function<void()>>& changes, int settle, int first) {
     std::vector<Picture> taken;
-    const int frames = UNDER_WAY + static_cast<int>(changes.size()) * settle;
+    const int frames = first + static_cast<int>(changes.size()) * settle;
     play(frames, [&](int frame) {
-        const int after = frame - UNDER_WAY;
+        const int after = frame - first;
         if (after < 0 || after % settle != 0) return;
         taken.push_back(picture());
         const size_t next = static_cast<size_t>(after / settle);

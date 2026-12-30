@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #include "base/reflect/reflect.h"
@@ -18,6 +19,8 @@ struct NetSpawn {
     Transform   at;      ///< Where it was built.
 
     Prefab::BuiltSlots slots;  ///< The slot that the server gave each entity below this one. Empty when there are more than NET_SPAWN_MAX_SLOTS.
+
+    uint32_t fingerprint = 0;  ///< Of the server's copy of the file (Prefab::fingerprint).
 };
 
 } // namespace Vkm::Engine

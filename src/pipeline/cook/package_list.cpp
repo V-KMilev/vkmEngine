@@ -123,6 +123,13 @@ bool writeEngineList(const AssetFolder& engine) {
         add(std::string(image.name), rowUse(AssetType::Texture, image.use()));
     }
     add(ENGINE_UI_FONT, rowUse(AssetType::Font, {}));
+    const auto addSounds = [&](const auto& names) {
+        for (const char* name : names) add(name, rowUse(AssetType::AudioClip, {}));
+    };
+    addSounds(EngineSounds::LOOPS);
+    addSounds(EngineSounds::THUNDER_NEAR);
+    addSounds(EngineSounds::THUNDER_FAR);
+    addSounds(EngineSounds::STEPS_SNOW);
     for (int mesh = 0; mesh < EngineStandIns::MESHES; ++mesh) add(AssetName::mesh(EngineStandIns::MODEL, mesh), rowUse(AssetType::Mesh, {}));
     for (const char* material : EngineStandIns::MATERIALS) add(material, rowUse(AssetType::Material, {}));
     nlohmann::json files = nlohmann::json::object();

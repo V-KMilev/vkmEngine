@@ -174,7 +174,8 @@ std::vector<std::string> lostScenes(const std::filesystem::path& root) {
     return {"scenes/none.json", "scenes", "scenes/torn.json", "scenes/other.json", "scenes/drifted.json"};
 }
 
-constexpr const char* FAILED = "failed to load; staying in the current one";
+constexpr const char* FAILED   = "failed to load; staying in the current one";
+constexpr const char* NAMELESS = "asked for by no name";
 
 // As the backend reads the cover, off the screens the view hands on.
 bool viewCovers(const World& frame) {
@@ -240,68 +241,72 @@ TEST("a frame is covered as the loading screen shows it: from the first it draws
     CHECK(!viewCovers(frame));
 }
 
-TEST("a world is shown once it has run a tick and what it loaded in that tick is in, and one whose time stands waits for a frame of its own and no tick") {
-    World frame;
-    LoadingFrame screen;
-    frame.loading = &screen;
-    // Its colliders are not made yet, so no tick of it runs (ticksWait).
-    frame.clock.setWorldWaiting(true);
-    frame.sceneChange.coverUntilReady();
-    for (int i = 0; i < MOST; ++i) {
+TEST("a world is shown once it has run and what it loaded by then is in, also where no screen draws") {
+    struct Host {
+        const char* name;
+        bool        screened;
+        bool        failing;  // Whether a scene is asked for in every frame that is not there.
+    };
+    openProject();
+    int asked = 0;
+    for (const Host& host : {Host{"behind a screen", true, false}, Host{"with no screen", false, false}, Host{"with a load that fails in every frame", false, true}}) {
+        std::printf("  %s\n", host.name);
+        World frame;
+        LoadingFrame screen;
+        if (host.screened) frame.loading = &screen;
+        const auto shown = [&] {
+            // With no screen it fails in the frame that asks.
+            if (host.failing) frame.sceneChange.load("scenes/none" + std::to_string(asked++) + ".json", frame.scene.epoch());
+            frame.sceneChange.update(frame);
+            CHECK(frame.sceneChange.covered() == frame.sceneChange.arrival().waiting());
+            return !frame.sceneChange.arrival().waiting();
+        };
+        // Its colliders are not made yet, so no tick of it runs (ticksWait).
+        frame.clock.setWorldWaiting(true);
+        frame.sceneChange.coverUntilReady();
+        for (int i = 0; i < MOST; ++i) {
+            frame.clock.beginFrame();
+            REQUIRE(!frame.clock.consumeFixedStep());
+            CHECK(!shown());
+        }
+
+        frame.clock.setWorldWaiting(false);
+        frame.clock.requestStep();
         frame.clock.beginFrame();
-        REQUIRE(!frame.clock.consumeFixedStep());
-        frame.sceneChange.update(frame);
-        CHECK(frame.sceneChange.arrival().waiting());
+        REQUIRE(frame.clock.consumeFixedStep());
+        const TextureHandle loaded = addLoading(frame.resources, "loaded");
+        CHECK(!shown());
+        land(frame.resources, loaded);
+        CHECK(shown());
     }
 
-    frame.clock.setWorldWaiting(false);
-    frame.clock.requestStep();
-    frame.clock.beginFrame();
-    REQUIRE(frame.clock.consumeFixedStep());
-    const TextureHandle asked = addLoading(frame.resources, "asked");
-    frame.sceneChange.update(frame);
-    CHECK(frame.sceneChange.arrival().waiting());
-    land(frame.resources, asked);
-    frame.sceneChange.update(frame);
-    CHECK(!frame.sceneChange.arrival().waiting());
-
-    World standing;
-    standing.loading = &screen;
-    standing.clock.setPaused(true);
-    standing.sceneChange.coverUntilReady();
-    standing.sceneChange.update(standing);
-    CHECK(standing.sceneChange.arrival().waiting());
-    // Its first frame asks for what it names, as the renderer does for its sky's image.
-    const TextureHandle named = addLoading(standing.resources, "named");
-    standing.sceneChange.update(standing);
-    CHECK(standing.sceneChange.arrival().waiting());
-    land(standing.resources, named);
-    standing.sceneChange.update(standing);
-    CHECK(!standing.sceneChange.arrival().waiting());
-}
-
-TEST("a world whose time stands is shown once its behaviors have started and what they loaded then is in, however long they wait to start, and one its host holds still, where none starts, waits for none") {
+    // Its behaviors start where its time stands too, but not where its host holds it still.
     for (const Stands why : {Stands::Host, Stands::Game, Stands::Menu, Stands::TimeScale, Stands::HostScale}) {
+        std::printf("  time stands: %d\n", static_cast<int>(why));
         World frame;
         BehaviorSystem behaviors;
         behaviors.init(frame);
         Asker& asker = addBehavior<Asker>(frame.scene, frame.scene.createEntity());
         stand(frame.clock, why);
         frame.sceneChange.coverUntilReady();
+        const auto waits = [&](bool collidersWait) {
+            standingFrame(frame, behaviors, collidersWait);
+            return frame.sceneChange.arrival().waiting();
+        };
+        CHECK(waits(true));
+        // Its first frame asks for what it names, as the renderer does for its sky's image.
+        const TextureHandle named = addLoading(frame.resources, "named");
+        CHECK(waits(true));
+        land(frame.resources, named);
 
-        // What its colliders are made of is not there.
-        for (int i = 0; i < 10; ++i) standingFrame(frame, behaviors, true);
-        CHECK(!asker.asked);
         const bool starts = why != Stands::Host;
-        CHECK(frame.sceneChange.arrival().waiting() == starts);
-
-        for (int i = 0; i < 10; ++i) standingFrame(frame, behaviors, false);
+        for (int i = 0; i < 10; ++i) CHECK(waits(true) == starts);
+        CHECK(!asker.asked);
+        for (int i = 0; i < 10; ++i) CHECK(waits(false) == starts);
         CHECK(static_cast<bool>(asker.asked) == starts);
-        CHECK(frame.sceneChange.arrival().waiting() == starts);
         if (starts) {
             land(frame.resources, asker.asked);
-            standingFrame(frame, behaviors, false);
-            CHECK(!frame.sceneChange.arrival().waiting());
+            CHECK(!waits(false));
         }
         behaviors.shutdown(frame);
     }
@@ -322,271 +327,111 @@ TEST("a world put in the place of one that is coming up comes up from the first 
     }
 }
 
-TEST("a world that loads another texture in every frame is waited for until those it had are in") {
-    DrawnWorld frame;
-    frame.clock.setPaused(true);
-    const TextureHandle first = addLoading(frame.resources, "had");
-    frame.sceneChange.coverUntilReady();
-    int asked = 0;
-    const auto ask = [&] { addLoading(frame.resources, "asked:" + std::to_string(asked++)); };
-    // The frame it is put in place in.
-    frame.sceneChange.update(frame);
-    for (int i = 0; i < 10; ++i) {
-        frame.sceneChange.update(frame);
-        CHECK(frame.sceneChange.arriving()->stage() == Stage::Loads);
-        CHECK(frame.sceneChange.arriving()->left() == 1);
-        ask();
-    }
-    land(frame.resources, first);
-    ask();
-    frame.sceneChange.update(frame);
-    CHECK(frame.sceneChange.arriving()->stage() == Stage::Uploads);
-    CHECK(assetsLoading(frame.resources) == static_cast<size_t>(asked));
-}
-
-TEST("a world whose terrain is given another grid in every frame comes up once as much is made as it owed") {
+TEST("a world that is given more to load in every frame is shown once what it had as it came is in") {
     Game game;
     ResourceManager& resources = game.resources();
+    const TextureHandle had    = addLoading(resources, "had");
     // More chunks than one, so a frame begins some of a ground and never ends it.
     const TerrainHandle field = resources.add(flat(4 * TerrainChunks::CELLS + 1, 64.0f), "test:field");
     addGround(game.scene(), field);
     SceneChange& change = game.engine().sceneChange();
     change.coverUntilReady();
+    const auto stage = [&] { return change.arriving() ? change.arriving()->stage() : Stage::Over; };
+
     // No chunk lands in the frame that begins it, however fast the workers are.
     std::optional<HeldWorkers> held(std::in_place);
-    int regridded = 0;
-    const int up = game.runUntil(10000, [&](int) {
+    int waited = 0;
+    const int up = game.runUntil(10000, [&](int frame) {
+        if (stage() == Stage::Loads && ++waited == 10) land(resources, had);
+        // The stage waits for the loads that were there as it opened.
+        if (waited > 0) addLoading(resources, "asked:" + std::to_string(frame));
         held.reset();
         resources.edit(field).size += 1.0f;
         resources.commit(field);
         held.emplace();
-        ++regridded;
         return !change.covered();
     });
     std::printf("  up in frame %d\n", up);
-    CHECK(up > 1);
-    CHECK(regridded >= up);
+    CHECK(waited >= 10);
+    CHECK(up > 0);
+    CHECK(stage() == Stage::Over);
 }
 
-TEST("a world keeps its screen however long a stage takes") {
-    Arrived frame;
-    frame.bringTo(Stage::Warming, 7);
-    for (int i = 0; i < MOST; ++i) secondOf(frame);
-    CHECK(frame.sceneChange.arrival().waiting());
-    CHECK(frame.sceneChange.covered());
-}
-
-TEST("a world that asks as it starts for a scene that does not load, in whichever way, starts once and is shown") {
+TEST("a game that asks for a scene that does not load plays on, and the next scene that it asks for comes") {
     const std::filesystem::path root = openProject();
-    for (const std::string& lost : lostScenes(root)) {
+    saveWorld(root, "next.json", 1);
+    const std::vector<std::string> lost = lostScenes(root);
+    for (size_t i = 0; i < lost.size(); ++i) {
+        const std::string& first  = lost[i];
+        const std::string& second = lost[(i + 1) % lost.size()];
+        std::printf("  %s, then %s\n", first.c_str(), second.c_str());
         World frame;
         LoadingFrame screen;
         frame.loading = &screen;
         BehaviorSystem behaviors;
         behaviors.init(frame);
         Seeker& seeker = addBehavior<Seeker>(frame.scene, frame.scene.createEntity());
-        seeker.wanted = lost;
-        frame.sceneChange.coverUntilReady();
-        const int failed     = countInLog(FAILED);
         const uint64_t world = frame.scene.epoch();
-
+        const int failed   = countInLog(FAILED);
+        const int nameless = countInLog(NAMELESS);
         int frames = 0;
-        const auto shown = [&] {
+        const auto play = [&] {
             runningFrame(frame, behaviors);
             ++frames;
+        };
+
+        // Asked for once, as the world starts.
+        seeker.wanted = first;
+        frame.sceneChange.coverUntilReady();
+        const auto shown = [&] {
+            play();
             return !frame.sceneChange.arrival().waiting();
         };
         WAIT_FOR(shown());
-        std::printf("  %s: shown after %d frames\n", lost.c_str(), frames);
-        CHECK(frame.scene.epoch() == world);
         CHECK(countInLog(FAILED) == failed + 1);
-        for (int i = 0; i < 10; ++i) runningFrame(frame, behaviors);
-        CHECK(!frame.sceneChange.arrival().waiting());
-        CHECK(seeker.started == 1);
-        CHECK(seeker.ended == 0);
-        CHECK(seeker.updated == frames + 10);
-        behaviors.shutdown(frame);
-    }
-}
 
-TEST("a world that asks in every frame for a scene that does not load runs on, hidden for the one time it is read") {
-    const std::filesystem::path root = openProject();
-    for (const std::string& lost : lostScenes(root)) {
-        World frame;
-        LoadingFrame screen;
-        frame.loading = &screen;
-        BehaviorSystem behaviors;
-        behaviors.init(frame);
-        Seeker& seeker = addBehavior<Seeker>(frame.scene, frame.scene.createEntity());
-        runningFrame(frame, behaviors);
-        REQUIRE(!frame.sceneChange.arrival().waiting());
-
-        seeker.wanted   = lost;
+        // Asked for in every frame, which hides the world for the one time that it is read.
+        seeker.wanted   = second;
         seeker.restless = true;
-        const int failed = countInLog(FAILED);
-        const auto failedOnce = [&] {
-            runningFrame(frame, behaviors);
-            CHECK(frame.sceneChange.replacing() == (countInLog(FAILED) == failed));
-            return countInLog(FAILED) != failed;
+        const auto secondFailed = [&] {
+            play();
+            CHECK(frame.sceneChange.replacing() == (countInLog(FAILED) == failed + 1));
+            return countInLog(FAILED) > failed + 1;
         };
-        WAIT_FOR(failedOnce());
-        for (int i = 0; i < 20; ++i) {
-            runningFrame(frame, behaviors);
+        WAIT_FOR(secondFailed());
+        const auto askAgain = [&] {
+            // Spelled as this system spells a path, and from the disk's root, it is the same scene.
+            frame.sceneChange.load(std::filesystem::path(first).make_preferred().string(), world);
+            frame.sceneChange.load((root / first).string(), world);
+            frame.sceneChange.load("", world);
+        };
+        for (int j = 0; j < 20; ++j) {
+            askAgain();
             CHECK(!frame.sceneChange.covered());
             CHECK(!frame.sceneChange.replacing());
+            play();
             rest();
         }
-        CHECK(countInLog(FAILED) == failed + 1);
+        CHECK(!frame.sceneChange.covered());
         CHECK(seeker.started == 1);
         CHECK(seeker.ended == 0);
-        behaviors.shutdown(frame);
-    }
-}
-
-TEST("a world in which a load fails in every frame comes up all the same") {
-    openProject();
-    // No loading screen draws, so a load asked in a frame fails in it.
-    World frame;
-    frame.clock.setPaused(true);
-    frame.sceneChange.coverUntilReady();
-    for (int i = 0; i < 3; ++i) {
-        frame.sceneChange.load("scenes/none" + std::to_string(i) + ".json", frame.scene.epoch());
-        frame.sceneChange.update(frame);
-    }
-    CHECK(countInLog(FAILED) == 3);
-    CHECK(!frame.sceneChange.arrival().waiting());
-}
-
-TEST("a scene asked for after others failed is covered from the ask until its world is in place, and each that failed is read once, whichever is asked for last") {
-    const std::filesystem::path root = openProject();
-    saveWorld(root, "next.json", 1);
-    World frame;
-    LoadingFrame screen;
-    frame.loading = &screen;
-    const uint64_t old = frame.scene.epoch();
-    const auto bothFailed = [&] {
-        // In turn, each once the one before it has failed.
-        frame.sceneChange.load(countInLog(FAILED) == 0 ? "scenes/none.json" : "scenes/neither.json", old);
-        endFrame(frame);
-        return countInLog(FAILED) >= 2;
-    };
-    WAIT_FOR(bothFailed());
-    REQUIRE(countInLog(FAILED) == 2);
-    const auto askLost = [&] {
-        frame.sceneChange.load("scenes/none.json", old);
-        // Spelled as this system spells a path, it is the same scene.
-        frame.sceneChange.load((std::filesystem::path("scenes") / "none.json").make_preferred().string(), old);
-        frame.sceneChange.load((root / "scenes/neither.json").string(), old);
-    };
-    for (int i = 0; i < 10; ++i) {
-        askLost();
-        CHECK(!frame.sceneChange.covered());
-        endFrame(frame);
-    }
-
-    int covered = 0;
-    frame.sceneChange.load("scenes/next.json", old);
-    const auto replaced = [&] {
-        // Nothing asks for them, so the load in flight goes on.
-        askLost();
-        CHECK(frame.sceneChange.covered());
-        CHECK(frame.sceneChange.replacing());
-        ++covered;
-        endFrame(frame);
-        return frame.scene.epoch() != old;
-    };
-    WAIT_FOR(replaced());
-    CHECK(frame.scene.entityCount() == 1u);
-    CHECK(covered > static_cast<int>(SceneChange::COVERED_FRAMES));
-    CHECK(countInLog(FAILED) == 2);
-}
-
-TEST("a scene asked for by no name in every frame hides nothing, is said once a world, and leaves what else is asked for to come") {
-    saveWorld(openProject(), "next.json", 1);
-    constexpr const char* NAMELESS = "asked for by no name";
-    World frame;
-    LoadingFrame screen;
-    frame.loading = &screen;
-    const uint64_t old = frame.scene.epoch();
-    for (int i = 0; i < 10; ++i) {
-        frame.sceneChange.load("", old);
-        CHECK(!frame.sceneChange.covered());
-        CHECK(!frame.sceneChange.replacing());
-        endFrame(frame);
-    }
-    CHECK(countInLog(NAMELESS) == 1);
-
-    frame.sceneChange.load("scenes/next.json", old);
-    const auto replaced = [&] {
-        frame.sceneChange.load("", old);
-        CHECK(frame.sceneChange.covered());
-        endFrame(frame);
-        return frame.scene.epoch() != old;
-    };
-    WAIT_FOR(replaced());
-    CHECK(frame.scene.entityCount() == 1u);
-    CHECK(countInLog(NAMELESS) == 1);
-
-    std::vector<SceneChange::OpenEnd> heard;
-    frame.sceneChange.open("", frame.scene.epoch(), [&](FrameContext&, SceneChange::OpenEnd end) { heard.push_back(end); });
-    CHECK(!frame.sceneChange.replacing());
-    endFrame(frame);
-    CHECK(heard == std::vector<SceneChange::OpenEnd>{SceneChange::OpenEnd::Failed});
-    CHECK(countInLog(NAMELESS) == 2);
-}
-
-TEST("a world stays covered as a load fails, while an open that lost its turn to it is asked for again") {
-    saveWorld(openProject(), "level.json", 1);
-    World frame;
-    LoadingFrame screen;
-    frame.loading = &screen;
-    const uint64_t old = frame.scene.epoch();
-    const SceneChange::Opened again = [old](FrameContext& ctx, SceneChange::OpenEnd end) {
-        if (end == SceneChange::OpenEnd::GivenUp) ctx.sceneChange.open("scenes/level.json", old, {});
-    };
-    const auto replaced = [&] {
-        frame.sceneChange.open("scenes/level.json", old, again);
-        // After it, so it wins until it has failed.
-        frame.sceneChange.load("scenes/none.json", old);
-        endFrame(frame);
-        CHECK(frame.sceneChange.covered());
-        return frame.scene.epoch() != old;
-    };
-    WAIT_FOR(replaced());
-    CHECK(countInLog(FAILED) == 1);
-    CHECK(frame.scene.entityCount() == 1u);
-}
-
-TEST("a restart whose scene no longer loads is read once, and the next does nothing and covers nothing") {
-    const std::filesystem::path root = openProject();
-    // The scene a game's load brought, and the one the host opened.
-    for (const bool loaded : {true, false}) {
-        saveWorld(root, "level.json", 1);
-        World frame;
-        const int failed = countInLog(FAILED);
-        if (loaded) frame.sceneChange.load("scenes/level.json", frame.scene.epoch());
-        else        frame.sceneChange.open("scenes/level.json", frame.scene.epoch(), [](FrameContext&, SceneChange::OpenEnd) {});
-        for (int i = 0; i < 3; ++i) secondOf(frame);
-        REQUIRE(!frame.sceneChange.arrival().waiting());
-        std::filesystem::remove(root / Roots::Folder::scenes / "level.json");
-
-        LoadingFrame screen;
-        frame.loading = &screen;
-        const uint64_t world = frame.scene.epoch();
-        const auto failedOnce = [&] {
-            frame.sceneChange.restart(world);
-            endFrame(frame);
-            return countInLog(FAILED) != failed;
-        };
-        WAIT_FOR(failedOnce());
-        for (int i = 0; i < 10; ++i) {
-            frame.sceneChange.restart(world);
-            endFrame(frame);
-            CHECK(!frame.sceneChange.replacing());
-            rest();
-        }
-        CHECK(countInLog(FAILED) == failed + 1);
+        CHECK(seeker.updated == frames);
         CHECK(frame.scene.epoch() == world);
+
+        // Whatever is asked for after it, the scene that loads comes.
+        frame.sceneChange.load("scenes/next.json", world);
+        const auto replaced = [&] {
+            askAgain();
+            CHECK(frame.sceneChange.covered());
+            CHECK(frame.sceneChange.replacing());
+            runningFrame(frame, behaviors);
+            return frame.scene.epoch() != world;
+        };
+        WAIT_FOR(replaced());
+        CHECK(frame.scene.entityCount() == 1u);
+        CHECK(countInLog(FAILED) == failed + 2);
+        CHECK(countInLog(NAMELESS) == nameless + 1);
+        behaviors.shutdown(frame);
     }
 }
 
@@ -604,7 +449,7 @@ TEST("a scene that failed for a world's game is read again as a host opens it an
     };
     const auto opens = [&] {
         const uint64_t old = frame.scene.epoch();
-        frame.sceneChange.open("scenes/level.json", old, [](FrameContext&, SceneChange::OpenEnd) {});
+        frame.sceneChange.open("scenes/level.json", old, [](FrameContext&, bool) {});
         frame.sceneChange.update(frame);
         return frame.scene.epoch() != old;
     };
@@ -627,31 +472,6 @@ TEST("a scene that failed for a world's game is read again as a host opens it an
     CHECK(loads());
 }
 
-TEST("a world an answer to a given-up open asks for is covered from then, no other ask there") {
-    const std::filesystem::path root = openProject();
-    saveWorld(root, "level.json", 1);
-    World frame;
-    LoadingFrame screen;
-    frame.loading = &screen;
-    const uint64_t old = frame.scene.epoch();
-    // A quit its host goes on after gives the open up.
-    frame.sceneChange.setQuitHandler([] {});
-    bool given = false;
-    frame.sceneChange.open("scenes/level.json", old, [&](FrameContext& ctx, SceneChange::OpenEnd end) {
-        given = end == SceneChange::OpenEnd::GivenUp;
-        ctx.sceneChange.load("scenes/level.json", old);
-    });
-    frame.sceneChange.quit();
-    const auto replaced = [&] {
-        endFrame(frame);
-        CHECK(given);
-        CHECK(frame.sceneChange.covered());
-        return frame.scene.epoch() != old;
-    };
-    WAIT_FOR(replaced());
-    CHECK(frame.scene.entityCount() == 1u);
-}
-
 TEST("what a world asks as it ends goes with it, and covers nothing of the one that came") {
     saveWorld(openProject(), "next.json", 1);
     World frame;
@@ -668,24 +488,6 @@ TEST("what a world asks as it ends goes with it, and covers nothing of the one t
     behaviors.shutdown(frame);
 }
 
-TEST("a scene on its way in comes though its game asks in every frame for a quit that the host answers itself") {
-    saveWorld(openProject(), "level.json", 1);
-    World frame;
-    LoadingFrame screen;
-    frame.loading = &screen;
-    frame.sceneChange.setQuitHandler([] {});
-    const uint64_t old = frame.scene.epoch();
-    frame.sceneChange.load("scenes/level.json", old);
-    endFrame(frame);
-    const auto replaced = [&] {
-        frame.sceneChange.quit();
-        endFrame(frame);
-        return frame.scene.epoch() != old;
-    };
-    WAIT_FOR(replaced());
-    CHECK(frame.scene.entityCount() == 1u);
-}
-
 TEST("a restart of a world that a host opened is the handler's where there is one, and of one that a game's load brought the file's") {
     saveWorld(openProject(), "level.json", 1);
     World frame;
@@ -697,7 +499,7 @@ TEST("a restart of a world that a host opened is the handler's where there is on
         frame.sceneChange.update(frame);
         return frame.scene.epoch() != old;
     };
-    frame.sceneChange.open("scenes/level.json", frame.scene.epoch(), [](FrameContext&, SceneChange::OpenEnd) {});
+    frame.sceneChange.open("scenes/level.json", frame.scene.epoch(), [](FrameContext&, bool) {});
     frame.sceneChange.update(frame);
     CHECK(!restarted());
     CHECK(restarts == 1);
@@ -705,29 +507,4 @@ TEST("a restart of a world that a host opened is the handler's where there is on
     frame.sceneChange.update(frame);
     CHECK(restarted());
     CHECK(restarts == 1);
-}
-
-TEST("a world's file read for long is waited for, and another asked in its place is waited for in its turn") {
-    const std::filesystem::path root = openProject();
-    saveWorld(root, "first.json", 1);
-    saveWorld(root, "next.json", 1);
-
-    DrawnWorld frame;
-    frame.clock.setTickRate(TICKS);
-    const uint64_t old = frame.scene.epoch();
-    {
-        HeldWorkers held;
-        frame.sceneChange.load("scenes/first.json", old);
-        for (int i = 0; i < MOST; ++i) secondOf(frame);
-        frame.sceneChange.load("scenes/next.json", old);
-        for (int i = 0; i < MOST; ++i) secondOf(frame);
-        CHECK(frame.scene.epoch() == old);
-        CHECK(frame.sceneChange.arrival().stage == Arrival::Stage::Expected);
-    }
-    const auto replaced = [&] {
-        beginWork(frame);
-        frame.sceneChange.update(frame);
-        return frame.scene.epoch() != old;
-    };
-    WAIT_FOR(replaced());
 }

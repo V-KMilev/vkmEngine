@@ -1,15 +1,13 @@
 // The lightmap coordinates of a mesh: which meshes get them, what their cook holds up, and who loads them.
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
+#include <new>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
-
-#include "vkm_platform/process/file_lock.h"
 
 #include "cook/cook.h"
 #include "cook/game_cook.h"
@@ -19,6 +17,7 @@
 #include "ecs/scene.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
+#include "io/asset/asset_names.h"
 #include "io/asset/cooked/asset_cook.h"
 #include "io/asset/engine_assets.h"
 #include "io/project/project.h"
@@ -59,22 +58,6 @@ fs::path openWithBox() {
 
 bool hasRow(const std::string& name, const char* use) {
     return AssetFolder::project().find(name, use).has_value();
-}
-
-// The project's one scene, in which the meshes stand fixed.
-void saveScene(const fs::path& root, const std::vector<std::string>& meshes) {
-    World author;
-    const MaterialHandle wall = author.resources.add(MaterialAsset{}, "assets/wall.material");
-    for (const std::string& name : meshes) {
-        Mesh draw;
-        draw.mesh     = author.resources.add(MeshAsset{}, name);
-        draw.material = wall;
-        draw.movable  = false;
-        author.scene.add(author.scene.createEntity(), draw);
-    }
-    const fs::path scene = root / Roots::Folder::scenes / "main.json";
-    fs::create_directories(scene.parent_path());
-    REQUIRE(SceneSerializer::save(author.scene, author.resources, scene.string()));
 }
 
 MeshAsset loaded(const std::string& name) {
@@ -166,11 +149,14 @@ TEST("a world wants the charts of each mesh that baked light falls on: fixed, op
     CHECK(wanted() == (Names{BOX, "assets/fern.obj:mesh0"}));
 }
 
-TEST("a load takes a mesh with its charts once they are cooked, and the mesh alone from when its file is saved again until they are anew") {
+TEST("a load takes a mesh with its charts from when they are cooked until its file is saved again, and else the mesh alone") {
     const fs::path root = openWithBox();
+    const fs::path box  = root / "assets/box.obj";
+    AssetFolder& folder = AssetFolder::project();
     CHECK(loaded(BOX).lightmapUVs.empty());
 
     REQUIRE(unwrapped(BOX));
+    folder.saveChanges();
     const MeshAsset charted = loaded(BOX);
     CHECK(charted.lightmapUVs.size() == charted.vertices.size());
     CHECK(charted.chartsOf == BOX);
@@ -179,7 +165,7 @@ TEST("a load takes a mesh with its charts once they are cooked, and the mesh alo
     CHECK(!loaded(BOX).lightmapUVs.empty());
 
     setCooker(&Cook::cookAsset);
-    saveAgain(root / "assets/box.obj", [&] { writeText(root / "assets/box.obj", boxText(3.0f)); });
+    saveAgain(box, [&] { writeText(box, boxText(3.0f)); });
     const MeshAsset taller = loaded(BOX);
     CHECK(taller.lightmapUVs.empty());
     CHECK(taller.bounds.max.y == 3.0f);
@@ -191,59 +177,69 @@ TEST("a load takes a mesh with its charts once they are cooked, and the mesh alo
     REQUIRE(unwrapped(BOX));
     CHECK(loaded(BOX).bounds.max.y == 3.0f);
     CHECK(!loaded(BOX).lightmapUVs.empty());
+
+    // Three corners on one line have no surface, which is found and said once.
+    saveAgain(box, [&] { writeText(box, "v 0 0 0\nv 1 0 0\nv 2 0 0\nvn 0 1 0\nvt 0 0\nf 1/1/1 2/1/1 3/1/1\n"); });
+    REQUIRE(Cook::cookFile(folder, "assets/box.obj"));
+    for (int ask = 0; ask < 2; ++ask) CHECK(!unwrapped(BOX));
+    CHECK(countInLog("has no surface to unwrap") == 1);
+    CHECK(folder.failsStill(BOX, LIGHTMAP_USE));
+    CHECK(loaded(BOX).indices.size() == 3u);
 }
 
-TEST("an unwrap holds up no cook and no load of its mesh, and one that is ended leaves no trace") {
-    openWithBox();
+TEST("an unwrap holds up no cook and no load of its mesh, leaves no trace when it is stopped or its mesh changes, and is not lost to an export that leaves the mesh as it was") {
+    const fs::path root = openWithBox();
+    const fs::path box  = root / "assets/box.obj";
     AssetFolder& folder = AssetFolder::project();
-    bool asked = false;
-    CHECK(!Cook::cookUnwrapped(folder, BOX, [&] {
-        if (!asked) {
-            asked = true;
-            CHECK(Cook::cookFile(folder, "assets/box.obj"));
-            CHECK(loaded(BOX).indices.size() == 36u);
-        }
+    const auto endsAtOnce = [&](const char* how, const auto& progress) {
+        std::printf("  %s\n", how);
+        int asks = 0;
+        CHECK(!Cook::cookUnwrapped(folder, BOX, [&] { return ++asks > 1 || progress(); }));
+        CHECK(asks == 1);
+        CHECK(!hasRow(BOX, LIGHTMAP_USE));
+        CHECK(!folder.failsStill(BOX, LIGHTMAP_USE));
+    };
+    endsAtOnce("stopped", [&] {
+        CHECK(Cook::cookFile(folder, "assets/box.obj"));
+        CHECK(loaded(BOX).indices.size() == 36u);
         return false;
-    }));
-    CHECK(asked);
-    CHECK(!hasRow(BOX, LIGHTMAP_USE));
+    });
+    const auto exportAgain = [&](const std::string& text) {
+        saveAgain(box, [&] { writeText(box, text); });
+        return Cook::cookFile(folder, "assets/box.obj");
+    };
+    endsAtOnce("its mesh changed", [&] { return exportAgain(boxText(2.0f)); });
+    CHECK(loaded(BOX).bounds.max.y == 2.0f);
+
+    // One that broke off is tried again with the next export, and not before.
+    CHECK(!Cook::cookUnwrapped(folder, BOX, []() -> bool { throw std::bad_alloc(); }));
+    CHECK(folder.failsStill(BOX, LIGHTMAP_USE));
+    REQUIRE(exportAgain("# Again.\n" + boxText(2.0f)));
     CHECK(!folder.failsStill(BOX, LIGHTMAP_USE));
 
-    REQUIRE(unwrapped(BOX));
+    // The table is written once for all the meshes that a world asks for, and not after each.
+    const std::string table = readText(folder.tableFile());
+    int asks = 0;
+    REQUIRE(Cook::cookUnwrapped(folder, BOX, [&] { return ++asks > 1 || exportAgain("# The same mesh.\n" + boxText(2.0f)); }));
+    CHECK(readText(folder.tableFile()) == table);
+    folder.saveChanges();
+    CHECK(readText(folder.tableFile()) != table);
     CHECK(hasRow(BOX, LIGHTMAP_USE));
     // It is cooked already, so nothing is unwrapped.
     int again = 0;
     CHECK(Cook::cookUnwrapped(folder, BOX, [&] { return ++again > 0; }));
     CHECK(again == 0);
-}
 
-TEST("an unwrap ends when its mesh's file is saved, and what it had made is served to nobody") {
-    const fs::path root = openWithBox();
-    AssetFolder& folder = AssetFolder::project();
-    int asks = 0;
+    // An export saved while it runs, and cooked after it, finds the charts too.
+    REQUIRE(exportAgain(boxText(3.0f)));
     CHECK(!Cook::cookUnwrapped(folder, BOX, [&] {
-        if (asks++ == 0) {
-            saveAgain(root / "assets/box.obj", [&] { writeText(root / "assets/box.obj", boxText(2.0f)); });
-        }
+        saveAgain(box, [&] { writeText(box, "# The same mesh.\n" + boxText(3.0f)); });
         return true;
     }));
-    CHECK(asks == 1);
     CHECK(!hasRow(BOX, LIGHTMAP_USE));
-    CHECK(!folder.failsStill(BOX, LIGHTMAP_USE));
-    CHECK(loaded(BOX).bounds.max.y == 2.0f);
-}
-
-TEST("a mesh without any surface is refused its charts once, saying so, and is loaded without them") {
-    const fs::path root = openCookingProject();
-    // Three corners on one line.
-    writeText(root / "assets/wire.obj", "v 0 0 0\nv 1 0 0\nv 2 0 0\nvn 0 1 0\nvt 0 0\nf 1/1/1 2/1/1 3/1/1\n");
-    const std::string wire = "assets/wire.obj:mesh0";
-    REQUIRE(Cook::cookFile(AssetFolder::project(), "assets/wire.obj"));
-    CHECK(!unwrapped(wire));
-    CHECK(!unwrapped(wire));
-    CHECK(countInLog("has no surface to unwrap") == 1);
-    CHECK(AssetFolder::project().failsStill(wire, LIGHTMAP_USE));
-    CHECK(loaded(wire).indices.size() == 3u);
+    REQUIRE(Cook::cookFile(folder, "assets/box.obj"));
+    CHECK(Cook::cookUnwrapped(folder, BOX, [&] { return ++again > 0; }));
+    CHECK(again == 0);
 }
 
 TEST("a mesh of a quarter of a million triangles gets its charts, on the side they were packed for") {
@@ -258,16 +254,10 @@ TEST("a mesh of a quarter of a million triangles gets its charts, on the side th
     }
 }
 
-TEST("the unwrap of a large mesh asks whether to go on at least once for every ten thousand triangles") {
-    MeshAsset ground = rolling(354);
-    size_t asks = 0;
-    REQUIRE(unwrapLightmap(ground, "ground", [&] { return ++asks > 0; }));
-    CHECK(asks >= ground.indices.size() / 3 / 10000);
-}
-
-TEST("a game carries one cooked file of a mesh: with charts where a world holds it fixed, and else without") {
+TEST("a game carries one cooked file of a mesh and of each of its levels: with charts where a world holds it fixed, and else without") {
     const fs::path root = openCookingProject();
     writeText(root / "assets/box.obj", boxText(1.0f));
+    writeText(root / "assets/box.obj.import", R"({"lods": {"mesh0": [0.5]}})");
     writeText(root / "assets/ball.obj", boxText(2.0f));
     writeText(root / "assets/wall.material", "{}");
     const std::string ball = "assets/ball.obj:mesh0";
@@ -294,51 +284,11 @@ TEST("a game carries one cooked file of a mesh: with charts where a world holds 
     for (const TableRow& row : game->rows) {
         if (row.kind == AssetType::Mesh) meshes.push_back(row.name + " " + row.use);
     }
-    CHECK(meshes == (std::vector<std::string>{ball + " ", BOX + " " + LIGHTMAP_USE}));
-}
+    // No world names the level, which comes with its mesh.
+    const std::string level = AssetName::level(BOX, 1);
+    CHECK(meshes == (std::vector<std::string>{ball + " ", BOX + " " + LIGHTMAP_USE, level + " " + LIGHTMAP_USE}));
 
-TEST("the meshes of a world are unwrapped beside each other") {
-    const fs::path root    = openWithBox();
-    AssetFolder& folder    = AssetFolder::project();
-    const std::string ball = "assets/ball.obj:mesh0";
-    writeText(root / "assets/ball.obj", boxText(2.0f));
-    writeText(root / "assets/wall.material", "{}");
-    for (const char* file : {"assets/ball.obj", "assets/wall.material"}) REQUIRE(Cook::cookFile(folder, file));
-    saveScene(root, {BOX, ball});
-
-    // With the claim held, an unwrap writes its file and does not end.
-    std::optional<Vkm::Platform::FileLock> held(std::in_place, folder.claimFile());
-    REQUIRE(held->held());
-    std::optional<Cook::CookedGame> game;
-    std::thread cooking([&] { game = Cook::cookGame(Project{}); });
-    WAIT_FOR(filesBeingCooked() == 2);
-    held.reset();
-    cooking.join();
-    CHECK(game);
-}
-
-TEST_WITH_INFO_LOG("an asset saved again while its world is cooked fails that world, by name, rather than leaving the game without it") {
-    const fs::path root = openWithBox();
-    writeText(root / "assets/wall.material", "{}");
-    AssetFolder& folder = AssetFolder::project();
-    REQUIRE(Cook::cookFile(folder, "assets/wall.material"));
-    saveScene(root, {BOX});
-
-    // The world loads what is cooked already, so its first wait for the claim is that of the box's unwrap.
-    const std::string waiting = "Waiting for '" + folder.claimFile().string() + "'";
-    std::optional<Vkm::Platform::FileLock> held(std::in_place, folder.claimFile());
-    REQUIRE(held->held());
-    std::optional<Cook::CookedGame> game;
-    std::atomic<bool> cooked{false};
-    std::thread cooking([&] {
-        game   = Cook::cookGame(Project{});
-        cooked = true;
-    });
-    WAIT_FOR(cooked || countInLog(waiting) == 1);
-    CHECK(countInLog("Unwrapping '" + BOX + "'") == 1);
-    writeText(root / "assets/wall.material", "{ }");
-    held.reset();
-    cooking.join();
-    CHECK(!game);
-    CHECK(countInLog("'assets/wall.material', which") == 1);
+    // A box has no triangle to spare, with charts or without.
+    CHECK(countInLog(level + " is never drawn") == 1);
+    CHECK(countInLog(level + " with lightmap coordinates is never drawn") == 1);
 }

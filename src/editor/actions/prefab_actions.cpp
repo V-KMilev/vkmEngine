@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
+#include <ios>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <system_error>
@@ -13,11 +16,12 @@
 #include <nlohmann/json.hpp>
 
 #include "actions/asset_actions.h"
-#include "actions/entity_copy.h"
 #include "base/free_name.h"
+#include "io/asset/byte_stream.h"
 #include "io/list_files.h"
 #include "io/project/roots.h"
 #include "undo/command.h"
+#include "undo/composite_command.h"
 #include "undo/entity_commands.h"
 #include "undo/entity_snapshot.h"
 #include "core/frame_context.h"
@@ -30,7 +34,6 @@
 #include "ecs/component/prefab/prefab_entity.h"
 #include "ecs/component/prefab/prefab_instance.h"
 #include "ecs/component/script/script_component.h"
-#include "ecs/component/ui/ui_element.h"
 #include "ecs/hierarchy_operations.h"
 #include "io/scene/asset_refs.h"
 #include "io/scene/prefab.h"
@@ -44,6 +47,7 @@
 #include "session/asset/asset_writes.h"
 #include "session/play_session.h"
 #include "entity_labels.h"
+#include "view/view_placement.h"
 
 namespace Vkm::Engine::EditorActions {
 
@@ -62,17 +66,6 @@ std::string freePrefabStem(const std::string& base) {
     });
 }
 
-void refreshInstances(EditorCoreContext& ec, const std::vector<EntityId>& roots) {
-    Scene& scene = ec.frame.scene;
-    std::vector<EntityId> rebuilt;
-    for (const EntityId root : roots) {
-        if (!Prefab::refresh(scene, ec.frame.resources, root)) continue;
-        const std::vector<EntityId> parts = HierarchyOperations::collectSubtree(scene, root);
-        rebuilt.insert(rebuilt.end(), parts.begin(), parts.end());
-    }
-    if (!rebuilt.empty()) ec.state.document.commands.forget(rebuilt, &Command::restoresBuild);
-}
-
 // Each instance's slot, with the hash of the file that it was built from.
 std::set<std::pair<uint32_t, uint64_t>> builtInstances(const Scene& scene) {
     std::set<std::pair<uint32_t, uint64_t>> built;
@@ -80,6 +73,12 @@ std::set<std::pair<uint32_t, uint64_t>> builtInstances(const Scene& scene) {
         built.emplace(root.slot(), instance.fileHash);
     });
     return built;
+}
+
+// Why the prefab was not deleted, or empty when it was.
+std::string deleteUnused(FrameContext& frame, const std::string& path) {
+    if (isPrefabUsed(frame.scene, path)) return "The open scene uses " + path;
+    return AssetFiles::remove(path, frame.project, frame.resources).refused;
 }
 
 } // namespace
@@ -122,10 +121,8 @@ bool deletePrefab(EditorCoreContext& ec, const std::string& path) {
     std::string refused;
     if (ec.play.isPlaying()) {
         refused = "Stop the session to delete a prefab";
-    } else if (isPrefabUsed(ec.frame.scene, path)) {
-        refused = "The open scene uses " + path;
     } else {
-        refused = AssetFiles::remove(path, ec.frame.project, ec.frame.resources).refused;
+        refused = deleteUnused(ec.frame, path);
     }
     if (!refused.empty()) {
         state.shell.toasts.push(ToastKind::Error, refused + ": not deleted");
@@ -142,7 +139,7 @@ void unpackPrefab(EditorCoreContext& ec, EntityId root) {
     Scene& scene = ec.frame.scene;
     if (!scene.has<PrefabInstance>(root)) return;
     SubtreeSnapshot before = SubtreeSnapshot::capture(scene, root);
-    for (const EntityId id : HierarchyOperations::collectSubtree(scene, root)) scene.remove<PrefabEntity>(id);
+    for (const auto& [uid, part] : Prefab::instanceEntities(scene, root).parts) scene.remove<PrefabEntity>(part);
     scene.remove<PrefabInstance>(root);
 
     SubtreeSnapshot after = SubtreeSnapshot::capture(scene, root);
@@ -152,15 +149,22 @@ void unpackPrefab(EditorCoreContext& ec, EntityId root) {
 
 namespace {
 
-// Prefab::save refuses both too, but only the log says so.
+// Prefab::save refuses these too, but only the log says so.
 bool refusedSave(const Scene& scene, EditorState& state, EntityId root) {
     std::string refused;
-    const EntityId owner = Prefab::instanceRootOf(scene, root);
-    if (owner && owner != root) {
-        refused = std::string("This entity belongs to a prefab - select '") + entityName(scene, owner).buf
+    const std::vector<EntityId> subtree = HierarchyOperations::collectSubtree(scene, root);
+    const auto inside = std::find_if(subtree.begin() + 1, subtree.end(), [&](EntityId id) {
+        return scene.has<PrefabInstance>(id);
+    });
+    if (Prefab::isPrefabPart(scene, root)) {
+        refused = std::string("This entity belongs to a prefab - select '")
+            + entityName(scene, Prefab::instanceRootOf(scene, root)).buf
             + "', the instance root, to save it with the rest";
     } else if (Prefab::isUnbuiltInstance(scene, root)) {
         refused = "This instance's prefab could not be opened, so there is nothing to save";
+    } else if (inside != subtree.end()) {
+        refused = std::string("'") + entityName(scene, *inside).buf
+            + "' is a prefab of its own, and a prefab cannot hold another - unpack it or move it out first";
     }
     if (!refused.empty()) state.shell.toasts.push(ToastKind::Warning, refused);
     return !refused.empty();
@@ -187,57 +191,111 @@ AssetSet assetsOf(
     return assets;
 }
 
-// Empty when the prefab keeps every reference of its entities.
-std::string lostReferences(
-    const Scene& scene,
-    const ResourceManager& resources,
-    EntityId root,
-    const std::vector<EntityId>& subtree
-) {
-    std::vector<EntityId> outside;
-    Prefab::writeEntities(scene, subtree, resources, root, &outside);
-    const auto gone = [&](EntityId entity) { return !scene.isAlive(entity); };
-    outside.erase(std::remove_if(outside.begin(), outside.end(), gone), outside.end());
-    if (outside.empty()) return {};
-    const size_t others    = outside.size() - 1;
-    const std::string rest = others > 0 ? " and " + std::to_string(others) + " more" : std::string();
-    return "its reference to '" + std::string(entityName(scene, outside.front())) + "'" + rest
-        + ": a prefab cannot refer to what is outside it";
+using FileText = std::optional<std::string>;  ///< Empty when there is no file.
+
+FileText textOf(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    std::string text;
+    if (!in || !readRest(in, text)) return std::nullopt;
+    return text;
+}
+
+// The file's part of a saved prefab's step. It goes first in the group, so that an undo deletes a new file once no instance is left.
+class PrefabFileCommand : public Command {
+    public:
+        PrefabFileCommand(FrameContext& frame, std::string path, FileText before, FileText after)
+            : m_frame(&frame)
+            , m_path(std::move(path))
+            , m_before(std::move(before))
+            , m_after(std::move(after))
+        {}
+        ~PrefabFileCommand() override = default;
+
+        PrefabFileCommand(const PrefabFileCommand& other) = delete;
+        PrefabFileCommand& operator=(const PrefabFileCommand& other) = delete;
+
+        PrefabFileCommand(PrefabFileCommand && other) = delete;
+        PrefabFileCommand& operator=(PrefabFileCommand && other) = delete;
+
+    public:
+        void redo(Scene&, EditorState& state) override { replace(state, m_before, m_after); }
+        void undo(Scene&, EditorState& state) override { replace(state, m_after, m_before); }
+        const char* label() const override { return "Save Prefab"; }
+        size_t bytes() const override {
+            size_t held = sizeof(*this) + m_path.capacity();
+            for (const FileText* text : {&m_before, &m_after}) held += *text ? (*text)->capacity() : 0;
+            return held;
+        }
+
+    private:
+        void replace(EditorState& state, const FileText& from, const FileText& to) const;
+
+    private:
+        FrameContext* m_frame;  ///< The session, which outlives the history.
+        std::string   m_path;   ///< Relative to the project.
+        FileText      m_before;
+        FileText      m_after;
+};
+
+void PrefabFileCommand::replace(EditorState& state, const FileText& from, const FileText& to) const {
+    const FileText now = textOf(Roots::resolveProjectPath(m_path));
+    if (now == to) return;
+    std::string why;
+    if (now && now != from) {
+        why = m_path + " changed outside the editor since";
+    } else if (!to) {
+        why = deleteUnused(*m_frame, m_path);
+    } else if (!Prefab::writeText(m_path, *to)) {
+        why = m_path + " could not be written";
+    }
+    if (!why.empty()) state.shell.toasts.push(ToastKind::Warning, why + ": the file stays as it is");
+}
+
+std::vector<SubtreeSnapshot> captureAll(const Scene& scene, const std::vector<EntityId>& roots) {
+    std::vector<SubtreeSnapshot> captured;
+    for (const EntityId root : roots) captured.push_back(SubtreeSnapshot::capture(scene, root));
+    return captured;
 }
 
 // The path is relative to the project, because the instance stores it.
-bool writePrefab(EditorCoreContext& ec, EntityId root, const std::string& path) {
+bool writePrefab(EditorCoreContext& ec, EntityId root, const std::string& path, const char* label) {
     Scene& scene = ec.frame.scene;
     ResourceManager& resources = ec.frame.resources;
     EditorState& state = ec.state;
     const std::vector<EntityId> subtree = HierarchyOperations::collectSubtree(scene, root);
-    const std::string lost = lostReferences(scene, resources, root, subtree);
 
     // Written too, so that a later session finds the assets that the prefab names.
     const AssetSet named     = assetsOf(scene, subtree, resources);
     const AssetWrites writes = writeAssets(resources, &named);
 
+    std::vector<EntityId> instances{root};
+    scene.forEach<PrefabInstance>([&](EntityId id, const PrefabInstance& of) {
+        if (id != root && of.source == path) instances.push_back(id);
+    });
+    const std::filesystem::path file = Roots::resolveProjectPath(path);
+    FileText textBefore = textOf(file);
+    std::vector<SubtreeSnapshot> before = captureAll(scene, instances);
+
     const std::string shown = std::filesystem::path(path).stem().string();
     if (!Prefab::save(scene, root, path, resources)) {
-        state.shell.toasts.push(ToastKind::Error, "Could not save prefab '" + shown + "'");
+        state.shell.toasts.push(ToastKind::Error, "Could not save prefab '" + shown + "': the Console says why");
         return false;
     }
 
-    // The scene no longer saves these components one by one, so no undo step may refer to them.
-    state.document.commands.forget(subtree);
-    state.document.commands.markChanged();
-    // The saved instance still has the reference that the file lacks, so it is built again as the others are.
-    if (!lost.empty()) scene.get<PrefabInstance>(root).fileHash = 0;
-    std::vector<EntityId> instances;
-    scene.forEach<PrefabInstance>([&](EntityId id, const PrefabInstance& of) {
-        if (of.source == path) instances.push_back(id);
-    });
-    refreshInstances(ec, instances);
+    for (const EntityId instance : instances) Prefab::refresh(scene, resources, instance);
+
+    auto step = std::make_unique<CompositeCommand>(label);
+    step->add(std::make_unique<PrefabFileCommand>(ec.frame, path, std::move(textBefore), textOf(file)));
+    std::vector<SubtreeSnapshot> after = captureAll(scene, instances);
+    for (size_t i = 0; i < instances.size(); ++i) {
+        step->add(std::make_unique<SubtreeReplaceCommand>(std::move(before[i]), std::move(after[i]), label));
+    }
+    state.document.commands.push(std::move(step));
+
     const std::string missed = writes.missed();
     const std::string saved  = "Saved prefab '" + shown + "'";
-    if (!missed.empty())    state.shell.toasts.push(ToastKind::Error, saved + ", but " + missed);
-    else if (!lost.empty()) state.shell.toasts.push(ToastKind::Warning, saved + " without " + lost);
-    else                    state.shell.toasts.push(ToastKind::Done, saved);
+    if (!missed.empty()) state.shell.toasts.push(ToastKind::Error, saved + ", but " + missed);
+    else                 state.shell.toasts.push(ToastKind::Done, saved);
     return true;
 }
 
@@ -247,37 +305,48 @@ bool saveAsPrefab(EditorCoreContext& ec, EntityId entity) {
     const Scene& scene = ec.frame.scene;
     if (!scene.isAlive(entity) || refusedSave(scene, ec.state, entity)) return false;
     const std::string file = freePrefabStem(prefabStem(scene, entity)) + SCENE_EXTENSION;
-    return writePrefab(ec, entity, Roots::toProjectRelative((Roots::prefabs() / file).string()));
+    const std::string path = Roots::toProjectRelative((Roots::prefabs() / file).string());
+    return writePrefab(ec, entity, path, "Save as Prefab");
 }
 
 bool applyToPrefab(EditorCoreContext& ec, EntityId root) {
-    Scene& scene = ec.frame.scene;
-    PrefabInstance* instance = scene.tryGet<PrefabInstance>(root);
+    const Scene& scene = ec.frame.scene;
+    const PrefabInstance* instance = scene.tryGet<PrefabInstance>(root);
     if (!instance || refusedSave(scene, ec.state, root)) return false;
     const std::string path = instance->source;
     const std::filesystem::path file = Roots::resolveProjectPath(path);
-    if (!mayWriteOver(file, instance->fileHash, "use Apply to Prefab", ec.state.shell.toasts)) return false;
-    return writePrefab(ec, root, path);
+    if (!mayWriteOver(file, instance->fileHash, "use Apply to Prefab", ec.state)) return false;
+    return writePrefab(ec, root, path, "Apply to Prefab");
 }
 
 void stepHistory(EditorCoreContext& ec, void (CommandStack::*step)(Scene&, EditorState&)) {
     Scene& scene = ec.frame.scene;
     const std::set<std::pair<uint32_t, uint64_t>> before = builtInstances(scene);
     (ec.state.document.commands.*step)(scene, ec.state);
-    std::vector<EntityId> back;
+    std::vector<EntityId> rebuilt;
     for (const auto& [slot, fileHash] : builtInstances(scene)) {
-        if (before.count({slot, fileHash}) == 0) back.push_back(scene.liveAt(slot));
+        const EntityId root = scene.liveAt(slot);
+        const bool same     = before.count({slot, fileHash}) > 0;
+        if (same || !Prefab::refresh(scene, ec.frame.resources, root)) continue;
+        for (const auto& [uid, part] : Prefab::instanceEntities(scene, root).parts) rebuilt.push_back(part);
     }
-    refreshInstances(ec, back);
+    if (!rebuilt.empty()) ec.state.document.commands.forget(rebuilt);
 }
 
-EntityId placePrefab(EditorCoreContext& ec, const std::string& path, const glm::vec3& at) {
+EntityId buildInstance(EditorCoreContext& ec, const std::string& path) {
+    const EntityId root = Prefab::instantiate(ec.frame.scene, ec.frame.resources, path);
+    if (!root) {
+        const std::string name = std::filesystem::path(path).filename().string();
+        ec.state.shell.toasts.push(ToastKind::Error, "Could not build the instance of '" + name + "'");
+    }
+    return root;
+}
+
+EntityId placePrefab(EditorCoreContext& ec, const std::string& path, const ViewAim& aim) {
     Scene& scene = ec.frame.scene;
-    PrefabInstance instance;
-    instance.source = path;
-    const EntityId root = buildInstance(ec, instance);
+    const EntityId root = buildInstance(ec, path);
     if (!root) return {};
-    scene.get<Transform>(root).position = at;
+    ViewPlacement::place(scene, ec.frame.resources, root, aim);
     SubtreeSnapshot placed = SubtreeSnapshot::capture(scene, root);
     ec.state.document.commands.push(std::make_unique<CreateSubtreeCommand>(std::move(placed), "Place Prefab"));
     ec.state.document.selection.select(root);

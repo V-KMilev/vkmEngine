@@ -14,6 +14,7 @@
 #include "io/asset/asset_names.h"
 #include "io/project/roots.h"
 #include "io/scene/component_serializer.h"
+#include "io/scene/entity_places.h"
 #include "io/scene/scene_serializer.h"
 #include "resource/asset/material_asset.h"
 #include "resource/asset/mesh_asset.h"
@@ -64,7 +65,8 @@ void authorScene(const std::string& file, const std::vector<Placed>& placed) {
         if (!each.behavior.empty()) addBehavior(each.behavior, nlohmann::json::object());
         if (!script.is_null()) {
             Engine::ScriptComponent component;
-            Engine::ComponentSerializer::load(script, component, author.resources);
+            Engine::EntityPlaces noEntities;
+            Engine::ComponentSerializer::load(script, component, {author.resources, noEntities});
             author.scene.add(id, std::move(component));
         }
     }

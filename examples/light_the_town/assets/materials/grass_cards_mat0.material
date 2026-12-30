@@ -39,6 +39,7 @@
     1.0,
     1.0
   ],
+  "sway": 0.8,
   "textures": {
     "albedo": "assets/models/grass_cards/grass_cards_rgba.png"
   },

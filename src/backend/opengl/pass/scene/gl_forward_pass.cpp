@@ -10,10 +10,7 @@
 #include "storage/gl_decal_bins.h"
 #include "storage/gl_decal_layers.h"
 #include "storage/gl_target.h"
-#include "storage/light/gl_atmosphere.h"
 #include "storage/light/gl_cluster_grid.h"
-#include "storage/light/gl_fog_volume.h"
-#include "storage/light/gl_irradiance_volume.h"
 #include "storage/light/gl_lightmaps.h"
 #include "storage/light/gl_shadow_atlas.h"
 #include "asset/gl_asset_mirror.h"
@@ -22,9 +19,9 @@
 #include "storage/light/gl_ibl.h"
 #include "frame/gl_object_buffer.h"
 #include "frame/gl_skin_palette.h"
+#include "frame/snow/gl_snow.h"
 #include "frame/water/gl_water.h"
 #include "core/render_mode.h"
-#include "ecs/settings/environment.h"
 #include "system/render/render_view.h"
 
 namespace Vkm::Engine {
@@ -33,31 +30,15 @@ namespace {
 
 // GTAO is bound, but the inputs say none: GTAO saw only the opaque bucket.
 LitInputs frameInputs(GLFrameContext& ctx) {
-    const RenderView& view = ctx.view;
     LitInputs lit;
 
     // The sky's cubes, once baked; the BRDF table is integrated at start, so it is there with or without a sky.
-    lit.ibl = ctx.ibl.isReady();
-    if (lit.ibl) {
-        ctx.ibl.bindIrradiance(GLBindings::IBLTextureSlots::IRRADIANCE);
-        ctx.ibl.bindPrefilter(GLBindings::IBLTextureSlots::PREFILTER);
-    }
+    lit.ambient = bindAmbient(ctx);
+    if (lit.ambient.ibl) ctx.ibl.bindPrefilter(GLBindings::IBLTextureSlots::PREFILTER);
     ctx.ibl.bindBrdf(GLBindings::IBLTextureSlots::BRDF_LUT);
-    lit.iblIntensity = view.environment->sky.intensity;
-    if (ctx.irradiance.isReady() && view.lists.irradianceVolume) {
-        lit.volume    = &ctx.irradiance;
-        lit.volumeBox = ctx.irradiance.placed(*view.lists.irradianceVolume);
-    }
 
     // Every bucket fogs itself at its own depth, so the opaque scene the refraction copies and the transparents blend over is fogged already.
-    if (ctx.fog) {
-        ctx.fog->bindIntegratedSlot(GLBindings::PostTextureSlots::FOG_VOLUME);
-        lit.fog = ctx.fog->depth();
-    }
-    if (ctx.aerialPerspective) {
-        ctx.aerialPerspective->bindAerialPerspective(GLBindings::PostTextureSlots::AERIAL_PERSPECTIVE);
-        lit.air = ctx.aerialPerspective->aerialDepth();
-    }
+    lit.fog = bindFog(ctx);
     if (ctx.ao) ctx.ao->bindTexture(GLTarget::Attachment::Color, GLBindings::PostTextureSlots::AO);
     // The opaque bucket reads what the decal boxes laid; the others lay the decals of their cells.
     if (ctx.decalLayers) ctx.decalLayers->bindImages();
@@ -66,9 +47,9 @@ LitInputs frameInputs(GLFrameContext& ctx) {
         ctx.mirror.decalMaps().bind(ctx.mirror.neutralMaps());
     }
 
-    lit.clusters  = true;
-    lit.lightmaps = ctx.lightmaps.any();
-    lit.mode      = view.display.mode;
+    lit.clusters       = true;
+    lit.lightmapLayers = ctx.lightmaps.shownLayers();
+    lit.mode           = ctx.view.display.mode;
     return lit;
 }
 
@@ -82,12 +63,15 @@ LitDrawing litDrawing(GLFrameContext& ctx, GLForwardPrograms& programs) {
 
 } // namespace
 
-GLForwardPass::GLForwardPass(GLForwardPrograms& programs)
-    : m_programs(programs) {}
+GLForwardPass::GLForwardPass(Buckets buckets, GLForwardPrograms& programs)
+    : m_buckets(buckets)
+    , m_programs(programs) {}
 
 GLForwardPass::~GLForwardPass() = default;
 
 void GLForwardPass::execute(GLFrameContext& ctx) {
+    if (m_buckets == Buckets::Transparent && ctx.transparent.empty()) return;
+
     // The backend binds the camera and the lights. While `ssr` is on, every bucket writes the reflection inputs; the transparent one only dims them.
     ctx.sceneRender.bindForwardPass();
     Vkm::OpenGL::setFaceCulling(true);
@@ -105,10 +89,13 @@ void GLForwardPass::execute(GLFrameContext& ctx) {
     ctx.skinPalette.bind();
 
     const LitInputs lit = frameInputs(ctx);
+    if (m_buckets == Buckets::Transparent) {
+        drawTransparent(ctx, lit);
+        return;
+    }
     drawOpaque(ctx, lit);
     if (!ctx.alphaMask.empty()) drawCutouts(ctx, lit);
     if (ctx.view.display.mode == RenderMode::Wireframe) drawWireframe(ctx, lit);
-    if (!ctx.transparent.empty()) drawTransparent(ctx, lit);
 }
 
 void GLForwardPass::drawOpaque(GLFrameContext& ctx, LitInputs lit) {
@@ -119,6 +106,7 @@ void GLForwardPass::drawOpaque(GLFrameContext& ctx, LitInputs lit) {
     runs.water = &ctx.water;
     runs.baked = true;
     runs.grids = true;
+    runs.snow  = ctx.snow.lies() ? &ctx.snow : nullptr;
     runs.shown = ctx.occlusion;
     drawLit(litDrawing(ctx, m_programs), ctx.opaqueBatch, lit, runs);
 }
@@ -155,7 +143,6 @@ void GLForwardPass::drawTransparent(GLFrameContext& ctx, LitInputs lit) {
     // Blended, depth-tested against the opaque scene but not written, so transparent surfaces never occlude each other in the depth buffer.
     Vkm::OpenGL::setBlending(true);
     Vkm::OpenGL::setBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    Vkm::OpenGL::setDepthWrite(false);
 
     // A transparent surface does not reflect through the reflection pass; it dims what the surface behind it reflects, by its own opacity.
     protectReflectRoughness();
@@ -183,9 +170,9 @@ void GLForwardPass::drawWireframe(GLFrameContext& ctx, LitInputs lit) {
     LitRuns baked = runs;
     baked.baked = true;
     baked.grids = true;
+    baked.snow  = ctx.snow.lies() ? &ctx.snow : nullptr;
     baked.shown = ctx.occlusion;
     drawLit(litDrawing(ctx, m_programs), ctx.opaqueBatch, lit, baked);
-    // Still the alpha-masked batch: the transparent one is built after this.
     if (!ctx.alphaMask.empty()) drawLit(litDrawing(ctx, m_programs), m_batcher, lit, runs);
 
     Vkm::OpenGL::setPolygonOffset(GL_LINE, false);

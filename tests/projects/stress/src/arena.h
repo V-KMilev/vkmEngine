@@ -46,20 +46,14 @@ class StressArena : public Engine::Behavior<StressArena> {
         float blastInterval    = 6.0f;
         int   pulsingMaterials = 6;
 
-        bool lodEnabled = true;
-
         bool  scriptedCamera    = true;
         float cameraLoopTime    = 48.0f;
         float cameraCutInterval = 0.0f;
 
-        // Unit shapes, scaled. The Mid and Low ones are the round shapes' levels for far distances.
+        // Unit shapes, scaled. The round ones have levels of detail, which their models' settings list.
         Engine::AssetRef<Engine::MeshAsset> cube;
         Engine::AssetRef<Engine::MeshAsset> sphere;
         Engine::AssetRef<Engine::MeshAsset> cylinder;
-        Engine::AssetRef<Engine::MeshAsset> sphereMid;
-        Engine::AssetRef<Engine::MeshAsset> sphereLow;
-        Engine::AssetRef<Engine::MeshAsset> cylinderMid;
-        Engine::AssetRef<Engine::MeshAsset> cylinderLow;
 
         Engine::PrefabRef hud;
 
@@ -140,10 +134,6 @@ class StressArena : public Engine::Behavior<StressArena> {
         Engine::MeshHandle m_cube;
         Engine::MeshHandle m_sphere;
         Engine::MeshHandle m_cylinder;
-        Engine::MeshHandle m_sphereMid;  ///< The round shapes' levels for far distances. A cube has none.
-        Engine::MeshHandle m_sphereLow;
-        Engine::MeshHandle m_cylMid;
-        Engine::MeshHandle m_cylLow;
 
         std::vector<Engine::MaterialHandle> m_propMaterials;  ///< Holds uniqueMaterials materials.
         Engine::MaterialHandle              m_matGroundBand;  ///< The paving for one ground slab shape.
@@ -189,6 +179,8 @@ class StressArena : public Engine::Behavior<StressArena> {
         bool m_decalsOn     = true;
         bool m_fogOn        = true;
         bool m_uiOn         = true;
+
+        float m_fog = 0.0f;  ///< How thick the scene's fog is while it is on.
 
         Engine::Math::Rng m_rng;  ///< Places the layout, from a fixed seed. Used only while building.
 
@@ -250,17 +242,8 @@ VKM_BEHAVIOR(::Arena::StressArena)
     )
     VKM_F(scriptedCamera, "Fly the camera loop; F toggles.")
     VKM_F(cameraLoopTime, "Seconds per circuit.")
-    VKM_F(
-        lodEnabled,
-        "Give the round props distance-selected geometry. Off makes every prop draw its highest level "
-        "always."
-    )
     VKM_F(cube, "The block props, towers, walls, bodies and drones are built of.")
     VKM_F(sphere, "The round prop, and the lights' fixtures.")
     VKM_F(cylinder, "The column prop, the braziers and the drones' rotors.")
-    VKM_F(sphereMid, "The round prop's middle level.")
-    VKM_F(sphereLow, "The round prop's far level.")
-    VKM_F(cylinderMid, "The column prop's middle level.")
-    VKM_F(cylinderLow, "The column prop's far level.")
     VKM_F(hud, "The HUD's canvas and its Stats and Toggles lines, which the widgets join.")
 VKM_REFLECT_END()

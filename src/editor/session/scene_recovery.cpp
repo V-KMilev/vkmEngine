@@ -9,6 +9,8 @@
 #include <nlohmann/json.hpp>
 
 #include "vkm_log/logger.h"
+#include "vkm_platform/process/file_lock.h"
+#include "vkm_platform/process/file_remove.h"
 
 #include "base/free_name.h"
 #include "editor_settings.h"
@@ -39,6 +41,10 @@ fs::path sourceOf(const fs::path& copy) {
     return fs::path(copy).concat(SOURCE_EXTENSION);
 }
 
+fs::path lockOf(const fs::path& copy) {
+    return fs::path(copy).concat(".lock");
+}
+
 // Every name of a scene's copies starts with the same hash.
 bool isOneOf(const fs::path& copy, const fs::path& first) {
     return copy.extension() == first.extension() && copy.stem().string().rfind(first.stem().string(), 0) == 0;
@@ -48,12 +54,6 @@ fs::file_time_type writtenAt(const fs::path& file) {
     std::error_code ec;
     const fs::file_time_type at = fs::last_write_time(file, ec);
     return ec ? fs::file_time_type::min() : at;
-}
-
-nlohmann::json settingsToJson(const Project& project) {
-    nlohmann::json doc = ReflectJson::toJson(project);
-    doc["actions"] = actionsToJson(project.actions);
-    return doc;
 }
 
 Project settingsFromJson(const nlohmann::json& doc, const fs::path& file) {
@@ -90,6 +90,10 @@ std::vector<fs::path> copiesOf(const fs::path& first) {
     return copies;
 }
 
+Platform::FileLock claim(const fs::path& copy) {
+    return Platform::FileLock(lockOf(copy));
+}
+
 fs::path terrainsOf(const fs::path& copy) {
     return fs::path(copy).concat(".terrains");
 }
@@ -111,7 +115,7 @@ bool isUnsaved(const fs::path& copy, const std::string& scenePath, const Project
 void writeSource(const fs::path& copy, const Source& source) {
     nlohmann::json doc{{"scene", source.scene}, {"hash", source.fileHash}, {"assets", source.assets}};
     if (source.edited != source.saved) {
-        doc["settings"] = {{"saved", settingsToJson(source.saved)}, {"edited", settingsToJson(source.edited)}};
+        doc["settings"] = {{"saved", projectToJson(source.saved)}, {"edited", projectToJson(source.edited)}};
     }
     writeJsonFile(sourceOf(copy), doc, "The source of a kept copy");
 }
@@ -166,11 +170,16 @@ std::set<std::string> scenesWithCopy(const fs::path& dir) {
 
 void discard(const fs::path& copy) {
     if (copy.empty()) return;
-    for (const fs::path& gone : {copy, terrainsOf(copy), sourceOf(copy)}) {
-        std::error_code ec;
-        fs::remove_all(gone, ec);
-        if (ec) LOG_WARNING("Could not remove %s: %s", gone.string().c_str(), ec.message().c_str());
+    const fs::path assets = terrainsOf(copy);
+    std::vector<fs::path> gone = listFiles(assets, Walk::Tree).value_or(std::vector<fs::path>{});
+    gone.insert(gone.end(), {copy, sourceOf(copy), lockOf(copy)});
+    std::error_code ec;
+    for (const fs::path& file : gone) {
+        Platform::removeFile(file, ec);
+        if (ec) LOG_WARNING("Could not remove %s: %s", file.string().c_str(), ec.message().c_str());
     }
+    fs::remove_all(assets, ec);
+    if (ec) LOG_WARNING("Could not remove %s: %s", assets.string().c_str(), ec.message().c_str());
 }
 
 } // namespace Vkm::Engine::SceneRecovery

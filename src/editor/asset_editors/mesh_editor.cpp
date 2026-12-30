@@ -10,12 +10,13 @@
 #include "core/frame_context.h"
 #include "ui/editor_context.h"
 #include "editor_state.h"
-#include "view/view_placement.h"
+#include "preview/asset_pictures.h"
 #include "preview/preview_assets.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/resource_manager.h"
 #include "ui/asset/asset_combo.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/text_lines.h"
 
@@ -33,7 +34,7 @@ const Resource* MeshEditor::asset(const ResourceManager& resources) const {
 void MeshEditor::draw(EditorContext& ec) {
     ResourceManager& resources = ec.frame.resources;
     if (!m_opened) {
-        m_look   = resources.findByName<MaterialAsset>(resources.get(MeshHandle{key()}).material);
+        m_look   = ownMaterial(resources, resources.get(MeshHandle{key()}).material);
         m_opened = true;
     }
     if (m_look && !resources.tryGet(m_look)) m_look = {};
@@ -71,17 +72,14 @@ void MeshEditor::drawDetails(EditorContext& ec) {
     ImGui::Spacing();
     sectionLabel("Preview");
     pickAsset({"##look", "Material"}, resources, ec.previews, ec.state.shell.toasts, m_look);
-    ImGui::SetItemTooltip("What the preview draws it in; (none) is a plain clay");
+    itemTip("What the preview draws it in; (none) is a plain clay");
 
     ImGui::Spacing();
     sectionLabel("Scene");
     if (ImGui::Button("Place in Scene", ImVec2(-1.0f, 0.0f))) {
-        const Scene& scene = ec.world();
-        const float base   = ViewPlacement::meshBase(resources, MeshHandle{key()});
-        const glm::vec3 at = ViewPlacement::placeInView(scene, resources, ec.state.shell.viewAim, base);
-        EditorActions::createFromAsset(ec, AssetType::Mesh, key(), at);
+        EditorActions::placeAsset(ec, AssetType::Mesh, key(), ec.state.shell.viewAim);
     }
-    ImGui::SetItemTooltip("Add an entity drawing it where the viewport looks, and select it");
+    itemTip("Add an entity drawing it where the viewport looks, and select it");
 }
 
 } // namespace Vkm::Engine

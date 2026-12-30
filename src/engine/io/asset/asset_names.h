@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -35,7 +36,7 @@ std::string lowercaseExtension(const std::filesystem::path& path);
 /**
  * @brief The names of assets: the path of the file from the root of its folder and, when the file holds many assets, a ':' and the part, such as `assets/crate.glb:mesh0:lod1`.
  *
- * The parts of a model are `meshN`, `matN`, `skeleton`, `clipN` and `imgN`, numbered in the order of the file. A mesh part can be followed by `lodN` (LOD::levelName).
+ * The parts of a model are `meshN`, `matN`, `skeleton`, `clipN` and `imgN`, numbered in the order of the file. A mesh part can be followed by `lodN` (level).
  */
 namespace AssetName {
 
@@ -62,6 +63,17 @@ bool isModel(const std::string& file);
 
 /// `<file>:mesh<index>`.
 std::string mesh(const std::string& file, int index);
+
+/// `<full>:lod<number>`, for the coarser copy @p number of the mesh @p full, counted from 1.
+std::string level(const std::string& full, uint32_t number);
+
+/**
+ * @brief The name of the full mesh that a name from level() was made of.
+ *
+ * @param name The name of any asset.
+ * @return A view into @p name, empty when it names no level.
+ */
+std::string_view levelSource(std::string_view name);
 
 /// `<file>:mat<index>`.
 std::string material(const std::string& file, int index);

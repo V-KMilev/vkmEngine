@@ -27,6 +27,7 @@
           "backAction": "",
           "pausesGame": false,
           "referenceHeight": 1080.0,
+          "referenceWidth": 0.0,
           "sortOrder": 0,
           "toggleAction": ""
         }
@@ -62,6 +63,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -135,6 +137,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,

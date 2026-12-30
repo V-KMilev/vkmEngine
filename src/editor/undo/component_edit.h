@@ -68,23 +68,31 @@ ComponentEdit<U> editOf(const ComponentEdit<T>& edit, EntityId entity, const U& 
     return {edit.scene, edit.resources, entity, before, after, edit.label};
 }
 
+/// Make the step for the value of @p edit alone, without the overrides of a prefab instance: a ComponentEditCommand.
+template <typename T>
+std::unique_ptr<Command> valueStep(const ComponentEdit<T>& edit) {
+    return std::make_unique<ComponentEditCommand<T>>(edit.entity, edit.before, edit.after, edit.label);
+}
+
+/// As the other valueStep(), with a ScriptEditCommand.
+std::unique_ptr<Command> valueStep(const ComponentEdit<ScriptComponent>& edit);
+
 /**
- * @brief Make the undo step for @p edit: an override inside a prefab instance (PrefabOverrides::record), else a ComponentEditCommand.
+ * @brief Make the undo step for @p edit.
+ *
+ * Inside a prefab instance it takes the instance's overrides along (PrefabOverrides::record).
  *
  * @return The step, never null.
  */
 template <typename T>
 std::unique_ptr<Command> editStep(const ComponentEdit<T>& edit) {
-    if (auto step = PrefabOverrides::record(edit)) return step;
-    return std::make_unique<ComponentEditCommand<T>>(edit.entity, edit.before, edit.after, edit.label);
+    std::unique_ptr<Command> overrides = PrefabOverrides::record(edit);
+    if (!overrides) return valueStep(edit);
+    auto step = std::make_unique<CompositeCommand>(edit.label);
+    step->add(valueStep(edit));
+    step->add(std::move(overrides));
+    return step;
 }
-
-/**
- * @brief The undo step for a ScriptComponent.
- *
- * It holds all behaviors, because an instance cannot override them one by one.
- */
-std::unique_ptr<Command> editStep(const ComponentEdit<ScriptComponent>& edit);
 
 /**
  * @brief Finish an edit on the live component, before its undo step is made.

@@ -8,6 +8,7 @@
 
 #include "asset/gl_material.h"
 #include "frame/gl_camera.h"
+#include "frame/gl_object_buffer.h"
 #include "frame/light/gl_lights.h"
 #include "frame/light/gl_shadow_block.h"
 #include "frame/water/gl_water.h"
@@ -72,7 +73,6 @@ TEST("the blocks C++ fills are laid out as the shaders read them: each block's s
         {pbr,      MEMBER, "ShadowBlock.layers[0].params",               AT,     offsetof(ShadowUBOData, layers) + offsetof(Shadow2DGPU, params)},
         {pbr,      MEMBER, "ShadowBlock.s2d[0].params",                  AT,     offsetof(ShadowUBOData, s2d) + offsetof(Shadow2DGPU, params)},
         {pbr,      MEMBER, "ShadowBlock.s2d[1].shape",                   AT,     offsetof(ShadowUBOData, s2d) + TILE + offsetof(Shadow2DGPU, shape)},
-        {pbr,      MEMBER, "ShadowBlock.scube[0].params",                AT,     offsetof(ShadowUBOData, scube) + offsetof(ShadowCubeGPU, params)},
         {pbr,      RECORD, "LightsBlock.lights[0].position",             STRIDE, sizeof(GpuLight)},
         {pbr,      RECORD, "LightsBlock.lights[0].position",             AT,     LIGHTS},
         {pbr,      RECORD, "LightsBlock.lights[0].spot",                 AT,     LIGHTS + offsetof(GpuLight, spot)},
@@ -95,6 +95,8 @@ TEST("the blocks C++ fills are laid out as the shaders read them: each block's s
         {pbr,      MEMBER, "ProbeBlock.probes[0].params",                AT,     offsetof(GpuProbe, params)},
         {pbr,      MEMBER, "ProbeBlock.probes[1].center",                AT,     sizeof(GpuProbe)},
         {pbr,      RECORD, "ClusterGrid.clusters[0].lights[0]",          STRIDE, GLClusterGrid::CLUSTER_STRIDE},
+        {pbr,      RECORD, "b_looks[0].flags",                           STRIDE, sizeof(InstanceLook)},
+        {pbr,      RECORD, "b_looks[0].red",                             AT,     offsetof(InstanceLook, color)},
         {baked,    RECORD, "b_lightmaps[0].scaleOffset",                 STRIDE, sizeof(Lightmap)},
         {baked,    RECORD, "b_lightmaps[0].scaleOffset",                 AT,     offsetof(Lightmap, scaleOffset)},
         {baked,    RECORD, "b_lightmaps[0].page",                        AT,     offsetof(Lightmap, page)},

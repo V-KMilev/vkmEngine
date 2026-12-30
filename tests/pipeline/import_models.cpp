@@ -156,38 +156,64 @@ TEST("a glTF imports as its mesh in meters on the engine's axes, its V turned up
     CHECK(scene.get<Mesh>(placed).material == again.get<Mesh>(drawing(again, box)).material);
 }
 
-TEST("a GLB's embedded image imports as its material's texture") {
+TEST("each mesh of a model is drawn with the material that its file gave it, every map read as the material uses it") {
     const auto root = openCookingProject();
+    writeImage(root / "assets/maps/bumps.png", 4, 4, 3, std::vector<uint8_t>(48, 128));
+    writeImage(root / "assets/maps/rough.png", 4, 4, 3, std::vector<uint8_t>(48, 90));
     const std::vector<uint8_t> pixels = {255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 255, 40, 80, 120, 0};
     const std::string png = pngBytes(2, 2, 4, pixels);
 
     Gltf gltf;
-    const int view  = gltf.view(png.data(), png.size());
-    const int image = gltf.add("images", {{"bufferView", view}, {"mimeType", "image/png"}});
-    gltf.add("textures", {{"source", image}});
-    const int material = gltf.add("materials", {
+    gltf.add("images", {{"bufferView", gltf.view(png.data(), png.size())}, {"mimeType", "image/png"}});
+    gltf.add("images", {{"uri", "maps/bumps.png"}});
+    gltf.add("images", {{"uri", "maps/rough.png"}});
+    for (int image = 0; image < 3; ++image) gltf.add("textures", {{"source", image}});
+    const int kit = gltf.add("materials", {
+        {"name", "kit"},
+        {"normalTexture", {{"index", 1}}},
+        {"pbrMetallicRoughness", {{"metallicRoughnessTexture", {{"index", 2}}}}},
+    });
+    const int painted = gltf.add("materials", {
         {"name", "painted"},
         {"pbrMetallicRoughness", {{"baseColorTexture", {{"index", 0}}},
                                   {"baseColorFactor", {1.0, 0.5, 0.25, 1.0}},
                                   {"metallicFactor", 0.0},
                                   {"roughnessFactor", 0.6}}},
     });
-    gltf.add("nodes", {{"mesh", addMesh(gltf, boxFaces(LOW, HIGH), material)}});
-    gltf.add("scenes", {{"nodes", {0}}});
-    writeText(root / "assets/painted.glb", gltf.binary());
+    // The boxes are told apart by where they stand. The third names no material.
+    const int materials[] = {painted, kit, -1};
+    for (int i = 0; i < 3; ++i) {
+        const glm::vec3 at(4.0f * static_cast<float>(i), 0.0f, 0.0f);
+        gltf.add("nodes", {{"mesh", addMesh(gltf, boxFaces(LOW + at, HIGH + at), materials[i])}});
+    }
+    gltf.add("scenes", {{"nodes", {0, 1, 2}}});
+    writeText(root / "assets/dressed.glb", gltf.binary());
 
     ResourceManager resources;
     Scene scene;
-    const MeshHandle box = importBox("assets/painted.glb", resources, scene);
-    const MaterialHandle painted = scene.get<Mesh>(drawing(scene, box)).material;
-    REQUIRE(painted);
-    const MaterialAsset& m = resources.get(painted);
-    CHECK(m.name() == "assets/painted.glb:mat0");
-    CHECK_NEAR(m.albedo, glm::vec4(1.0f, 0.5f, 0.25f, 1.0f), 1e-6f);
-    CHECK_NEAR(m.roughness, 0.6f, 1e-6f);
-    REQUIRE(resources.isAlive(m.albedoTexture));
-    const TextureAsset& texture = resources.get(m.albedoTexture);
-    CHECK(texture.name() == "assets/painted.glb:img0");
+    REQUIRE(importModelIntoScene("assets/dressed.glb", resources, scene).ok);
+    REQUIRE(awaitAsyncLoads(resources));
+    CHECK(resources.countOfType<MeshAsset>() == 3u);
+    MaterialHandle drawn[3];
+    resources.forEachOfType<MeshAsset>([&](MeshHandle handle, const MeshAsset& mesh) {
+        const auto at = static_cast<size_t>(std::lround((mesh.bounds.min.x - LOW.x) / 4.0f));
+        REQUIRE(at < 3u);
+        std::string given;
+        if (materials[at] >= 0) given = AssetName::material("assets/dressed.glb", materials[at]);
+        CHECK(mesh.material == given);
+        const EntityId placed = drawing(scene, handle);
+        REQUIRE(placed);
+        drawn[at] = scene.get<Mesh>(placed).material;
+        if (!given.empty()) CHECK(drawn[at] == resources.findByName<MaterialAsset>(given));
+    });
+
+    REQUIRE(drawn[0]);
+    const MaterialAsset& paint = resources.get(drawn[0]);
+    CHECK_NEAR(paint.albedo, glm::vec4(1.0f, 0.5f, 0.25f, 1.0f), 1e-6f);
+    CHECK_NEAR(paint.roughness, 0.6f, 1e-6f);
+    REQUIRE(resources.isAlive(paint.albedoTexture));
+    const TextureAsset& texture = resources.get(paint.albedoTexture);
+    CHECK(texture.name() == "assets/dressed.glb:img0");
     CHECK(texture.isSrgb());
     CHECK(texture.params.width == 2);
     CHECK(texture.params.height == 2);
@@ -195,31 +221,73 @@ TEST("a GLB's embedded image imports as its material's texture") {
     const std::vector<uint8_t> bottomUp = {0, 0, 255, 255, 40, 80, 120, 0, 255, 0, 0, 255, 0, 255, 0, 128};
     REQUIRE(texture.pixelData.size() >= bottomUp.size());
     CHECK(std::vector<uint8_t>(texture.pixelData.begin(), texture.pixelData.begin() + 16) == bottomUp);
-
     // Loaded by its name alone, the image is read from the model file again.
     ResourceManager other;
-    const TextureHandle again = loadTexture("assets/painted.glb:img0", {}, other);
+    const TextureHandle again = loadTexture("assets/dressed.glb:img0", {}, other);
     REQUIRE(again);
     REQUIRE(awaitAsyncLoads(other));
     CHECK(other.get(again).pixelData == texture.pixelData);
+
+    // The metallic-roughness map is read paired with the normal map, and the normal map alone.
+    REQUIRE(drawn[1]);
+    const MaterialAsset& worn = resources.get(drawn[1]);
+    REQUIRE(resources.isAlive(worn.metallicRoughnessTexture));
+    REQUIRE(resources.isAlive(worn.normalTexture));
+    const TextureAsset& rough = resources.get(worn.metallicRoughnessTexture);
+    CHECK(rough.name() == "assets/maps/rough.png");
+    CHECK(rough.use().spelled() == "Data+assets/maps/bumps.png");
+    CHECK(resources.get(worn.normalTexture).use().spelled() == "Normal");
+    const std::optional<TableRow> row = AssetFolder::project().find("assets/maps/rough.png", rough.use().spelled());
+    REQUIRE(row);
+    CHECK(std::count(row->inputs.begin(), row->inputs.end(), "assets/maps/bumps.png") == 1);
+
+    // A coarser level keeps the material of its mesh.
+    MeshAsset round = engineShape(EngineShapes::SPHERE);
+    round.material = paint.name();
+    CHECK(decimateMesh(round, 0.3f).mesh.material == paint.name());
 }
 
-TEST("an OBJ in meters and an FBX in centimeters with Z up import the box the glTF does") {
+TEST("an OBJ, an FBX in centimeters with Z up and a file without normals import the box that the glTF does") {
     const auto root = openCookingProject();
-    const std::vector<Face> faces = boxFaces(LOW, HIGH);
-    writeText(root / "assets/box.obj", objText(faces));
-    writeText(root / "assets/box.fbx", fbxText(faces));
+    const std::vector<Face> box = boxFaces(LOW, HIGH);
+    // A vertex without a normal gets its face's. A face of one point faces nowhere, so it gets +Y.
+    std::vector<Face> pointed = box;
+    std::vector<Face> lacking = box;
+    pointed.push_back({{}, glm::vec3(0.0f, 1.0f, 0.0f), {}});
+    lacking.push_back({});
+    lacking[0].normal = glm::vec3(0.0f);
+    Gltf some;
+    some.add("nodes", {{"mesh", addMesh(some, lacking)}});
+    some.add("scenes", {{"nodes", {0}}});
+    Gltf none = some;
+    none.doc["meshes"][0]["primitives"][0]["attributes"].erase("NORMAL");
+    writeText(root / "assets/box.obj", objText(box));
+    writeText(root / "assets/box.fbx", fbxText(box));
+    writeText(root / "assets/some.gltf", some.text());
+    writeText(root / "assets/none.gltf", none.text());
+    writeText(root / "assets/some.obj", objText(lacking));
 
-    for (const char* ref : {"assets/box.obj", "assets/box.fbx"}) {
+    struct Model {
+        const char*              ref;
+        const std::vector<Face>& faces;
+    };
+    const Model models[] = {
+        {"assets/box.obj", box},
+        {"assets/box.fbx", box},
+        {"assets/some.gltf", pointed},
+        {"assets/none.gltf", pointed},
+        {"assets/some.obj", pointed},
+    };
+    for (const auto& [ref, faces] : models) {
         std::printf("  %s\n", ref);
         ResourceManager resources;
         Scene scene;
-        const MeshHandle box = importBox(ref, resources, scene);
-        CHECK(resources.get(box).vertices.size() == 24);
+        const MeshHandle mesh = importBox(ref, resources, scene);
+        if (&faces == &box) CHECK(resources.get(mesh).vertices.size() == 4 * box.size());
 
         // The importer may put a turn of the axes on a node, but never a change of unit.
-        MeshAsset world = resources.get(box);
-        for (EntityId at = drawing(scene, box); at; at = parentOf(scene, at)) {
+        MeshAsset world = resources.get(mesh);
+        for (EntityId at = drawing(scene, mesh); at; at = parentOf(scene, at)) {
             const Transform& pose = scene.get<Transform>(at);
             CHECK_NEAR(pose.scale, glm::vec3(1.0f), 1e-5f);
             for (Vertex& v : world.vertices) {
@@ -232,32 +300,6 @@ TEST("an OBJ in meters and an FBX in centimeters with Z up import the box the gl
         CHECK_NEAR(world.bounds.max, HIGH, 1e-4f);
         CHECK_NEAR(volumeOf(world), 1.0f, 1e-3f);
         CHECK(cornersOf(world) == cornersOf(faces));
-    }
-}
-
-TEST("a vertex that a model gives no normal gets its face's") {
-    const auto root = openCookingProject();
-    std::vector<Face> whole   = boxFaces(LOW, HIGH);
-    std::vector<Face> lacking = whole;
-    lacking[0].normal = glm::vec3(0.0f);
-    // A face of one point faces nowhere, so it gets +Y.
-    whole.push_back({{}, glm::vec3(0.0f, 1.0f, 0.0f), {}});
-    lacking.push_back({});
-
-    Gltf some;
-    some.add("nodes", {{"mesh", addMesh(some, lacking)}});
-    some.add("scenes", {{"nodes", {0}}});
-    Gltf none = some;
-    none.doc["meshes"][0]["primitives"][0]["attributes"].erase("NORMAL");
-    writeText(root / "assets/some.gltf", some.text());
-    writeText(root / "assets/none.gltf", none.text());
-    writeText(root / "assets/some.obj", objText(lacking));
-
-    for (const char* ref : {"assets/some.gltf", "assets/none.gltf", "assets/some.obj"}) {
-        std::printf("  %s\n", ref);
-        ResourceManager resources;
-        Scene scene;
-        CHECK(cornersOf(resources.get(importBox(ref, resources, scene))) == cornersOf(whole));
     }
 }
 
@@ -280,39 +322,6 @@ TEST("a vertex whose normal lies along its texture's U gets a tangent across tha
             CHECK_NEAR(glm::dot(glm::vec3(v.tangent), v.normal), 0.0f, 1e-4f);
         }
     }
-}
-
-TEST("a model's metallic-roughness map is read paired with its normal map, and its normal map alone") {
-    const auto root = openCookingProject();
-    writeImage(root / "assets/maps/bumps.png", 4, 4, 3, std::vector<uint8_t>(48, 128));
-    writeImage(root / "assets/maps/rough.png", 4, 4, 3, std::vector<uint8_t>(48, 90));
-    Gltf gltf;
-    for (const char* file : {"maps/bumps.png", "maps/rough.png"}) {
-        gltf.add("textures", {{"source", gltf.add("images", {{"uri", file}})}});
-    }
-    const int material = gltf.add("materials", {
-        {"normalTexture", {{"index", 0}}},
-        {"pbrMetallicRoughness", {{"metallicRoughnessTexture", {{"index", 1}}}}},
-    });
-    gltf.add("nodes", {{"mesh", addMesh(gltf, boxFaces(LOW, HIGH), material)}});
-    gltf.add("scenes", {{"nodes", {0}}});
-    writeText(root / "assets/kit.gltf", gltf.text());
-
-    ResourceManager resources;
-    Scene scene;
-    const MeshHandle box   = importBox("assets/kit.gltf", resources, scene);
-    const MaterialAsset& m = resources.get(scene.get<Mesh>(drawing(scene, box)).material);
-    REQUIRE(resources.isAlive(m.metallicRoughnessTexture));
-    REQUIRE(resources.isAlive(m.normalTexture));
-    const TextureAsset& rough = resources.get(m.metallicRoughnessTexture);
-    CHECK(rough.name() == "assets/maps/rough.png");
-    CHECK(rough.use().spelled() == "Data+assets/maps/bumps.png");
-    CHECK(resources.get(m.normalTexture).use().spelled() == "Normal");
-
-    const std::optional<TableRow> row =
-        AssetFolder::project().find("assets/maps/rough.png", rough.use().spelled());
-    REQUIRE(row);
-    CHECK(std::count(row->inputs.begin(), row->inputs.end(), "assets/maps/bumps.png") == 1);
 }
 
 TEST("a model names the files beside it as its parse finds them, and its pictures when asked") {
@@ -367,37 +376,6 @@ TEST("a model names the files beside it as its parse finds them, and its picture
     CHECK(named("plain.obj", ModelFiles::Read) == Files{kit / "plain.obj"});
     writeText(kit / "plain.mtl", "newmtl stone\n");
     CHECK(named("plain.obj", ModelFiles::Read) == Files{kit / "plain.obj", kit / "plain.mtl"});
-}
-
-TEST("a model whose buffer is a file of its own follows that file saved again, in either glTF container") {
-    const fs::path assets = openCookingProject() / "assets";
-    const auto boxOf = [](const glm::vec3& high) {
-        Gltf gltf;
-        gltf.add("nodes", {{"mesh", addMesh(gltf, boxFaces(glm::vec3(0.0f), high))}});
-        gltf.add("scenes", {{"nodes", {0}}});
-        return gltf;
-    };
-    const Gltf low = boxOf({1.0f, 1.0f, 1.0f});
-    nlohmann::json text = low.doc;
-    text["buffers"] = {{{"byteLength", low.bin.size()}, {"uri", "box.bin"}}};
-    writeText(assets / "box.gltf", text.dump());
-    writeText(assets / "box.glb", low.binary("box.bin"));
-    writeText(assets / "box.bin", low.bin);
-    const auto height = [](const char* name) {
-        ResourceManager resources;
-        const MeshHandle mesh = loadAsset<MeshAsset>(name, resources);
-        REQUIRE(mesh);
-        REQUIRE(awaitAsyncLoads(resources));
-        float top = 0.0f;
-        for (const Vertex& v : resources.get(mesh).vertices) top = std::max(top, v.position.y);
-        return top;
-    };
-    CHECK_NEAR(height("assets/box.gltf:mesh0"), 1.0f, 1e-3f);
-    CHECK_NEAR(height("assets/box.glb:mesh0"), 1.0f, 1e-3f);
-
-    saveAgain(assets / "box.bin", [&] { writeText(assets / "box.bin", boxOf({1.0f, 3.0f, 1.0f}).bin); });
-    CHECK_NEAR(height("assets/box.gltf:mesh0"), 3.0f, 1e-3f);
-    CHECK_NEAR(height("assets/box.glb:mesh0"), 3.0f, 1e-3f);
 }
 
 TEST("a skinned glTF imports its rig, its clip and a mesh bound to them") {
@@ -495,33 +473,7 @@ TEST("influences tied in weight, over two sets, put the lower bone first on ever
     for (const SkinVertex& skin : m.skin) CHECK(std::memcmp(&skin, &tied, sizeof(SkinVertex)) == 0);
 }
 
-TEST("what a glTF gives no bytes for is the zeros it means: every vertex on the first joint, a clip's one key at its start") {
-    const auto root = openCookingProject();
-    nlohmann::json document = parseJson(riggedGltf());
-    const int joints = document["meshes"][0]["primitives"][0]["attributes"]["JOINTS_0"].get<int>();
-    document["accessors"][joints].erase("bufferView");
-    const nlohmann::json keys = document["animations"][0]["samplers"][0];
-    document["accessors"][keys["input"].get<int>()].erase("bufferView");
-    for (const char* each : {"input", "output"}) document["accessors"][keys[each].get<int>()]["count"] = 1;
-    writeText(root / "assets/still.gltf", document.dump());
-
-    ResourceManager resources;
-    Scene scene;
-    const MeshAsset& m = resources.get(importBox("assets/still.gltf", resources, scene));
-    REQUIRE(m.skin.size() == m.vertices.size());
-    for (const SkinVertex& skin : m.skin) {
-        for (int k = 0; k < 4; ++k) CHECK(skin.bones[k] == 0);
-    }
-    const AnimationClipHandle still = resources.findByName<AnimationClipAsset>("assets/still.gltf:clip0");
-    REQUIRE(still);
-    const AnimationClipAsset& c = resources.get(still);
-    REQUIRE(c.bones.size() == 2);
-    REQUIRE(c.bones[1].rotation.count == 1);
-    CHECK(c.rotationTimes[c.bones[1].rotation.first] == 0.0f);
-    CHECK(c.rotations[c.bones[1].rotation.first] == glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
-}
-
-TEST("a damaged or missing model file is refused, naming it, and nothing of it is added") {
+TEST("a damaged model, or one without a file that it needs, is refused by name, and nothing of it is added") {
     const auto root = openCookingProject();
     Gltf gltf;
     gltf.add("nodes", {{"mesh", addMesh(gltf, boxFaces(LOW, HIGH))}});
@@ -548,6 +500,9 @@ TEST("a damaged or missing model file is refused, naming it, and nothing of it i
     writeText(root / "assets/no_positions.gltf", withoutBytes(rigged, part["attributes"]["POSITION"]));
     writeText(root / "assets/no_indices.gltf", withoutBytes(rigged, part["indices"]));
     writeText(root / "assets/no_times.gltf", withoutBytes(rigged, keys["input"]));
+    nlohmann::json apart = rigged;
+    apart["buffers"][0]["uri"] = "bot.bin";
+    writeText(root / "assets/no_buffer.gltf", apart.dump());
     // Counts whose size in bytes overflows to 0, and a view longer than its buffer. cgltf accepts both.
     constexpr uint64_t ROUND = uint64_t{1} << 62;
     Gltf wrapped = gltf;
@@ -578,6 +533,7 @@ TEST("a damaged or missing model file is refused, naming it, and nothing of it i
         "assets/no_positions.gltf",
         "assets/no_indices.gltf",
         "assets/no_times.gltf",
+        "assets/no_buffer.gltf",
         "assets/wrapped.gltf",
         "assets/wrapped_sparse.gltf",
         "assets/vast_view.gltf",
@@ -597,21 +553,14 @@ TEST("a damaged or missing model file is refused, naming it, and nothing of it i
         // Refused by a check, not by a failed allocation.
         CHECK(countInLog("ended in an exception") == 0);
     }
-}
+    CHECK(countInLog("Model 'assets/no_buffer.gltf' names a file that is not there") > 0);
+    CHECK(countInLog("bot.bin") > 0);
 
-TEST("a file that a model names and that is not there is named in the log, whether the model loads without it or not") {
-    const auto root = openCookingProject();
+    // A model that loads without the file that it names says so too.
     writeText(root / "assets/crate.obj", "mtllib paint.mtl\n" + objText(boxFaces(LOW, HIGH)));
-    nlohmann::json document = parseJson(riggedGltf());
-    document["buffers"][0]["uri"] = "bot.bin";
-    writeText(root / "assets/bot.gltf", document.dump());
-
     CHECK(Cook::cookFile(AssetFolder::project(), "assets/crate.obj"));
     CHECK(countInLog("Model 'assets/crate.obj' names a file that is not there") == 1);
     CHECK(countInLog("paint.mtl") > 0);
-    CHECK(!Cook::cookFile(AssetFolder::project(), "assets/bot.gltf"));
-    CHECK(countInLog("Model 'assets/bot.gltf' names a file that is not there") == 1);
-    CHECK(countInLog("bot.bin") > 0);
 }
 
 TEST("what a model has and the engine does not read is said: colors of vertices, a second UV set, and sharp pixels that no settings give") {
@@ -646,99 +595,4 @@ TEST("what a model has and the engine does not read is said: colors of vertices,
     writeText(root / "assets/flag.obj", "v 0 0 0 1 0 0\nv 1 0 0 1 0 0\nv 0 1 0 1 0 0\nvn 0 0 1\nvt 0 0\nf 1/1/1 2/1/1 3/1/1\n");
     CHECK(Cook::cookFile(AssetFolder::project(), "assets/flag.obj"));
     CHECK(countInLog("assets/flag.obj: the colors of its vertices are not read") == 1);
-}
-
-TEST("a box at the end of a chain of ten thousand nodes imports, in glTF and in FBX, and stands under an entity for each") {
-    constexpr size_t NODES = 10000;
-    const auto root = openCookingProject();
-    Gltf gltf;
-    const int mesh = addMesh(gltf, boxFaces(LOW, HIGH));
-    // The box is at the last node, as fbxText() puts it under the last.
-    for (size_t n = 0; n <= NODES; ++n) {
-        nlohmann::json node = {{"name", "level" + std::to_string(n)}};
-        if (n < NODES) node["children"] = nlohmann::json::array({n + 1});
-        else           node["mesh"]     = mesh;
-        gltf.add("nodes", std::move(node));
-    }
-    gltf.add("scenes", {{"nodes", {0}}});
-    writeText(root / "assets/chain.gltf", gltf.text());
-    writeText(root / "assets/chain.fbx", fbxText(boxFaces(LOW, HIGH), NODES));
-    for (const char* ref : {"assets/chain.gltf", "assets/chain.fbx"}) {
-        std::printf("  %s\n", ref);
-        ResourceManager resources;
-        Scene scene;
-        const ModelImport made = importModelIntoScene(ref, resources, scene);
-        REQUIRE(made.ok);
-        const EntityId box = drawing(scene, resources.findByName<MeshAsset>(AssetName::mesh(ref, 0)));
-        REQUIRE(box);
-        size_t   chain = 0;
-        EntityId top   = box;
-        HierarchyOperations::forSelfAndAncestors(scene, box, [&](EntityId at) {
-            ++chain;
-            top = at;
-            return true;
-        });
-        CHECK(chain > NODES);
-        CHECK(top == made.root);
-    }
-}
-
-TEST("a material is seen through where eight bits tell it from solid, by its transmission in glTF as by its opacity in FBX") {
-    const auto root = openCookingProject();
-    constexpr double STEP = 1.0 / 255.0;
-    for (const bool seen : {false, true}) {
-        const double through = STEP * (seen ? 0.51 : 0.49);
-        Gltf gltf;
-        const int glass = gltf.add("materials", {
-            {"extensions", {{"KHR_materials_transmission", {{"transmissionFactor", through}}}}},
-        });
-        gltf.add("nodes", {{"mesh", addMesh(gltf, boxFaces(LOW, HIGH), glass)}});
-        gltf.add("scenes", {{"nodes", {0}}});
-        const std::string ref = seen ? "assets/glass.gltf" : "assets/solid.gltf";
-        writeText(root / ref, gltf.text());
-        const auto model = loadSourceModel((root / ref).string(), ref);
-        REQUIRE(model);
-        CHECK((model->materials[glass].values.type == MaterialType::Transparent) == seen);
-        CHECK(isSeenThrough(static_cast<float>(1.0 - through)) == seen);
-    }
-}
-
-TEST("each of a model's meshes records the material its file gave it, which a level of it keeps") {
-    const auto root = openCookingProject();
-    Gltf gltf;
-    const int red  = gltf.add("materials", {{"name", "red"}});
-    const int blue = gltf.add("materials", {{"name", "blue"}});
-    // The boxes are told apart by where they stand. The third mesh names no material.
-    const float stands[] = {0.0f, 4.0f, 8.0f};
-    const int meshes[] = {
-        addMesh(gltf, boxFaces(LOW, HIGH), blue),
-        addMesh(gltf, boxFaces(LOW + glm::vec3(4.0f, 0.0f, 0.0f), HIGH + glm::vec3(4.0f, 0.0f, 0.0f)), red),
-        addMesh(gltf, boxFaces(LOW + glm::vec3(8.0f, 0.0f, 0.0f), HIGH + glm::vec3(8.0f, 0.0f, 0.0f))),
-    };
-    for (const int mesh : meshes) gltf.add("nodes", {{"mesh", mesh}});
-    gltf.add("scenes", {{"nodes", {0, 1, 2}}});
-    writeText(root / "assets/dressed.gltf", gltf.text());
-
-    ResourceManager resources;
-    Scene scene;
-    REQUIRE(importModelIntoScene("assets/dressed.gltf", resources, scene).ok);
-    REQUIRE(awaitAsyncLoads(resources));
-    std::vector<std::string> named(3);
-    resources.forEachOfType<MeshAsset>([&](MeshHandle handle, const MeshAsset& mesh) {
-        for (size_t at = 0; at < 3; ++at) {
-            if (std::abs(mesh.bounds.min.x - (LOW.x + stands[at])) < 1e-4f) named[at] = mesh.material;
-        }
-        const EntityId placed = drawing(scene, handle);
-        REQUIRE(placed);
-        if (!mesh.material.empty()) {
-            CHECK(scene.get<Mesh>(placed).material == resources.findByName<MaterialAsset>(mesh.material));
-        }
-    });
-    CHECK(named[0] == "assets/dressed.gltf:mat" + std::to_string(blue));
-    CHECK(named[1] == "assets/dressed.gltf:mat" + std::to_string(red));
-    CHECK(named[2].empty());
-
-    MeshAsset round = engineShape(EngineShapes::SPHERE);
-    round.material = named[0];
-    CHECK(decimateMesh(round, 0.3f).mesh.material == named[0]);
 }

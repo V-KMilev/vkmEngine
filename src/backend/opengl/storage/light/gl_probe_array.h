@@ -4,6 +4,8 @@
 #include <memory>
 #include <optional>
 
+#include <glm/glm.hpp>
+
 #include "vkm_opengl/buffer/buffer.h"
 #include "vkm_opengl/core/context.h"
 #include "vkm_opengl/core/gl.h"
@@ -137,8 +139,11 @@ class GLProbeArray {
         void bindEnvCube(uint32_t slot)    const { m_env.bindSlot(slot); }
         void bindDepth(uint32_t slot)      const { m_depth.bindSlot(slot); }
 
-        /// Binds the sky each layer's center sees (SSBOBindingPoints::PROBE_SKY).
+        /// Binds the sky each layer's center sees, for the frames to read (UBOBindingPoints::PROBE_SKY).
         void bindSky() const;
+
+        /// Binds the same for a capture to write (SSBOBindingPoints::PROBE_SKY).
+        void bindSkyToMeasure() const;
 
         /**
          * @brief Copies layer @p from of both arrays, every level, and its sky into layer @p to.
@@ -159,12 +164,15 @@ class GLProbeArray {
         int irradianceSize() const { return irradianceOf(resolution()); }
 
     private:
+        /// Of a layer: x the sky's weight that its capture showed, y every direction's above the horizon, and the rest fills an element of a uniform block's array.
+        using Sky = glm::vec4;
+
         /// What holds the probes, a layer a probe and one for staging.
         struct Cubes {
             Shape                                shape;
             Vkm::OpenGL::Texture                 irradiance;  ///< Diffuse irradiance, 1 mip per cube.
             Vkm::OpenGL::Texture                 prefilter;   ///< GGX specular, PREFILTER_MIPS per cube.
-            std::unique_ptr<Vkm::OpenGL::Buffer> sky;         ///< Per layer, the staging one too: the sky's weight its capture showed, and every direction's above the horizon.
+            std::unique_ptr<Vkm::OpenGL::Buffer> sky;         ///< A Sky for each layer that there can be, the staging one too.
         };
 
         /// The irradiance's face size for a capture of @p resolution.

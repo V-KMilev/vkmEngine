@@ -12,34 +12,22 @@ using namespace Vkm::Engine;
 
 namespace Town {
 
-namespace {
-
-constexpr const char* GHOSTS = "ghost.json";  ///< The player's file of Ghosts.
-
-} // namespace
-
 void Ghost::onStart() {
     scene().forEach<CharacterController>([this](EntityId id, CharacterController&) { m_player = id; });
     m_run.rate = rate;
-    const Ghosts kept = readOwnFile<Ghosts>(playerFile(GHOSTS));
-    if (const Round* round = findInScene<Round>(); round && kept.levels.count(round->title)) {
-        m_best = kept.levels.at(round->title);
-    }
+    const Round* round = findInScene<Round>();
+    if (!round) return;
+    m_file = playerFile("ghosts/" + round->title + ".json");
+    m_best = readOwnFile<GhostRun>(m_file);
 
-    // Kept as the progress file keeps the level's best: when it beats the one the level began with.
-    subscribe([this](const LevelLit& lit) {
+    subscribe([this](const LevelLit&) {
         m_recording = false;
-        const Round* round = findInScene<Round>();
-        const float best   = round ? round->best(round->title).seconds : 0.0f;
-        if (!round || (best > 0.0f && best <= lit.seconds)) return;
-        Ghosts ghosts = readOwnFile<Ghosts>(playerFile(GHOSTS));
-        ghosts.levels[round->title] = m_run;
-        writeOwnFile(playerFile(GHOSTS), ghosts);
+        const auto seconds = [](const GhostRun& run) { return static_cast<float>(run.poses.size()) / run.rate; };
+        if (m_best.poses.empty() || seconds(m_run) < seconds(m_best)) writeOwnFile(m_file, m_run);
     });
 }
 
 void Ghost::onUpdate(float) {
-    if (isCovered()) return;
     const float seconds = static_cast<float>(playTime());
 
     // Keeps this run's pose, `rate` times a second.

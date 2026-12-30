@@ -29,19 +29,17 @@ void bindBackbufferViewport(GLFrameContext& ctx) {
     );
 }
 
-void bindFog(GLFrameContext& ctx, Vkm::OpenGL::Shader& shader, bool air) {
+FogInputs bindFog(GLFrameContext& ctx) {
+    FogInputs inputs;
     if (ctx.fog) {
         ctx.fog->bindIntegratedSlot(GLBindings::PostTextureSlots::FOG_VOLUME);
-        shader.setUniform1f("u_fogDepth", ctx.fog->depth());
+        inputs.fog = true;
     }
-    shader.setUniform1i("u_hasFog", ctx.fog ? 1 : 0);
-    if (!air) return;
-
     if (ctx.aerialPerspective) {
         ctx.aerialPerspective->bindAerialPerspective(GLBindings::PostTextureSlots::AERIAL_PERSPECTIVE);
-        shader.setUniform1f("u_airDepth", ctx.aerialPerspective->aerialDepth());
+        inputs.air = ctx.aerialPerspective->aerialDepth();
     }
-    shader.setUniform1i("u_hasAir", ctx.aerialPerspective ? 1 : 0);
+    return inputs;
 }
 
 void bindAO(GLFrameContext& ctx, Vkm::OpenGL::Shader& shader) {
@@ -49,20 +47,18 @@ void bindAO(GLFrameContext& ctx, Vkm::OpenGL::Shader& shader) {
     shader.setUniform1i("u_hasAO", ctx.ao ? 1 : 0);
 }
 
-void bindAmbient(GLFrameContext& ctx, Vkm::OpenGL::ShaderBase& shader) {
+AmbientInputs bindAmbient(GLFrameContext& ctx) {
     const RenderView& view = ctx.view;
 
-    const bool hasIBL = ctx.ibl.isReady();
-    if (hasIBL) ctx.ibl.bindIrradiance(GLBindings::IBLTextureSlots::IRRADIANCE);
-    shader.setUniform1i("u_hasIBL", hasIBL ? 1 : 0);
-    shader.setUniform1f("u_iblIntensity", view.environment->sky.intensity);
-
-    // The baked SH volume, and the box that places a point in its grid.
+    AmbientInputs inputs;
+    inputs.ibl          = ctx.ibl.isReady();
+    inputs.iblIntensity = view.environment->sky.intensity;
+    if (inputs.ibl) ctx.ibl.bindIrradiance(GLBindings::IBLTextureSlots::IRRADIANCE);
     if (ctx.irradiance.isReady() && view.lists.irradianceVolume) {
-        ctx.irradiance.bindForShading(shader, ctx.irradiance.placed(*view.lists.irradianceVolume));
-    } else {
-        shader.setUniform1i("u_hasIrradianceVolume", 0);
+        inputs.volume    = &ctx.irradiance;
+        inputs.volumeBox = ctx.irradiance.placed(*view.lists.irradianceVolume);
     }
+    return inputs;
 }
 
 void protectReflectRoughness() {

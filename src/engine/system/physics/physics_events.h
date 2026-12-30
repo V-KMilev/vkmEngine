@@ -22,7 +22,9 @@ enum class ContactPhase : uint8_t {
 };
 
 /**
- * @brief A contact between two bodies that push each other, neither of them a trigger.
+ * @brief A contact between two bodies, neither of them a trigger.
+ *
+ * The two push each other, unless a fast one went through a loose one within the tick. Then Ended comes in the next tick, and nothing was pushed.
  *
  * `a` has the lower slot. On Ended, `point`, `normal` and `speed` have their default values, and either entity may no longer exist.
  */

@@ -30,9 +30,9 @@ The stages belong to one world (`Scene::epoch`). Where another world takes its p
 
 **No clock ends a stage.** Each ends by what it waits for. A load, a build or a task also lands when it fails or throws, and a chunk made for a ground that was replaced counts as made (`TerrainFrame::dropped`). The log names each stage as it opens, with what it owes, and as it closes, with how long it took. It also names each scene file as its read begins. So the last stage in the log is the one that a world that never shows waits for. While a world is held, its game and its host go on: a quit, the window's close button, a scene asked for and a network session all work at every stage.
 
-Tests and development builds stop at a stage that owes the same twice at rest, a tick apart (`ArrivalStages::miscounted`). At rest means that nothing loads, no job wants a piece of the frame's work, no bake is under way or owed, no terrain is being made, and no server owes the first word of its world. That wait ends with the session, when the server is silent or refuses. Such a count would keep the screen up for ever.
+Tests and development builds stop at a stage that owes the same twice at rest, a tick apart (`ArrivalStages::miscounted`). At rest means that nothing loads, no job wants a piece of the frame's work, the renderer rests (`RenderReadiness::rests`), no terrain is being made, and no server owes the first word of its world. That wait ends with the session, when the server is silent or refuses. Such a count would keep the screen up for ever.
 
-What the screen shows comes from the same stages (`SceneChange::publish`), a few of them to each of its steps ([The loading screen](../ui/inside.md#the-loading-screen)). The count that the editor's notice and the bench give is what is done of a step, out of all that it was found to owe. The counts that `RenderBackend::readiness()` gives are for the editor's chip, and the screen waits for none of them but the startup programs'.
+What the screen shows comes from the same stages (`SceneChange::publish`), a few of them to each of its steps ([The loading screen](../ui/inside.md#the-loading-screen)). The count that the editor's notice and the bench give is what is done of a step, out of all that it was found to owe. The counts that `RenderBackend::readiness()` gives are for the editor's chip and for the pictures that an agent takes, and the screen waits for none of them but the startup programs'.
 
 ## First draws and first touches
 
@@ -65,7 +65,7 @@ So as the stage opens, the world's objects are walked (`GLWarming::begin`), and 
 
 ## The objects
 
-A world's objects go up before its warming. Two things hold something for every object: the copies of their transforms, flags, first bones and boxes (`GLObjectBuffer`), and their places in the lightmaps (`GLLightmaps`). Both follow the frame's objects through one class (`GLHeldObjects`). A world that replaces another begins both from none, and so does the stage that fills them. So a screen over a world already shown fills them the same way.
+A world's objects go up before its warming. Two things hold something for every object: the copies of their transforms, flags and colors, first bones and boxes (`GLObjectBuffer`), and their places in the lightmaps (`GLLightmaps`). Both follow the frame's objects through one class (`GLHeldObjects`). A world that replaces another begins both from none, and so does the stage that fills them. So a screen over a world already shown fills them the same way.
 
 Behind the loading screen each is filled a piece at a time, a page of objects a piece (`GLHeldObjects::PIECE`), as many pieces a frame as the budget allows (the `Render/Objects` and `Render/Places` jobs). A piece is sent through the frame's ring and a copy on the GPU. A large world sent whole in one frame would look up every object there, and touch the memory of each for the first time.
 
@@ -84,7 +84,7 @@ What arrives in play is not warmed. The frame that first shows it pays the first
 
 - A change of samples or attachments in play pays for its programs' first draws in their new state there. A pass that a setting turns on in play pays for its first use there.
 - No bake in play runs a program for the first time, not even a world's first bake of a kind, nor a world's first sky, procedural or from an image. The stand-ins ran them all. A sky bake still makes the cubes it bakes into (`GLIBL::makeBack`), which a game with no sky does without.
-- The first fixed caster under a sun makes the sun's layers (`GLShadowAtlas::beginSunLayer`), and pays for their making and their first touch.
+- The first fixed caster under a sun makes the sun's layers where the world came up without them (`GLShadowAtlas::beginSunLayer`), and pays for their making and their first touch.
 - With the driver's program cache cold, a start leaves the GPU idle while the programs compile, and the driver may lower its clocks. They rise again only under load, so a world that arrives then draws every pass slower until they do.
 
 Each of these is paid once, and nothing in that frame is drawn twice.

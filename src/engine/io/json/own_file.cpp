@@ -8,8 +8,10 @@
 #include <system_error>
 
 #include "vkm_log/logger.h"
+#include "vkm_platform/process/file_replace.h"
 
 #include "io/json/json_file.h"
+#include "io/whole_file_write.h"
 
 namespace Vkm::Engine {
 
@@ -32,8 +34,7 @@ std::string setAside(const std::filesystem::path& path) {
     if (!std::filesystem::is_regular_file(path, ec)) return {};
     std::filesystem::path aside = path;
     aside += ".damaged";
-    std::filesystem::rename(path, aside, ec);
-    return ec ? std::string() : aside.string();
+    return Platform::replaceFile(path, aside, WholeFileWrite::PATIENCE) ? std::string() : aside.string();
 }
 
 } // namespace

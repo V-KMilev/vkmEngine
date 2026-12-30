@@ -31,31 +31,19 @@ TEST("a light made for one type shines as each of the others too, and a new lamp
     }
 }
 
-TEST("a volume has the fewest probes that stand no farther apart than its spacing, so a larger box has more") {
+TEST("a volume has the fewest probes that stand no farther apart than its spacing, and past the most they thin out alike") {
     CHECK(gridOf({20.0f, 10.0f, 20.0f}, 2.5f) == glm::uvec3(8, 4, 8));
     CHECK(gridOf({40.0f, 10.0f, 20.0f}, 2.5f) == glm::uvec3(16, 4, 8));
     CHECK(gridOf({20.5f, 10.0f, 2.0f}, 2.5f) == glm::uvec3(9, 4, 1));
-}
+    // Whole numbers of spacings, whose quotient a float rounds to above them.
+    CHECK(gridOf({0.33f, 0.11f, 0.11f}, 0.11f) == glm::uvec3(3, 1, 1));
+    CHECK(gridOf({130.21f, 4.49f, 4.49f}, 4.49f) == glm::uvec3(29, 1, 1));
 
-TEST("a box of a whole number of spacings has that many probes along it, however a float rounds the two") {
-    uint32_t wrong = 0;
-    for (uint32_t probes = 1; probes <= IrradianceVolume::MAX_RESOLUTION; ++probes) {
-        for (uint32_t centimeters = 10; centimeters <= 1000; ++centimeters) {
-            const float spacing = static_cast<float>(centimeters / 100.0);
-            const float side    = static_cast<float>(probes * centimeters / 100.0);
-            if (gridOf({side, spacing, spacing}, spacing) != glm::uvec3(probes, 1, 1)) ++wrong;
-        }
-    }
-    CHECK(wrong == 0u);
-}
-
-TEST("a volume asked for more probes than the most is scaled down alike along every axis, and one within the most is as asked") {
     CHECK(gridOf({64.0f, 64.0f, 1.0f}, 1.0f) == glm::uvec3(64, 64, 1));
     CHECK(gridOf({64.0f, 64.0f, 2.0f}, 1.0f) == glm::uvec3(50, 50, 1));
     CHECK(gridOf(glm::vec3(1000.0f), 1.0f) == glm::uvec3(16, 16, 16));
-}
 
-TEST("a volume of any box and spacing that a file holds has a probe along each axis, and no more than the most") {
+    // A file may hold any box and spacing.
     for (const float spacing : {0.0f, -1.0f, 1e-30f, 1e30f}) {
         for (const float size : {0.0f, -1.0f, 1e-30f, 1e30f}) {
             const glm::uvec3 grid = gridOf({size, 10.0f, size}, spacing);

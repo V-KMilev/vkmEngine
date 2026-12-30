@@ -11,7 +11,7 @@ namespace Vkm::Engine {
 /**
  * @brief Keeps the Euler angles that a person edits steady, while the rotation is stored as a quaternion.
  *
- * Converting a quaternion again each frame would make the typed axes jump. So the angles are read again only when something else changed the rotation: `cache.sync(key, q); if (drawVec3Control(..., cache.degrees(), ...)) q = cache.toQuat();`
+ * Converting a quaternion again each frame would make the typed axes jump. So the angles are read again only when something else changed the rotation: `cache.sync(key, q); if (vec3Fields(cache.degrees(), ...)) q = cache.toQuat();`
  *
  * @tparam Key Says whose rotation is edited, such as an EntityId. A new key reads the angles again.
  */

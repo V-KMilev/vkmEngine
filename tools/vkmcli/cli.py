@@ -13,7 +13,7 @@ from .build import cmd_build, cmd_cook
 from .doctor import cmd_doctor
 from .engine import development, native_python_on_windows, temp_dir_set
 from .package import cmd_package
-from .play import cmd_edit, cmd_run, cmd_serve
+from .play import cmd_edit, cmd_mcp, cmd_run, cmd_serve
 from .project import cmd_clean, cmd_new, cmd_update
 from .toolchain import cmd_toolchain, toolchain_first
 
@@ -24,6 +24,7 @@ COMMANDS = (
     ("Work on it", "run",       True,  "build, cook and play the project (--players N: with a local server)"),
     ("Work on it", "edit",      True,  "build the project and open it in the editor"),
     ("Work on it", "serve",     True,  "build, cook and host the project for players, with no window"),
+    ("Work on it", "mcp",       True,  "let an AI agent, which starts this, work in the project that the editor has open"),
     ("Work on it", "build",     True,  "only compile the project's src/ into its gameplay module"),
     ("Work on it", "cook",      True,  "only turn the project's source art into what the runtime reads"),
     ("Ship",       "package",   True,  "build, cook and assemble the game a player gets, among the project's packages"),
@@ -126,6 +127,11 @@ def main() -> int:
         "  vkm serve --port 28000\n"
     ), cmd_serve)
     p.add_argument("--port", type=int, help="port to listen on (default: the project's netPort)")
+
+    subcommand(sub, [common], "mcp", (
+        "  vkm mcp ~/games/mygame      the command to give an agent, as an MCP server on its standard input\n"
+        "                              and output; Preferences > AI Agents in the editor has it to copy\n"
+    ), cmd_mcp)
 
     subcommand(sub, [common, builds], "build", (
         "  vkm build                   what run, edit, serve and package do first\n"

@@ -1,16 +1,13 @@
 #pragma once
 
-#include <vector>
-
 #include <cstdint>
 
 #include "vkm_opengl/shader/compute_shader.h"
 #include "vkm_opengl/shader/shader.h"
-#include "vkm_opengl/texture/texture.h"
-#include "vkm_opengl/texture/texture_view.h"
 
 #include "pass/gl_pass.h"
 #include "pass/light/gl_rate_cap.h"
+#include "storage/gl_mip_chain.h"
 #include "storage/gl_target.h"
 
 namespace Vkm::Engine {
@@ -39,14 +36,6 @@ class GLGTAOPass : public GLPass {
         void execute(GLFrameContext& ctx) override;
 
     private:
-        /**
-         * @brief Size the depth chain to the scene, full resolution down to two texels, when it is not already.
-         *
-         * @param width  The scene's width in pixels (RenderView::sceneWidth).
-         * @param height The scene's height in pixels.
-         */
-        void ensureDepthMips(uint32_t width, uint32_t height);
-
         /// Let go of every target, as none is held while the AO is off (docs/render/gpu-memory.md).
         void release();
 
@@ -67,11 +56,9 @@ class GLGTAOPass : public GLPass {
         Vkm::OpenGL::Shader        m_shader;
         Vkm::OpenGL::ComputeShader m_denoise;    ///< The raw result, blurred on its own surface.
         Vkm::OpenGL::ComputeShader m_upsample;   ///< The blurred result, widened to the scene's size.
-        GLRateCap m_cap{0.0f};      ///< In step with a moved eye; the fog's is half a draw out.
-        bool      m_drawn = false;  ///< Whether a frame's target holds one to read.
+        GLRateCap                  m_cap{0.0f};  ///< In step with a moved eye; the fog's is half a draw out.
 
-        Vkm::OpenGL::Texture                  m_depthMips;    ///< Linear view depth as a mip chain.
-        std::vector<Vkm::OpenGL::TextureView> m_depthLevels;  ///< Each level of m_depthMips alone.
+        GLMipChain m_depths{"gtao_depth", GL_R32F, GL_NEAREST_MIPMAP_NEAREST, 2};  ///< Linear view depth, from the scene's size. Nearest: a sample wants one texel's depth, not a blend of two surfaces.
 
         GLTarget m_raw{GLTarget::Layout::Color, GL_RGBA8};      ///< The search's result, half size.
         GLTarget m_blurred{GLTarget::Layout::Color, GL_RGBA8};  ///< The denoise's, half size.

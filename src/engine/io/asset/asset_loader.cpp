@@ -26,7 +26,6 @@
 
 #include "base/reflect/enum_names.h"
 #include "debug/error/engine_error_log.h"
-#include "ecs/component/render/lod.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_names.h"
 #include "io/asset/cooked/asset_cook.h"
@@ -61,15 +60,18 @@ void markUsed(const Loader& loader, const Handle<Asset>& handle);
 template<typename Asset>
 void prefetch(WorldReads& reads, const std::string& name);
 
-void loadPlantMesh(const Loader& loader, const std::string& mesh);
-
-void markPlantMeshUsed(const Loader& loader, const MeshHandle& mesh);
+// How a cooked file is read.
+struct ReadAs {
+    TextureUse use;             ///< Of a texture. No other kind has one.
+    bool       unseen = false;  ///< AsyncLoadQueue::isUnseen() of the graph that asked.
+};
 
 template<typename Asset>
 struct KindDefaults {
     static Handle<Asset> find(const ResourceManager& resources, const std::string& name, const TextureUse&) {
         return resources.findByName<Asset>(name);
     }
+    static void loadNamed(const Loader&, const std::string&, Asset&) {}
     static void markNamedUsed(const Loader&, const Asset&) {}
 
     template<typename Body>
@@ -82,7 +84,7 @@ struct PlainKind : KindDefaults<Asset> {
 
     static constexpr bool ON_POOL = READS_ON_POOL;
 
-    static bool read(const Path& path, const TextureUse&, Body& body) { return READ(path, body); }
+    static bool read(const Path& path, const ReadAs&, Body& body) { return READ(path, body); }
     static Asset stub(const TextureUse&) { return {}; }
     static Asset make(const Loader&, const std::string&, Body body) { return body; }
 };
@@ -93,20 +95,36 @@ struct CookedKind;
 
 template<>
 struct CookedKind<MeshAsset> : PlainKind<MeshAsset, &AssetCook::readMesh, true> {
+    static void loadNamed(const Loader& loader, const std::string& name, MeshAsset& mesh) {
+        mesh.levels = loadLevels(name, loader);
+    }
+
+    static void markNamedUsed(const Loader& loader, const MeshAsset& mesh) {
+        for (const MeshHandle& level : mesh.levels) markUsed(loader, level);
+    }
+
     static void push(AsyncLoadQueue& queue, MeshLoadCompletion read) { queue.pushMesh(std::move(read)); }
 };
 
 template<> struct CookedKind<SkeletonAsset>      : PlainKind<SkeletonAsset, &AssetCook::readSkeleton> {};
 template<> struct CookedKind<AnimationClipAsset> : PlainKind<AnimationClipAsset, &AssetCook::readAnimationClip> {};
-template<> struct CookedKind<AudioClipAsset>     : PlainKind<AudioClipAsset, &AssetCook::readAudioClip> {};
 template<> struct CookedKind<FontAsset>          : PlainKind<FontAsset, &AssetCook::readFont> {};
+
+template<>
+struct CookedKind<AudioClipAsset> : PlainKind<AudioClipAsset, &AssetCook::readAudioClip> {
+    static bool read(const Path& path, const ReadAs& as, Body& sound) {
+        const auto readFile = as.unseen ? &AssetCook::readAudioClipLength : &AssetCook::readAudioClip;
+        return readFile(path, sound);
+    }
+};
 
 // Its cooked file does not hold all of the use (TextureAsset::setUse).
 template<>
 struct CookedKind<TextureAsset> : PlainKind<TextureAsset, &AssetCook::readTexture, true> {
-    static bool read(const Path& path, const TextureUse& use, Body& texture) {
-        if (!AssetCook::readTexture(path, texture)) return false;
-        texture.setUse(use);
+    static bool read(const Path& path, const ReadAs& as, Body& texture) {
+        const auto readFile = as.unseen ? &AssetCook::readTextureParams : &AssetCook::readTexture;
+        if (!readFile(path, texture)) return false;
+        texture.setUse(as.use);
         return true;
     }
 
@@ -135,7 +153,7 @@ struct CookedKind<MaterialAsset> : KindDefaults<MaterialAsset> {
 
     static constexpr bool ON_POOL = false;
 
-    static bool read(const Path& path, const TextureUse&, Body& document) {
+    static bool read(const Path& path, const ReadAs&, Body& document) {
         std::string text;
         if (!AssetCook::readMaterial(path, text)) return false;
         try {
@@ -171,7 +189,7 @@ struct CookedKind<TerrainAsset> : KindDefaults<TerrainAsset> {
 
     static constexpr bool ON_POOL = false;
 
-    static bool read(const Path& path, const TextureUse&, Body& body) {
+    static bool read(const Path& path, const ReadAs&, Body& body) {
         std::vector<uint8_t> bytes;
         if (!AssetCook::readTerrain(path, bytes)) return false;
         body = TerrainFile::decode(bytes.data(), bytes.size());
@@ -201,7 +219,7 @@ struct CookedKind<TerrainAsset> : KindDefaults<TerrainAsset> {
         }
         for (auto& parts : names.plants) {
             for (auto& [mesh, material] : parts) {
-                loadPlantMesh(loader, mesh);
+                load<MeshAsset>(loader, mesh, {});
                 load<MaterialAsset>(loader, material, {});
                 mesh     = loader.graphName(mesh);
                 material = loader.graphName(material);
@@ -217,14 +235,14 @@ struct CookedKind<TerrainAsset> : KindDefaults<TerrainAsset> {
     static void markNamedUsed(const Loader& loader, const TerrainAsset& terrain) {
         terrain.forEachReference(
             [&](MaterialHandle material) { markUsed(loader, material); },
-            [&](MeshHandle mesh) { markPlantMeshUsed(loader, mesh); }
+            [&](MeshHandle mesh) { markUsed(loader, mesh); }
         );
     }
 
     static void prefetchNamed(WorldReads& reads, const Body& body) {
         for (const std::string& layer : body.names.layers) prefetch<MaterialAsset>(reads, layer);
         for (const auto& parts : body.names.plants) {
-            for (const auto& part : parts) prefetch<MaterialAsset>(reads, part.second);
+            for (const auto& [mesh, material] : parts) prefetch<MaterialAsset>(reads, material);
         }
     }
 };
@@ -256,6 +274,7 @@ struct WorldReads {
     EveryKindReads kinds;
     AssetSet       used;
     AssetSet       added;
+    bool           unseen = false;  ///< AsyncLoadQueue::isUnseen() of the graph that the world is loaded into.
 };
 
 namespace {
@@ -286,9 +305,11 @@ struct Served {
 // On any thread, so it reports nothing itself.
 Served currentRow(AssetFolder& folder, AssetType type, const std::string& name, const TextureUse& use) {
     std::optional<TableRow> row = servingRow(folder, type, name, use);
-    if (const Cooker cooker = g_cooker.load(); cooker && !row) {
-        if (!cooker(folder, type, name, use)) return {{}, "its files did not cook (the log says why)"};
+    // The row of a mesh does not show that the settings of its file list other levels now, so the cook looks.
+    if (const Cooker cooker = g_cooker.load(); cooker && (!row || type == AssetType::Mesh)) {
+        cooker(folder, type, name, use);
         row = servingRow(folder, type, name, use);
+        if (!row) return {{}, "its files did not cook (the log says why)"};
     }
     if (!row) {
         const std::string table = folder.tableFile().string();
@@ -328,10 +349,10 @@ bool canServe(const Loader& loader, AssetType type, const std::string& name, con
 }
 
 template<typename Asset>
-std::optional<ReadBody<Asset>> readCooked(AssetFolder& folder, const TableRow& row, const TextureUse& use) {
+std::optional<ReadBody<Asset>> readCooked(AssetFolder& folder, const TableRow& row, const ReadAs& as) {
     const Path path = folder.cookedFile(row.cooked);
     ReadBody<Asset> read{{}, row.cooked};
-    if (CookedKind<Asset>::read(path, use, read.body)) return read;
+    if (CookedKind<Asset>::read(path, as, read.body)) return read;
     // The header was good and the body was not. Without the file, the next load cooks it again.
     if (g_cooker.load()) {
         std::error_code ec;
@@ -340,24 +361,28 @@ std::optional<ReadBody<Asset>> readCooked(AssetFolder& folder, const TableRow& r
     return std::nullopt;
 }
 
+ReadAs readAs(const Loader& loader, const TextureUse& use) {
+    return {use, loader.resources().loads()->isUnseen()};
+}
+
 template<typename Asset>
 std::optional<ReadBody<Asset>> readBody(const Loader& loader, const std::string& name) {
     const std::optional<TableRow> row = rowOrReport(loader, ASSET_TYPE<Asset>, name, {});
     if (!row) return std::nullopt;
-    std::optional<ReadBody<Asset>> read = readCooked<Asset>(loader.folder(), *row, {});
+    std::optional<ReadBody<Asset>> read = readCooked<Asset>(loader.folder(), *row, readAs(loader, {}));
     if (!read) loader.reportMissing(ASSET_TYPE<Asset>, name, {}, "its cooked file could not be read - it is left out");
     return read;
 }
 
 // It must not throw, or the asset that waits for this read would stay in loading.
 template<typename Asset>
-Asset readOrEmpty(AssetFolder& folder, const std::string& name, const TextureUse& use) {
+Asset readOrEmpty(AssetFolder& folder, const std::string& name, const ReadAs& as) {
     std::string why;
     try {
-        Served served = currentRow(folder, ASSET_TYPE<Asset>, name, use);
+        Served served = currentRow(folder, ASSET_TYPE<Asset>, name, as.use);
         why = std::move(served.why);
         std::optional<ReadBody<Asset>> read;
-        if (served.row) read = readCooked<Asset>(folder, *served.row, use);
+        if (served.row) read = readCooked<Asset>(folder, *served.row, as);
         if (read) {
             read->body.setCooked(read->cooked);
             return std::move(read->body);
@@ -366,7 +391,7 @@ Asset readOrEmpty(AssetFolder& folder, const std::string& name, const TextureUse
         why = "its cooked file does not read (" + thrownWords() + ")";
     }
     // Empty when a cooked file could not be read, which was logged.
-    if (!why.empty()) LOG_ERROR("%s: %s", described(ASSET_TYPE<Asset>, name, use).c_str(), why.c_str());
+    if (!why.empty()) LOG_ERROR("%s: %s", described(ASSET_TYPE<Asset>, name, as.use).c_str(), why.c_str());
     return {};
 }
 
@@ -380,8 +405,9 @@ std::function<void()> readOnPool(
     AssetFolder* folder = &loader.folder();
     const uint64_t uid = loader.resources().get(handle).uid();
     std::weak_ptr<AsyncLoadQueue> loads = loader.resources().loads();
-    return [folder, loads, handle, uid, name, use]() {
-        Asset read = readOrEmpty<Asset>(*folder, name, use);
+    const ReadAs as = readAs(loader, use);
+    return [folder, loads, handle, uid, name, as]() {
+        Asset read = readOrEmpty<Asset>(*folder, name, as);
         if (const std::shared_ptr<AsyncLoadQueue> queue = loads.lock()) {
             CookedKind<Asset>::push(*queue, {handle, uid, std::move(read)});
         }
@@ -419,8 +445,11 @@ template<typename Asset>
 Handle<Asset> addLoading(const Loader& loader, const std::string& name, const TextureUse& use) {
     if (!canServe(loader, ASSET_TYPE<Asset>, name, use)) return {};
     if (loader.readsNow()) {
-        Asset read = readOrEmpty<Asset>(loader.folder(), name, use);
-        if (hasContent(read)) return addAsRead(loader, std::move(read), name);
+        Asset read = readOrEmpty<Asset>(loader.folder(), name, readAs(loader, use));
+        if (hasContent(read)) {
+            CookedKind<Asset>::loadNamed(loader, name, read);
+            return addAsRead(loader, std::move(read), name);
+        }
         const Handle<Asset> empty = addAsRead(loader, CookedKind<Asset>::stub(use), name);
         loader.reportMissing(ASSET_TYPE<Asset>, name, use, "its file could not be read - it is left empty");
         return empty;
@@ -428,6 +457,7 @@ Handle<Asset> addLoading(const Loader& loader, const std::string& name, const Te
 
     Asset stub = CookedKind<Asset>::stub(use);
     stub.loading = true;
+    CookedKind<Asset>::loadNamed(loader, name, stub);
 
     const Handle<Asset> handle = addAsRead(loader, std::move(stub), name);
     std::function<void()> read   = readOnPool(loader, handle, name, use);
@@ -508,27 +538,6 @@ void completeUse(const Loader& loader, const Handle<Asset>& handle) {
     CookedKind<Asset>::markNamedUsed(loader, resources.get(handle));
 }
 
-void loadPlantMesh(const Loader& loader, const std::string& mesh) {
-    // A mesh is otherwise cooked when it is read, and the rows of its levels would come too late.
-    if (mesh.empty() || !rowOrReport(loader, AssetType::Mesh, mesh, {})) return;
-    load<MeshAsset>(loader, mesh, {});
-    for (uint32_t level = 1; level <= PLANT_LEVELS; ++level) {
-        const std::string levelName = LOD::levelName(mesh, level);
-        if (loader.folder().contains(levelName)) load<MeshAsset>(loader, levelName, {});
-    }
-}
-
-void markPlantMeshUsed(const Loader& loader, const MeshHandle& mesh) {
-    markUsed(loader, mesh);
-    const MeshAsset* base = loader.resources().tryGet(mesh);
-    if (!base) return;
-    const std::string name = base->name();
-    for (uint32_t level = 1; level <= PLANT_LEVELS; ++level) {
-        const MeshHandle coarser = loader.resources().findByName<MeshAsset>(LOD::levelName(name, level));
-        if (coarser) markUsed(loader, coarser);
-    }
-}
-
 template<typename Asset>
 Handle<Asset> load(const Loader& loader, const std::string& name, const TextureUse& use) {
     if (name.empty()) return {};
@@ -563,7 +572,7 @@ void prefetch(WorldReads& reads, const std::string& name) {
         std::optional<ReadBody<Asset>> read;
         try {
             const Served served = currentRow(folder, ASSET_TYPE<Asset>, name, {});
-            if (served.row) read = readCooked<Asset>(folder, *served.row, {});
+            if (served.row) read = readCooked<Asset>(folder, *served.row, {{}, reads.unseen});
         } catch (...) {
             LOG_DEBUG("%s is not prefetched (%s); its build reads it again", name.c_str(), thrownWords().c_str());
             return;
@@ -690,6 +699,15 @@ TextureHandle loadTexture(const std::string& name, const TextureUse& use, const 
     return load<TextureAsset>(loader, name, use);
 }
 
+std::vector<MeshHandle> loadLevels(const std::string& mesh, const Loader& loader) {
+    std::vector<MeshHandle> levels;
+    for (uint32_t number = 1;; ++number) {
+        const std::string name = AssetName::level(mesh, number);
+        if (!servingRow(loader.folder(), AssetType::Mesh, name, {})) return levels;
+        if (const MeshHandle level = load<MeshAsset>(loader, name, {})) levels.push_back(level);
+    }
+}
+
 StorageIndex loadAsset(AssetType type, const std::string& name, const Loader& loader) {
     return withAssetKind(type, [&](auto kind) {
         return load<typename decltype(kind)::Type>(loader, name, {}).key;
@@ -718,14 +736,19 @@ void startReads(DeferredReads& reads) {
 }
 
 TextureAsset readTexture(AssetFolder& folder, const std::string& name, const TextureUse& use) {
-    TextureAsset texture = readOrEmpty<TextureAsset>(folder, name, use);
+    TextureAsset texture = readOrEmpty<TextureAsset>(folder, name, {use});
     if (!hasContent(texture)) reportError("Asset", name, "could not be read - it is left empty");
     return texture;
+}
+
+AudioClipAsset readSound(AssetFolder& folder, const std::string& name) {
+    return readOrEmpty<AudioClipAsset>(folder, name, {});
 }
 
 WorldAssets::WorldAssets(const ResourceManager& resources)
     : m_reads(std::make_unique<WorldReads>())
 {
+    m_reads->unseen = resources.loads()->isUnseen();
     forEachAssetKind([&](auto kind) {
         using Asset = typename decltype(kind)::Type;
         if constexpr (!CookedKind<Asset>::ON_POOL) {

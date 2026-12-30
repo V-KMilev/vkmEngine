@@ -112,9 +112,14 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/Floor.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
-          "movable": true,
+          "movable": false,
           "seenBy": "All"
         },
         "Name": {
@@ -200,6 +205,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/Cube.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": true,
@@ -303,6 +313,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/default.material",
           "mesh": "assets/meshes/sphere.glb:mesh0",
           "movable": true,
@@ -324,7 +339,7 @@
           "friction": 0.5,
           "gravityScale": 1.0,
           "layer": 1,
-          "linearDamping": 0.01,
+          "linearDamping": 0.5,
           "linearVelocity": [
             0.0,
             0.0,
@@ -364,23 +379,11 @@
   "environment": {
     "acoustics": {
       "enabled": true,
-      "reverb": 1.0
+      "reverb": 1.0,
+      "weather": 1.0
     },
     "bakedLight": {
       "detail": 8.0
-    },
-    "fog": {
-      "albedo": [
-        0.8,
-        0.85,
-        1.0
-      ],
-      "anisotropy": 0.7,
-      "density": 0.03,
-      "enabled": false,
-      "height": 5.0,
-      "heightFalloff": 0.15,
-      "maxDistance": 100.0
     },
     "night": {
       "moonIntensity": 1.2,
@@ -431,6 +434,39 @@
         "windSpeed": 8.0
       },
       "stillRadius": 0.0
+    },
+    "weather": {
+      "changeSeconds": 20.0,
+      "clouds": 0.0,
+      "fog": 0.0,
+      "fogColor": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "fogFalloff": 120.0,
+      "fogHeight": 0.0,
+      "fogIndoors": 0.0,
+      "gusts": 0.5,
+      "ice": 0.0,
+      "lightning": 0.0,
+      "rain": 0.0,
+      "snow": 0.0,
+      "snowDepth": 0.0,
+      "windDirection": 0.0,
+      "windSpeed": 0.0
+    },
+    "weatherChances": {
+      "blizzard": 0.0,
+      "clear": 1.0,
+      "cloudy": 1.0,
+      "fog": 0.2,
+      "hurricane": 0.0,
+      "minutes": 0.0,
+      "rain": 0.5,
+      "sandstorm": 0.0,
+      "snow": 0.0,
+      "storm": 0.2
     }
   },
   "physics": {
@@ -441,5 +477,5 @@
     ],
     "subSteps": 4
   },
-  "version": 5
+  "version": 6
 }

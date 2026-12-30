@@ -45,7 +45,7 @@ void RenderSystem::update(FrameContext& ctx) {
     // What the world still makes before it can be drawn, such as a terrain.
     ctx.readiness.making = ctx.terrain ? ctx.terrain->owed : 0u;
     putTimes(ctx);
-    if (m_freesPixels) freePixels(ctx.resources);
+    if (m_backend && m_freesPixels) freePixels(ctx.resources);
 }
 
 void RenderSystem::draw(FrameContext& ctx) {
@@ -123,7 +123,7 @@ void RenderSystem::freePixels(ResourceManager& resources) const {
     std::vector<TextureHandle> spent;
     resources.forEachOfType<TextureAsset>([&](TextureHandle handle, const TextureAsset& texture) {
         if (texture.loading || texture.pixelData.empty() || !texture.isAsRead()) return;
-        if (!m_backend || m_backend->isUploaded(handle, texture.version())) spent.push_back(handle);
+        if (m_backend->isUploaded(handle, texture.version())) spent.push_back(handle);
     });
     // Not a commit: the version must still match the backend's copy.
     for (const TextureHandle& handle : spent) {

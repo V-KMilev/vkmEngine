@@ -356,14 +356,15 @@ void InputMap::reset() {
     rebuildActions();
 }
 
-void InputMap::beginTick(uint32_t tick) {
+void InputMap::beginTick(uint32_t tick, bool menuShown) {
+    if (menuShown) discardPendingEdges();
     m_command.tick        = tick;
     m_command.view        = m_view;
     m_command.payload     = m_payload;
     m_command.payloadSize = m_payloadSize;
     m_command.axis.fill(0.0f);
     for (const auto& [_, action] : m_actions) {
-        if (action.slot >= 0) m_command.axis[static_cast<size_t>(action.slot)] = action.value;
+        if (action.slot >= 0 && !menuShown) m_command.axis[static_cast<size_t>(action.slot)] = action.value;
     }
 
     // Drained, not copied: a slow frame's second tick must not see the first's press.

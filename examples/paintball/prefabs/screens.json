@@ -62,6 +62,7 @@
           "backAction": "",
           "pausesGame": true,
           "referenceHeight": 1080.0,
+          "referenceWidth": 1680.0,
           "sortOrder": 10,
           "toggleAction": ""
         }
@@ -97,6 +98,7 @@
           "backAction": "Menu",
           "pausesGame": true,
           "referenceHeight": 1080.0,
+          "referenceWidth": 1680.0,
           "sortOrder": 20,
           "toggleAction": ""
         }
@@ -132,6 +134,7 @@
           "backAction": "",
           "pausesGame": true,
           "referenceHeight": 1080.0,
+          "referenceWidth": 1680.0,
           "sortOrder": 30,
           "toggleAction": ""
         }
@@ -176,6 +179,7 @@
           "backAction": "",
           "pausesGame": false,
           "referenceHeight": 1080.0,
+          "referenceWidth": 0.0,
           "sortOrder": 0,
           "toggleAction": ""
         }
@@ -211,6 +215,7 @@
           "backAction": "",
           "pausesGame": true,
           "referenceHeight": 1080.0,
+          "referenceWidth": 1680.0,
           "sortOrder": 10,
           "toggleAction": "Menu"
         }
@@ -248,6 +253,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -326,6 +332,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -399,6 +406,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -477,6 +485,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -551,6 +560,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -645,6 +655,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -697,6 +708,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -775,6 +787,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -848,6 +861,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -867,7 +881,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "Point at a setting to read what it does."
         },
         "UIImage": {
@@ -974,6 +988,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -1047,6 +1062,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -1125,6 +1141,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -1242,6 +1259,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -1315,6 +1333,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -1368,6 +1387,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -1462,6 +1482,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -1548,6 +1569,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -1626,6 +1648,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -1699,6 +1722,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -1777,6 +1801,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -1899,6 +1924,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -1995,6 +2021,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -2091,6 +2118,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -2187,6 +2215,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -2283,6 +2312,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -2335,6 +2365,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -2413,6 +2444,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -2486,6 +2518,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -2559,6 +2592,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -2632,6 +2666,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -2684,6 +2719,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -2762,6 +2798,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -2814,6 +2851,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -2833,7 +2871,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "How you see the yard and aim in it."
         },
         "UIImage": {
@@ -2897,6 +2935,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -2916,7 +2955,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "The key for each action. Click one, then press the new key; Escape keeps the old one. PRONE toggles: press it or JUMP to stand; CROUCH rises to a crouch."
         },
         "UIImage": {
@@ -2980,6 +3019,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -2999,7 +3039,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "How the game fills your screen, and how often it draws."
         },
         "UIImage": {
@@ -3063,6 +3103,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -3082,7 +3123,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "How the yard is drawn. Higher looks better, lower runs faster."
         },
         "UIImage": {
@@ -3146,6 +3187,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -3165,7 +3207,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "How loud the game plays."
         },
         "UIImage": {
@@ -3228,6 +3270,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -3306,6 +3349,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -3384,6 +3428,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 0.0,
           "pivot": [
             0.5,
@@ -3463,6 +3508,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -3515,6 +3561,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -3588,6 +3635,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -3661,6 +3709,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -3734,6 +3783,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -3807,6 +3857,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -3859,6 +3910,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -3911,6 +3963,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 0.0,
           "pivot": [
             0.5,
@@ -3984,6 +4037,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4030,7 +4084,7 @@
     {
       "components": {
         "Name": {
-          "value": "Ammo"
+          "value": "Paint Left"
         },
         "Transform": {
           "position": [
@@ -4057,79 +4111,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
-          "opacity": 1.0,
-          "pivot": [
-            1.0,
-            1.0
-          ],
-          "position": [
-            -188.28,
-            -52.5
-          ],
-          "relativeSize": [
-            0.0,
-            0.0
-          ],
-          "size": [
-            320.0,
-            160.0
-          ]
-        },
-        "UIText": {
-          "align": "Right",
-          "capitals": false,
-          "color": [
-            1.0,
-            1.0,
-            1.0,
-            1.0
-          ],
-          "font": "",
-          "pixelSize": 132,
-          "shadow": [
-            0.0,
-            0.0,
-            0.0,
-            0.8
-          ],
-          "text": "30",
-          "valign": "Bottom",
-          "wrap": false
-        }
-      },
-      "parent": 21,
-      "uid": 110
-    },
-    {
-      "components": {
-        "Name": {
-          "value": "Spare"
-        },
-        "Transform": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        },
-        "UIElement": {
-          "anchor": [
-            1.0,
-            1.0
-          ],
-          "blocksPointer": false,
-          "clipChildren": false,
+          "fit": "Width",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -4137,41 +4119,24 @@
           ],
           "position": [
             -56.0,
-            -68.333336
+            -56.0
           ],
           "relativeSize": [
             0.0,
             0.0
           ],
           "size": [
-            180.0,
-            80.0
+            0.0,
+            160.0
           ]
         },
-        "UIText": {
-          "align": "Right",
-          "capitals": false,
-          "color": [
-            1.0,
-            1.0,
-            1.0,
-            1.0
-          ],
-          "font": "",
-          "pixelSize": 56,
-          "shadow": [
-            0.0,
-            0.0,
-            0.0,
-            0.8
-          ],
-          "text": "/ 300",
-          "valign": "Bottom",
-          "wrap": false
+        "UIStack": {
+          "axis": "Horizontal",
+          "spacing": 20.0
         }
       },
       "parent": 21,
-      "uid": 111
+      "uid": 557
     },
     {
       "components": {
@@ -4203,6 +4168,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -4281,6 +4247,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -4333,6 +4300,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4406,6 +4374,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4479,6 +4448,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4557,6 +4527,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4630,6 +4601,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4703,6 +4675,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4776,6 +4749,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4829,6 +4803,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4908,6 +4883,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4987,6 +4963,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -5066,6 +5043,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -5188,6 +5166,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -5240,6 +5219,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -5313,6 +5293,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -5391,6 +5372,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -5491,6 +5473,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -5588,6 +5571,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -5684,6 +5668,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -5780,6 +5765,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -5832,6 +5818,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -5885,6 +5872,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -5937,6 +5925,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -6010,6 +5999,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -6083,6 +6073,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -6156,6 +6147,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -6229,6 +6221,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -6302,6 +6295,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -6375,6 +6369,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -6448,6 +6443,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -6521,6 +6517,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -6594,6 +6591,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -6711,6 +6709,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -6832,6 +6831,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -6851,7 +6851,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "How you see the yard and aim in it."
         },
         "UITab": {
@@ -6962,6 +6962,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -6981,7 +6982,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "The key for each action. Click one, then press the new key; Escape keeps the old one. PRONE toggles: press it or JUMP to stand; CROUCH rises to a crouch."
         },
         "UITab": {
@@ -7092,6 +7093,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7111,7 +7113,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "How the game fills your screen, and how often it draws."
         },
         "UITab": {
@@ -7222,6 +7224,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7241,7 +7244,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "How the yard is drawn. Higher looks better, lower runs faster."
         },
         "UITab": {
@@ -7352,6 +7355,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7371,7 +7375,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "How loud the game plays."
         },
         "UITab": {
@@ -7438,6 +7442,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7516,6 +7521,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7589,6 +7595,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7662,6 +7669,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7740,6 +7748,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7759,7 +7768,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "How much of the yard you see, top to bottom. Wider shows more round you, narrower draws it closer."
         },
         "UIImage": {
@@ -7822,6 +7831,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7841,7 +7851,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "The mark on your aim, in your paint."
         },
         "UIImage": {
@@ -7904,6 +7914,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7977,6 +7988,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -8055,6 +8067,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -8074,7 +8087,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "How fast the view turns as the mouse moves."
         },
         "UIImage": {
@@ -8137,6 +8150,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -8156,7 +8170,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "On, moving the mouse up turns the view down, as a flight stick does."
         },
         "UIImage": {
@@ -8219,6 +8233,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -8292,6 +8307,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -8370,6 +8386,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -8487,6 +8504,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -8565,6 +8583,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -8682,6 +8701,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -8760,6 +8780,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -8877,6 +8898,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -8955,6 +8977,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -9072,6 +9095,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -9150,6 +9174,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -9267,6 +9292,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -9345,6 +9371,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -9462,6 +9489,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -9540,6 +9568,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -9657,6 +9686,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -9735,6 +9765,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -9852,6 +9883,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -9930,6 +9962,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10003,6 +10036,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10081,6 +10115,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10198,6 +10233,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -10276,6 +10312,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10349,6 +10386,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10427,6 +10465,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10544,6 +10583,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -10622,6 +10662,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10739,6 +10780,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -10817,6 +10859,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10934,6 +10977,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -11012,6 +11056,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11085,6 +11130,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11163,6 +11209,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11280,6 +11327,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -11358,6 +11406,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11475,6 +11524,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -11553,6 +11603,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11670,6 +11721,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -11748,6 +11800,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11865,6 +11918,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -11943,6 +11997,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12016,6 +12071,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12094,6 +12150,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12113,8 +12170,8 @@
           ]
         },
         "UIHint": {
-          "line": 100,
-          "text": "Fill the whole screen, or play in a window beside your other ones."
+          "line": 99,
+          "text": "A window beside your other ones, or the whole screen. Borderless stays on it while you use another monitor."
         },
         "UIImage": {
           "color": [
@@ -12176,6 +12233,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12195,7 +12253,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "The share of the screen's width and height the yard is drawn at. Lower runs faster; the words stay sharp."
         },
         "UIImage": {
@@ -12258,6 +12316,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12277,7 +12336,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "Wait for the screen between frames, so no frame tears. Off shows each one sooner."
         },
         "UIImage": {
@@ -12340,6 +12399,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12359,7 +12419,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "The most frames drawn each second. A cap saves power and keeps the machine quiet."
         },
         "UIImage": {
@@ -12422,6 +12482,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12495,6 +12556,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12573,6 +12635,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12592,7 +12655,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "The frame rate and its lows, each frame's work, the latency, and online the ping and the loss, in the top right corner."
         },
         "UIImage": {
@@ -12655,6 +12718,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12728,6 +12792,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12806,6 +12871,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12825,7 +12891,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "Sets every option below at once. Change one of them and it reads CUSTOM."
         },
         "UIImage": {
@@ -12888,6 +12954,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12961,6 +13028,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13039,6 +13107,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13058,7 +13127,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "How sharp the shadows are. Higher takes more memory and time."
         },
         "UIImage": {
@@ -13121,6 +13190,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13140,7 +13210,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "Smooths the shadow edges of what moves under the sun."
         },
         "UIImage": {
@@ -13203,6 +13273,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13222,7 +13293,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "Smooths the stair steps along edges. More samples are smoother and cost more."
         },
         "UIImage": {
@@ -13285,6 +13356,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13304,7 +13376,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "Keeps the ground and the walls sharp where they are seen at a slant, far off."
         },
         "UIImage": {
@@ -13367,6 +13439,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13386,7 +13459,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "Darkens corners and creases, where little light reaches."
         },
         "UIImage": {
@@ -13449,6 +13522,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13468,7 +13542,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "Shiny surfaces mirror what is in view."
         },
         "UIImage": {
@@ -13531,6 +13605,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13550,7 +13625,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "Bright light glows softly into what is around it."
         },
         "UIImage": {
@@ -13613,6 +13688,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13686,6 +13762,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13764,6 +13841,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13783,7 +13861,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "How loud the whole game plays."
         },
         "UIImage": {
@@ -13846,6 +13924,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13865,7 +13944,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "How loud the menus' music plays."
         },
         "UIImage": {
@@ -13928,6 +14007,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13947,7 +14027,7 @@
           ]
         },
         "UIHint": {
-          "line": 100,
+          "line": 99,
           "text": "How loud the markers, the paint, the targets and the field play."
         },
         "UIImage": {
@@ -14010,6 +14090,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -14083,6 +14164,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -14156,6 +14238,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -14225,14 +14308,15 @@
         },
         "UIElement": {
           "anchor": [
-            0.0,
+            1.0,
             0.0
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "Width",
           "opacity": 1.0,
           "pivot": [
-            0.0,
+            1.0,
             0.0
           ],
           "position": [
@@ -14244,9 +14328,13 @@
             0.0
           ],
           "size": [
-            500.0,
+            0.0,
             48.0
           ]
+        },
+        "UIStack": {
+          "axis": "Horizontal",
+          "spacing": 21.366661
         }
       },
       "parent": 54,
@@ -14278,14 +14366,15 @@
         },
         "UIElement": {
           "anchor": [
-            0.0,
+            1.0,
             0.0
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "Width",
           "opacity": 1.0,
           "pivot": [
-            0.0,
+            1.0,
             0.0
           ],
           "position": [
@@ -14297,9 +14386,13 @@
             0.0
           ],
           "size": [
-            500.0,
+            0.0,
             48.0
           ]
+        },
+        "UIStack": {
+          "axis": "Horizontal",
+          "spacing": 21.366661
         }
       },
       "parent": 54,
@@ -14331,14 +14424,15 @@
         },
         "UIElement": {
           "anchor": [
-            0.0,
+            1.0,
             0.0
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "Width",
           "opacity": 1.0,
           "pivot": [
-            0.0,
+            1.0,
             0.0
           ],
           "position": [
@@ -14350,9 +14444,13 @@
             0.0
           ],
           "size": [
-            500.0,
+            0.0,
             48.0
           ]
+        },
+        "UIStack": {
+          "axis": "Horizontal",
+          "spacing": 21.366661
         }
       },
       "parent": 54,
@@ -14388,6 +14486,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -14466,6 +14565,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -14544,6 +14644,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -14622,6 +14723,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -14701,6 +14803,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -14780,6 +14883,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -14859,6 +14963,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -14910,6 +15015,154 @@
     {
       "components": {
         "Name": {
+          "value": "Ammo"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            1.0,
+            1.0
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "fit": "Width",
+          "opacity": 1.0,
+          "pivot": [
+            1.0,
+            1.0
+          ],
+          "position": [
+            0.0,
+            3.5
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            0.0,
+            160.0
+          ]
+        },
+        "UIText": {
+          "align": "Right",
+          "capitals": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 132,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "30",
+          "valign": "Bottom",
+          "wrap": false
+        }
+      },
+      "parent": 58,
+      "uid": 110
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Spare"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            1.0,
+            1.0
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "fit": "Width",
+          "opacity": 1.0,
+          "pivot": [
+            1.0,
+            1.0
+          ],
+          "position": [
+            0.0,
+            -12.333333
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            0.0,
+            80.0
+          ]
+        },
+        "UIText": {
+          "align": "Right",
+          "capitals": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 56,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "/ 300",
+          "valign": "Bottom",
+          "wrap": false
+        }
+      },
+      "parent": 58,
+      "uid": 111
+    },
+    {
+      "components": {
+        "Name": {
           "value": "Fill"
         },
         "Transform": {
@@ -14937,6 +15190,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -14982,13 +15236,13 @@
           "texture": ""
         }
       },
-      "parent": 60,
+      "parent": 59,
       "uid": 268
     },
     {
       "components": {
         "Name": {
-          "value": "Words"
+          "value": "Row"
         },
         "Transform": {
           "position": [
@@ -15015,6 +15269,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "Width",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -15022,114 +15277,24 @@
           ],
           "position": [
             0.0,
-            -12.333333
+            0.0
           ],
           "relativeSize": [
             0.0,
             0.0
           ],
           "size": [
-            400.0,
-            80.0
-          ]
-        },
-        "UIText": {
-          "align": "Left",
-          "capitals": false,
-          "color": [
-            1.0,
-            1.0,
-            1.0,
-            1.0
-          ],
-          "font": "",
-          "pixelSize": 56,
-          "shadow": [
             0.0,
-            0.0,
-            0.0,
-            0.8
-          ],
-          "text": "HITS LEFT",
-          "valign": "Bottom",
-          "wrap": false
-        }
-      },
-      "parent": 61,
-      "uid": 540
-    },
-    {
-      "components": {
-        "Name": {
-          "value": "Count"
-        },
-        "Transform": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        },
-        "UIElement": {
-          "anchor": [
-            0.0,
-            1.0
-          ],
-          "blocksPointer": false,
-          "clipChildren": false,
-          "opacity": 1.0,
-          "pivot": [
-            0.0,
-            1.0
-          ],
-          "position": [
-            245.30667,
-            3.5
-          ],
-          "relativeSize": [
-            0.0,
-            0.0
-          ],
-          "size": [
-            320.0,
             160.0
           ]
         },
-        "UIText": {
-          "align": "Left",
-          "capitals": false,
-          "color": [
-            1.0,
-            1.0,
-            1.0,
-            1.0
-          ],
-          "font": "",
-          "pixelSize": 132,
-          "shadow": [
-            0.0,
-            0.0,
-            0.0,
-            0.8
-          ],
-          "text": "10",
-          "valign": "Bottom",
-          "wrap": false
+        "UIStack": {
+          "axis": "Horizontal",
+          "spacing": 20.583342
         }
       },
-      "parent": 61,
-      "uid": 539
+      "parent": 60,
+      "uid": 558
     },
     {
       "components": {
@@ -15161,6 +15326,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -15206,7 +15372,7 @@
           "texture": ""
         }
       },
-      "parent": 61,
+      "parent": 60,
       "uid": 541
     },
     {
@@ -15239,6 +15405,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -15279,7 +15446,7 @@
           "wrap": false
         }
       },
-      "parent": 68,
+      "parent": 67,
       "uid": 542
     },
     {
@@ -15312,6 +15479,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -15352,7 +15520,7 @@
           "wrap": false
         }
       },
-      "parent": 68,
+      "parent": 67,
       "uid": 136
     },
     {
@@ -15385,6 +15553,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -15425,7 +15594,7 @@
           "wrap": false
         }
       },
-      "parent": 68,
+      "parent": 67,
       "uid": 137
     },
     {
@@ -15458,6 +15627,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -15498,7 +15668,7 @@
           "wrap": false
         }
       },
-      "parent": 69,
+      "parent": 68,
       "uid": 138
     },
     {
@@ -15531,6 +15701,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -15571,7 +15742,7 @@
           "wrap": false
         }
       },
-      "parent": 69,
+      "parent": 68,
       "uid": 543
     },
     {
@@ -15604,6 +15775,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -15644,7 +15816,7 @@
           "wrap": false
         }
       },
-      "parent": 69,
+      "parent": 68,
       "uid": 140
     },
     {
@@ -15677,6 +15849,303 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
+          "opacity": 1.0,
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "position": [
+            1195.0,
+            0.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            220.0,
+            88.0
+          ]
+        },
+        "UIText": {
+          "align": "Center",
+          "capitals": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 72,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "",
+          "valign": "Middle",
+          "wrap": false
+        }
+      },
+      "parent": 68,
+      "uid": 141
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Name"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.0,
+            0.5
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "fit": "None",
+          "opacity": 1.0,
+          "pivot": [
+            0.0,
+            0.5
+          ],
+          "position": [
+            60.0,
+            0.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            600.0,
+            88.0
+          ]
+        },
+        "UIText": {
+          "align": "Left",
+          "capitals": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 72,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "",
+          "valign": "Middle",
+          "wrap": false
+        }
+      },
+      "parent": 69,
+      "uid": 142
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Points"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.0,
+            0.5
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "fit": "None",
+          "opacity": 1.0,
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "position": [
+            780.0,
+            0.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            220.0,
+            88.0
+          ]
+        },
+        "UIText": {
+          "align": "Center",
+          "capitals": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 72,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "",
+          "valign": "Middle",
+          "wrap": false
+        }
+      },
+      "parent": 69,
+      "uid": 544
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Outs"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.0,
+            0.5
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "fit": "None",
+          "opacity": 1.0,
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "position": [
+            990.0,
+            0.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            220.0,
+            88.0
+          ]
+        },
+        "UIText": {
+          "align": "Center",
+          "capitals": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 72,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "",
+          "valign": "Middle",
+          "wrap": false
+        }
+      },
+      "parent": 69,
+      "uid": 144
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Rounds"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.0,
+            0.5
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -15718,298 +16187,6 @@
         }
       },
       "parent": 69,
-      "uid": 141
-    },
-    {
-      "components": {
-        "Name": {
-          "value": "Name"
-        },
-        "Transform": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        },
-        "UIElement": {
-          "anchor": [
-            0.0,
-            0.5
-          ],
-          "blocksPointer": false,
-          "clipChildren": false,
-          "opacity": 1.0,
-          "pivot": [
-            0.0,
-            0.5
-          ],
-          "position": [
-            60.0,
-            0.0
-          ],
-          "relativeSize": [
-            0.0,
-            0.0
-          ],
-          "size": [
-            600.0,
-            88.0
-          ]
-        },
-        "UIText": {
-          "align": "Left",
-          "capitals": true,
-          "color": [
-            1.0,
-            1.0,
-            1.0,
-            1.0
-          ],
-          "font": "",
-          "pixelSize": 72,
-          "shadow": [
-            0.0,
-            0.0,
-            0.0,
-            0.8
-          ],
-          "text": "",
-          "valign": "Middle",
-          "wrap": false
-        }
-      },
-      "parent": 70,
-      "uid": 142
-    },
-    {
-      "components": {
-        "Name": {
-          "value": "Points"
-        },
-        "Transform": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        },
-        "UIElement": {
-          "anchor": [
-            0.0,
-            0.5
-          ],
-          "blocksPointer": false,
-          "clipChildren": false,
-          "opacity": 1.0,
-          "pivot": [
-            0.5,
-            0.5
-          ],
-          "position": [
-            780.0,
-            0.0
-          ],
-          "relativeSize": [
-            0.0,
-            0.0
-          ],
-          "size": [
-            220.0,
-            88.0
-          ]
-        },
-        "UIText": {
-          "align": "Center",
-          "capitals": false,
-          "color": [
-            1.0,
-            1.0,
-            1.0,
-            1.0
-          ],
-          "font": "",
-          "pixelSize": 72,
-          "shadow": [
-            0.0,
-            0.0,
-            0.0,
-            0.8
-          ],
-          "text": "",
-          "valign": "Middle",
-          "wrap": false
-        }
-      },
-      "parent": 70,
-      "uid": 544
-    },
-    {
-      "components": {
-        "Name": {
-          "value": "Outs"
-        },
-        "Transform": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        },
-        "UIElement": {
-          "anchor": [
-            0.0,
-            0.5
-          ],
-          "blocksPointer": false,
-          "clipChildren": false,
-          "opacity": 1.0,
-          "pivot": [
-            0.5,
-            0.5
-          ],
-          "position": [
-            990.0,
-            0.0
-          ],
-          "relativeSize": [
-            0.0,
-            0.0
-          ],
-          "size": [
-            220.0,
-            88.0
-          ]
-        },
-        "UIText": {
-          "align": "Center",
-          "capitals": false,
-          "color": [
-            1.0,
-            1.0,
-            1.0,
-            1.0
-          ],
-          "font": "",
-          "pixelSize": 72,
-          "shadow": [
-            0.0,
-            0.0,
-            0.0,
-            0.8
-          ],
-          "text": "",
-          "valign": "Middle",
-          "wrap": false
-        }
-      },
-      "parent": 70,
-      "uid": 144
-    },
-    {
-      "components": {
-        "Name": {
-          "value": "Rounds"
-        },
-        "Transform": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        },
-        "UIElement": {
-          "anchor": [
-            0.0,
-            0.5
-          ],
-          "blocksPointer": false,
-          "clipChildren": false,
-          "opacity": 1.0,
-          "pivot": [
-            0.5,
-            0.5
-          ],
-          "position": [
-            1195.0,
-            0.0
-          ],
-          "relativeSize": [
-            0.0,
-            0.0
-          ],
-          "size": [
-            220.0,
-            88.0
-          ]
-        },
-        "UIText": {
-          "align": "Center",
-          "capitals": false,
-          "color": [
-            1.0,
-            1.0,
-            1.0,
-            1.0
-          ],
-          "font": "",
-          "pixelSize": 72,
-          "shadow": [
-            0.0,
-            0.0,
-            0.0,
-            0.8
-          ],
-          "text": "",
-          "valign": "Middle",
-          "wrap": false
-        }
-      },
-      "parent": 70,
       "uid": 145
     },
     {
@@ -16042,6 +16219,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -16082,7 +16260,7 @@
           "wrap": false
         }
       },
-      "parent": 71,
+      "parent": 70,
       "uid": 146
     },
     {
@@ -16115,6 +16293,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -16155,7 +16334,7 @@
           "wrap": false
         }
       },
-      "parent": 71,
+      "parent": 70,
       "uid": 545
     },
     {
@@ -16188,6 +16367,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -16228,7 +16408,7 @@
           "wrap": false
         }
       },
-      "parent": 71,
+      "parent": 70,
       "uid": 148
     },
     {
@@ -16261,6 +16441,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -16301,7 +16482,7 @@
           "wrap": false
         }
       },
-      "parent": 71,
+      "parent": 70,
       "uid": 149
     },
     {
@@ -16334,6 +16515,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -16374,7 +16556,7 @@
           "wrap": false
         }
       },
-      "parent": 72,
+      "parent": 71,
       "uid": 150
     },
     {
@@ -16407,6 +16589,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -16447,7 +16630,7 @@
           "wrap": false
         }
       },
-      "parent": 72,
+      "parent": 71,
       "uid": 546
     },
     {
@@ -16480,6 +16663,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -16520,7 +16704,7 @@
           "wrap": false
         }
       },
-      "parent": 72,
+      "parent": 71,
       "uid": 152
     },
     {
@@ -16553,6 +16737,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -16593,7 +16778,7 @@
           "wrap": false
         }
       },
-      "parent": 72,
+      "parent": 71,
       "uid": 153
     },
     {
@@ -16626,6 +16811,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -16666,7 +16852,7 @@
           "wrap": false
         }
       },
-      "parent": 73,
+      "parent": 72,
       "uid": 407
     },
     {
@@ -16699,6 +16885,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -16739,7 +16926,7 @@
           "wrap": false
         }
       },
-      "parent": 73,
+      "parent": 72,
       "uid": 408
     },
     {
@@ -16816,6 +17003,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -16856,7 +17044,7 @@
           "wrap": false
         }
       },
-      "parent": 76,
+      "parent": 75,
       "uid": 409
     },
     {
@@ -16933,6 +17121,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -16973,7 +17162,7 @@
           "wrap": false
         }
       },
-      "parent": 76,
+      "parent": 75,
       "uid": 410
     },
     {
@@ -17050,6 +17239,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17090,7 +17280,7 @@
           "wrap": false
         }
       },
-      "parent": 76,
+      "parent": 75,
       "uid": 411
     },
     {
@@ -17167,6 +17357,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17207,7 +17398,7 @@
           "wrap": false
         }
       },
-      "parent": 76,
+      "parent": 75,
       "uid": 412
     },
     {
@@ -17240,6 +17431,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17280,7 +17472,7 @@
           "wrap": false
         }
       },
-      "parent": 77,
+      "parent": 76,
       "uid": 413
     },
     {
@@ -17313,6 +17505,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17353,7 +17546,7 @@
           "wrap": false
         }
       },
-      "parent": 77,
+      "parent": 76,
       "uid": 414
     },
     {
@@ -17386,6 +17579,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17426,7 +17620,7 @@
           "wrap": false
         }
       },
-      "parent": 78,
+      "parent": 77,
       "uid": 415
     },
     {
@@ -17459,6 +17653,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17499,7 +17694,7 @@
           "wrap": false
         }
       },
-      "parent": 78,
+      "parent": 77,
       "uid": 416
     },
     {
@@ -17532,6 +17727,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17572,7 +17768,7 @@
           "wrap": false
         }
       },
-      "parent": 79,
+      "parent": 78,
       "uid": 417
     },
     {
@@ -17605,6 +17801,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17645,7 +17842,7 @@
           "wrap": false
         }
       },
-      "parent": 79,
+      "parent": 78,
       "uid": 418
     },
     {
@@ -17678,6 +17875,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17718,7 +17916,7 @@
           "wrap": false
         }
       },
-      "parent": 80,
+      "parent": 79,
       "uid": 419
     },
     {
@@ -17751,6 +17949,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17791,7 +17990,7 @@
           "wrap": false
         }
       },
-      "parent": 80,
+      "parent": 79,
       "uid": 420
     },
     {
@@ -17824,6 +18023,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17864,7 +18064,7 @@
           "wrap": false
         }
       },
-      "parent": 81,
+      "parent": 80,
       "uid": 421
     },
     {
@@ -17897,6 +18097,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17942,7 +18143,7 @@
           "texture": ""
         }
       },
-      "parent": 81,
+      "parent": 80,
       "uid": 422
     },
     {
@@ -17975,6 +18176,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17994,7 +18196,7 @@
           ]
         }
       },
-      "parent": 81,
+      "parent": 80,
       "uid": 423
     },
     {
@@ -18027,6 +18229,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18046,7 +18249,7 @@
           ]
         }
       },
-      "parent": 81,
+      "parent": 80,
       "uid": 424
     },
     {
@@ -18079,6 +18282,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18098,7 +18302,7 @@
           ]
         }
       },
-      "parent": 81,
+      "parent": 80,
       "uid": 425
     },
     {
@@ -18131,6 +18335,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18171,7 +18376,7 @@
           "wrap": false
         }
       },
-      "parent": 82,
+      "parent": 81,
       "uid": 426
     },
     {
@@ -18204,6 +18409,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18249,7 +18455,7 @@
           "texture": ""
         }
       },
-      "parent": 82,
+      "parent": 81,
       "uid": 427
     },
     {
@@ -18282,6 +18488,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18301,7 +18508,7 @@
           ]
         }
       },
-      "parent": 82,
+      "parent": 81,
       "uid": 547
     },
     {
@@ -18334,6 +18541,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18353,7 +18561,7 @@
           ]
         }
       },
-      "parent": 82,
+      "parent": 81,
       "uid": 548
     },
     {
@@ -18386,6 +18594,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18405,7 +18614,7 @@
           ]
         }
       },
-      "parent": 82,
+      "parent": 81,
       "uid": 430
     },
     {
@@ -18438,6 +18647,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18483,7 +18693,7 @@
           "texture": ""
         }
       },
-      "parent": 93,
+      "parent": 92,
       "uid": 154
     },
     {
@@ -18516,6 +18726,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18556,7 +18767,7 @@
           "wrap": false
         }
       },
-      "parent": 103,
+      "parent": 102,
       "uid": 431
     },
     {
@@ -18583,9 +18794,9 @@
           ]
         },
         "UIChoice": {
-          "back": 295,
+          "back": 300,
           "index": 0,
-          "next": 296,
+          "next": 301,
           "options": [
             "60\u00b0",
             "65\u00b0",
@@ -18604,6 +18815,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18649,7 +18861,7 @@
           "wrap": false
         }
       },
-      "parent": 103,
+      "parent": 102,
       "uid": 432
     },
     {
@@ -18682,6 +18894,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18722,7 +18935,7 @@
           "wrap": false
         }
       },
-      "parent": 104,
+      "parent": 103,
       "uid": 433
     },
     {
@@ -18749,9 +18962,9 @@
           ]
         },
         "UIChoice": {
-          "back": 297,
+          "back": 302,
           "index": 0,
-          "next": 298,
+          "next": 303,
           "options": [
             "TICKS",
             "TICKS AND DOT",
@@ -18767,6 +18980,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18812,7 +19026,7 @@
           "wrap": false
         }
       },
-      "parent": 104,
+      "parent": 103,
       "uid": 434
     },
     {
@@ -18845,6 +19059,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18885,7 +19100,7 @@
           "wrap": false
         }
       },
-      "parent": 107,
+      "parent": 106,
       "uid": 435
     },
     {
@@ -18962,6 +19177,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18983,18 +19199,18 @@
         "UISetting": {
           "choice": "MouseSensitivity",
           "name": "",
-          "readout": 301
+          "readout": 306
         },
         "UISlider": {
-          "fill": 299,
-          "knob": 300,
+          "fill": 304,
+          "knob": 305,
           "maxValue": 2.0,
           "minValue": 0.2,
           "step": 0.05,
           "value": 0.2
         }
       },
-      "parent": 107,
+      "parent": 106,
       "uid": 436
     },
     {
@@ -19027,6 +19243,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19067,7 +19284,7 @@
           "wrap": false
         }
       },
-      "parent": 108,
+      "parent": 107,
       "uid": 437
     },
     {
@@ -19094,9 +19311,9 @@
           ]
         },
         "UIChoice": {
-          "back": 302,
+          "back": 307,
           "index": 0,
-          "next": 303,
+          "next": 308,
           "options": [
             "OFF",
             "ON"
@@ -19110,6 +19327,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19155,7 +19373,7 @@
           "wrap": false
         }
       },
-      "parent": 108,
+      "parent": 107,
       "uid": 438
     },
     {
@@ -19188,6 +19406,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19228,7 +19447,7 @@
           "wrap": false
         }
       },
-      "parent": 151,
+      "parent": 150,
       "uid": 439
     },
     {
@@ -19255,12 +19474,13 @@
           ]
         },
         "UIChoice": {
-          "back": 304,
+          "back": 309,
           "index": 0,
-          "next": 305,
+          "next": 310,
           "options": [
-            "WINDOW",
-            "FULLSCREEN"
+            "WINDOWED",
+            "FULLSCREEN",
+            "BORDERLESS"
           ],
           "text": 245
         },
@@ -19271,6 +19491,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19316,7 +19537,7 @@
           "wrap": false
         }
       },
-      "parent": 151,
+      "parent": 150,
       "uid": 440
     },
     {
@@ -19349,6 +19570,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19389,7 +19611,7 @@
           "wrap": false
         }
       },
-      "parent": 152,
+      "parent": 151,
       "uid": 441
     },
     {
@@ -19416,9 +19638,9 @@
           ]
         },
         "UIChoice": {
-          "back": 306,
+          "back": 311,
           "index": 0,
-          "next": 307,
+          "next": 312,
           "options": [
             "50%",
             "67%",
@@ -19435,6 +19657,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19480,7 +19703,7 @@
           "wrap": false
         }
       },
-      "parent": 152,
+      "parent": 151,
       "uid": 442
     },
     {
@@ -19513,6 +19736,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19553,7 +19777,7 @@
           "wrap": false
         }
       },
-      "parent": 153,
+      "parent": 152,
       "uid": 443
     },
     {
@@ -19580,9 +19804,9 @@
           ]
         },
         "UIChoice": {
-          "back": 308,
+          "back": 313,
           "index": 0,
-          "next": 309,
+          "next": 314,
           "options": [
             "OFF",
             "ON"
@@ -19596,6 +19820,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19641,7 +19866,7 @@
           "wrap": false
         }
       },
-      "parent": 153,
+      "parent": 152,
       "uid": 444
     },
     {
@@ -19674,6 +19899,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19714,7 +19940,7 @@
           "wrap": false
         }
       },
-      "parent": 154,
+      "parent": 153,
       "uid": 445
     },
     {
@@ -19741,9 +19967,9 @@
           ]
         },
         "UIChoice": {
-          "back": 310,
+          "back": 315,
           "index": 0,
-          "next": 311,
+          "next": 316,
           "options": [
             "30",
             "60",
@@ -19761,6 +19987,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19806,7 +20033,7 @@
           "wrap": false
         }
       },
-      "parent": 154,
+      "parent": 153,
       "uid": 446
     },
     {
@@ -19839,6 +20066,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19879,7 +20107,7 @@
           "wrap": false
         }
       },
-      "parent": 157,
+      "parent": 156,
       "uid": 447
     },
     {
@@ -19906,9 +20134,9 @@
           ]
         },
         "UIChoice": {
-          "back": 312,
+          "back": 317,
           "index": 0,
-          "next": 313,
+          "next": 318,
           "options": [
             "OFF",
             "ON"
@@ -19922,6 +20150,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19967,7 +20196,7 @@
           "wrap": false
         }
       },
-      "parent": 157,
+      "parent": 156,
       "uid": 448
     },
     {
@@ -20000,6 +20229,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -20040,7 +20270,7 @@
           "wrap": false
         }
       },
-      "parent": 160,
+      "parent": 159,
       "uid": 449
     },
     {
@@ -20067,9 +20297,9 @@
           ]
         },
         "UIChoice": {
-          "back": 314,
+          "back": 319,
           "index": 0,
-          "next": 315,
+          "next": 320,
           "options": [
             "PERFORMANCE",
             "LOW",
@@ -20087,6 +20317,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -20132,7 +20363,7 @@
           "wrap": false
         }
       },
-      "parent": 160,
+      "parent": 159,
       "uid": 450
     },
     {
@@ -20165,6 +20396,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -20205,7 +20437,7 @@
           "wrap": false
         }
       },
-      "parent": 163,
+      "parent": 162,
       "uid": 451
     },
     {
@@ -20232,9 +20464,9 @@
           ]
         },
         "UIChoice": {
-          "back": 316,
+          "back": 321,
           "index": 0,
-          "next": 317,
+          "next": 322,
           "options": [
             "LOW",
             "MEDIUM",
@@ -20249,6 +20481,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -20294,7 +20527,7 @@
           "wrap": false
         }
       },
-      "parent": 163,
+      "parent": 162,
       "uid": 452
     },
     {
@@ -20327,6 +20560,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -20367,7 +20601,7 @@
           "wrap": false
         }
       },
-      "parent": 164,
+      "parent": 163,
       "uid": 453
     },
     {
@@ -20394,9 +20628,9 @@
           ]
         },
         "UIChoice": {
-          "back": 318,
+          "back": 323,
           "index": 0,
-          "next": 319,
+          "next": 324,
           "options": [
             "OFF",
             "ON"
@@ -20410,6 +20644,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -20455,7 +20690,7 @@
           "wrap": false
         }
       },
-      "parent": 164,
+      "parent": 163,
       "uid": 454
     },
     {
@@ -20488,6 +20723,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -20528,7 +20764,7 @@
           "wrap": false
         }
       },
-      "parent": 165,
+      "parent": 164,
       "uid": 455
     },
     {
@@ -20555,9 +20791,9 @@
           ]
         },
         "UIChoice": {
-          "back": 320,
+          "back": 325,
           "index": 0,
-          "next": 321,
+          "next": 326,
           "options": [
             "OFF",
             "2\u00d7",
@@ -20573,6 +20809,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -20618,7 +20855,7 @@
           "wrap": false
         }
       },
-      "parent": 165,
+      "parent": 164,
       "uid": 456
     },
     {
@@ -20651,6 +20888,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -20691,7 +20929,7 @@
           "wrap": false
         }
       },
-      "parent": 166,
+      "parent": 165,
       "uid": 457
     },
     {
@@ -20718,9 +20956,9 @@
           ]
         },
         "UIChoice": {
-          "back": 322,
+          "back": 327,
           "index": 0,
-          "next": 323,
+          "next": 328,
           "options": [
             "2\u00d7",
             "4\u00d7",
@@ -20736,6 +20974,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -20781,7 +21020,7 @@
           "wrap": false
         }
       },
-      "parent": 166,
+      "parent": 165,
       "uid": 458
     },
     {
@@ -20814,6 +21053,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -20854,7 +21094,7 @@
           "wrap": false
         }
       },
-      "parent": 167,
+      "parent": 166,
       "uid": 459
     },
     {
@@ -20881,9 +21121,9 @@
           ]
         },
         "UIChoice": {
-          "back": 324,
+          "back": 329,
           "index": 0,
-          "next": 325,
+          "next": 330,
           "options": [
             "OFF",
             "ON"
@@ -20897,6 +21137,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -20942,7 +21183,7 @@
           "wrap": false
         }
       },
-      "parent": 167,
+      "parent": 166,
       "uid": 460
     },
     {
@@ -20975,6 +21216,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -21015,7 +21257,7 @@
           "wrap": false
         }
       },
-      "parent": 168,
+      "parent": 167,
       "uid": 461
     },
     {
@@ -21042,9 +21284,9 @@
           ]
         },
         "UIChoice": {
-          "back": 326,
+          "back": 331,
           "index": 0,
-          "next": 327,
+          "next": 332,
           "options": [
             "OFF",
             "ON"
@@ -21058,6 +21300,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -21103,7 +21346,7 @@
           "wrap": false
         }
       },
-      "parent": 168,
+      "parent": 167,
       "uid": 462
     },
     {
@@ -21136,6 +21379,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -21176,7 +21420,7 @@
           "wrap": false
         }
       },
-      "parent": 169,
+      "parent": 168,
       "uid": 463
     },
     {
@@ -21203,9 +21447,9 @@
           ]
         },
         "UIChoice": {
-          "back": 328,
+          "back": 333,
           "index": 0,
-          "next": 329,
+          "next": 334,
           "options": [
             "OFF",
             "ON"
@@ -21219,6 +21463,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -21264,7 +21509,7 @@
           "wrap": false
         }
       },
-      "parent": 169,
+      "parent": 168,
       "uid": 464
     },
     {
@@ -21297,6 +21542,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -21337,7 +21583,7 @@
           "wrap": false
         }
       },
-      "parent": 172,
+      "parent": 171,
       "uid": 465
     },
     {
@@ -21414,6 +21660,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -21435,18 +21682,18 @@
         "UISetting": {
           "choice": "Volume",
           "name": "",
-          "readout": 332
+          "readout": 337
         },
         "UISlider": {
-          "fill": 330,
-          "knob": 331,
+          "fill": 335,
+          "knob": 336,
           "maxValue": 1.0,
           "minValue": 0.0,
           "step": 0.0,
           "value": 0.0
         }
       },
-      "parent": 172,
+      "parent": 171,
       "uid": 466
     },
     {
@@ -21479,6 +21726,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -21519,7 +21767,7 @@
           "wrap": false
         }
       },
-      "parent": 173,
+      "parent": 172,
       "uid": 519
     },
     {
@@ -21596,6 +21844,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -21617,18 +21866,18 @@
         "UISetting": {
           "choice": "Volume",
           "name": "Music",
-          "readout": 335
+          "readout": 340
         },
         "UISlider": {
-          "fill": 333,
-          "knob": 334,
+          "fill": 338,
+          "knob": 339,
           "maxValue": 1.0,
           "minValue": 0.0,
           "step": 0.0,
           "value": 0.0
         }
       },
-      "parent": 173,
+      "parent": 172,
       "uid": 520
     },
     {
@@ -21661,6 +21910,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -21701,7 +21951,7 @@
           "wrap": false
         }
       },
-      "parent": 174,
+      "parent": 173,
       "uid": 521
     },
     {
@@ -21778,6 +22028,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -21799,19 +22050,93 @@
         "UISetting": {
           "choice": "Volume",
           "name": "Effects",
-          "readout": 338
+          "readout": 343
         },
         "UISlider": {
-          "fill": 336,
-          "knob": 337,
+          "fill": 341,
+          "knob": 342,
           "maxValue": 1.0,
           "minValue": 0.0,
           "step": 0.0,
           "value": 0.0
         }
       },
-      "parent": 174,
+      "parent": 173,
       "uid": 522
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Shooter"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            1.0,
+            0.5
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "fit": "Width",
+          "opacity": 1.0,
+          "pivot": [
+            1.0,
+            0.5
+          ],
+          "position": [
+            0.0,
+            0.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            0.0,
+            48.0
+          ]
+        },
+        "UIText": {
+          "align": "Right",
+          "capitals": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 40,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "",
+          "valign": "Middle",
+          "wrap": false
+        }
+      },
+      "parent": 177,
+      "uid": 554
     },
     {
       "components": {
@@ -21843,6 +22168,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "Width",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -21857,7 +22183,7 @@
             0.0
           ],
           "size": [
-            180.0,
+            0.0,
             48.0
           ]
         },
@@ -21883,7 +22209,7 @@
           "wrap": false
         }
       },
-      "parent": 178,
+      "parent": 177,
       "uid": 159
     },
     {
@@ -21916,6 +22242,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "Width",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -21930,7 +22257,81 @@
             0.0
           ],
           "size": [
-            160.0,
+            0.0,
+            48.0
+          ]
+        },
+        "UIText": {
+          "align": "Right",
+          "capitals": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 40,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "",
+          "valign": "Middle",
+          "wrap": false
+        }
+      },
+      "parent": 177,
+      "uid": 160
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Shooter"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            1.0,
+            0.5
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "fit": "Width",
+          "opacity": 1.0,
+          "pivot": [
+            1.0,
+            0.5
+          ],
+          "position": [
+            0.0,
+            0.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            0.0,
             48.0
           ]
         },
@@ -21957,7 +22358,7 @@
         }
       },
       "parent": 178,
-      "uid": 160
+      "uid": 555
     },
     {
       "components": {
@@ -21989,6 +22390,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "Width",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -22003,7 +22405,7 @@
             0.0
           ],
           "size": [
-            180.0,
+            0.0,
             48.0
           ]
         },
@@ -22029,7 +22431,7 @@
           "wrap": false
         }
       },
-      "parent": 179,
+      "parent": 178,
       "uid": 162
     },
     {
@@ -22062,6 +22464,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "Width",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -22076,7 +22479,81 @@
             0.0
           ],
           "size": [
-            160.0,
+            0.0,
+            48.0
+          ]
+        },
+        "UIText": {
+          "align": "Right",
+          "capitals": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 40,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "",
+          "valign": "Middle",
+          "wrap": false
+        }
+      },
+      "parent": 178,
+      "uid": 163
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Shooter"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            1.0,
+            0.5
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "fit": "Width",
+          "opacity": 1.0,
+          "pivot": [
+            1.0,
+            0.5
+          ],
+          "position": [
+            0.0,
+            0.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            0.0,
             48.0
           ]
         },
@@ -22103,7 +22580,7 @@
         }
       },
       "parent": 179,
-      "uid": 163
+      "uid": 556
     },
     {
       "components": {
@@ -22135,6 +22612,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "Width",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -22149,7 +22627,7 @@
             0.0
           ],
           "size": [
-            180.0,
+            0.0,
             48.0
           ]
         },
@@ -22175,7 +22653,7 @@
           "wrap": false
         }
       },
-      "parent": 180,
+      "parent": 179,
       "uid": 165
     },
     {
@@ -22208,6 +22686,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "Width",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -22222,7 +22701,7 @@
             0.0
           ],
           "size": [
-            160.0,
+            0.0,
             48.0
           ]
         },
@@ -22248,8 +22727,156 @@
           "wrap": false
         }
       },
-      "parent": 180,
+      "parent": 179,
       "uid": 166
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Words"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.0,
+            1.0
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "fit": "Width",
+          "opacity": 1.0,
+          "pivot": [
+            0.0,
+            1.0
+          ],
+          "position": [
+            0.0,
+            -12.333333
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            0.0,
+            80.0
+          ]
+        },
+        "UIText": {
+          "align": "Left",
+          "capitals": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 56,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "HITS LEFT",
+          "valign": "Bottom",
+          "wrap": false
+        }
+      },
+      "parent": 190,
+      "uid": 540
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Count"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.0,
+            1.0
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "fit": "Width",
+          "opacity": 1.0,
+          "pivot": [
+            0.0,
+            1.0
+          ],
+          "position": [
+            0.0,
+            3.5
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            0.0,
+            160.0
+          ]
+        },
+        "UIText": {
+          "align": "Left",
+          "capitals": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 132,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "10",
+          "valign": "Bottom",
+          "wrap": false
+        }
+      },
+      "parent": 190,
+      "uid": 539
     },
     {
       "components": {
@@ -22281,6 +22908,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -22359,6 +22987,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -22432,6 +23061,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -22505,6 +23135,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -22578,6 +23209,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -22651,6 +23283,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -22724,6 +23357,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -22797,6 +23431,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -22870,6 +23505,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -22943,6 +23579,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -23016,6 +23653,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -23089,6 +23727,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -23162,6 +23801,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -23279,6 +23919,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -23396,6 +24037,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -23513,6 +24155,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -23630,6 +24273,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -23703,6 +24347,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -23781,6 +24426,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -23859,6 +24505,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -23976,6 +24623,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -24093,6 +24741,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -24210,6 +24859,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -24327,6 +24977,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -24444,6 +25095,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -24561,6 +25213,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -24678,6 +25331,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -24795,6 +25449,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -24912,6 +25567,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -25029,6 +25685,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -25146,6 +25803,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -25263,6 +25921,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -25380,6 +26039,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -25497,6 +26157,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -25614,6 +26275,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -25731,6 +26393,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -25848,6 +26511,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -25965,6 +26629,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -26082,6 +26747,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -26199,6 +26865,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -26316,6 +26983,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -26433,6 +27101,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -26550,6 +27219,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -26667,6 +27337,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -26784,6 +27455,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -26901,6 +27573,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -27018,6 +27691,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -27135,6 +27809,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -27208,6 +27883,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -27286,6 +27962,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -27364,6 +28041,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -27437,6 +28115,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -27515,6 +28194,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -27593,6 +28273,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -27666,6 +28347,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -27744,6 +28426,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -27822,6 +28505,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -27864,227 +28548,8 @@
       },
       "parent": 275,
       "uid": 528
-    },
-    {
-      "components": {
-        "Name": {
-          "value": "Shooter"
-        },
-        "Transform": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        },
-        "UIElement": {
-          "anchor": [
-            0.0,
-            0.5
-          ],
-          "blocksPointer": false,
-          "clipChildren": false,
-          "opacity": 1.0,
-          "pivot": [
-            1.0,
-            0.5
-          ],
-          "position": [
-            0.0,
-            0.0
-          ],
-          "relativeSize": [
-            0.0,
-            0.0
-          ],
-          "size": [
-            160.0,
-            48.0
-          ]
-        },
-        "UIText": {
-          "align": "Right",
-          "capitals": true,
-          "color": [
-            1.0,
-            1.0,
-            1.0,
-            1.0
-          ],
-          "font": "",
-          "pixelSize": 40,
-          "shadow": [
-            0.0,
-            0.0,
-            0.0,
-            0.8
-          ],
-          "text": "",
-          "valign": "Middle",
-          "wrap": false
-        }
-      },
-      "parent": 276,
-      "uid": 554
-    },
-    {
-      "components": {
-        "Name": {
-          "value": "Shooter"
-        },
-        "Transform": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        },
-        "UIElement": {
-          "anchor": [
-            0.0,
-            0.5
-          ],
-          "blocksPointer": false,
-          "clipChildren": false,
-          "opacity": 1.0,
-          "pivot": [
-            1.0,
-            0.5
-          ],
-          "position": [
-            0.0,
-            0.0
-          ],
-          "relativeSize": [
-            0.0,
-            0.0
-          ],
-          "size": [
-            160.0,
-            48.0
-          ]
-        },
-        "UIText": {
-          "align": "Right",
-          "capitals": true,
-          "color": [
-            1.0,
-            1.0,
-            1.0,
-            1.0
-          ],
-          "font": "",
-          "pixelSize": 40,
-          "shadow": [
-            0.0,
-            0.0,
-            0.0,
-            0.8
-          ],
-          "text": "",
-          "valign": "Middle",
-          "wrap": false
-        }
-      },
-      "parent": 278,
-      "uid": 555
-    },
-    {
-      "components": {
-        "Name": {
-          "value": "Shooter"
-        },
-        "Transform": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        },
-        "UIElement": {
-          "anchor": [
-            0.0,
-            0.5
-          ],
-          "blocksPointer": false,
-          "clipChildren": false,
-          "opacity": 1.0,
-          "pivot": [
-            1.0,
-            0.5
-          ],
-          "position": [
-            0.0,
-            0.0
-          ],
-          "relativeSize": [
-            0.0,
-            0.0
-          ],
-          "size": [
-            160.0,
-            48.0
-          ]
-        },
-        "UIText": {
-          "align": "Right",
-          "capitals": true,
-          "color": [
-            1.0,
-            1.0,
-            1.0,
-            1.0
-          ],
-          "font": "",
-          "pixelSize": 40,
-          "shadow": [
-            0.0,
-            0.0,
-            0.0,
-            0.8
-          ],
-          "text": "",
-          "valign": "Middle",
-          "wrap": false
-        }
-      },
-      "parent": 280,
-      "uid": 556
     }
   ],
-  "nextUid": 557,
+  "nextUid": 559,
   "version": 6
 }

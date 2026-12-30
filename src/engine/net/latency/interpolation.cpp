@@ -27,13 +27,13 @@ void NetInterpolation::record(
     uint32_t slot,
     uint32_t tick,
     const std::optional<Transform>& at,
-    std::optional<uint8_t> teleports,
+    std::optional<uint8_t> jumps,
     const Transform* here
 ) {
     if (!at && m_tracks.count(slot) == 0) return;
 
     Track& track = m_tracks[slot];
-    if (teleports && std::exchange(track.teleports, *teleports) != *teleports) ++track.run;
+    if (jumps && std::exchange(track.jumps, *jumps) != *jumps) ++track.run;
 
     const SampleTrack::Sample* last = track.history.latest();
     // The last pose can be of the entity that the slot had before.
@@ -105,8 +105,7 @@ void NetInterpolation::advance(float deltaTime) {
 void NetInterpolation::pose(Scene& scene, const EntityResolver& drawn) {
     markPosedByAnimation(scene, m_posed);
     const double at = renderTick();
-    for (auto& [slot, track] : m_tracks) {
-        track.history.dropBefore(at);
+    for (const auto& [slot, track] : m_tracks) {
         // Until its first sample, the slot has another entity here, or none.
         const SampleTrack::Sample* first = track.history.oldest();
         if (!first || static_cast<double>(first->tick) > at) continue;
@@ -117,6 +116,16 @@ void NetInterpolation::pose(Scene& scene, const EntityResolver& drawn) {
         if (!transform || isPosed(entity.slot())) continue;
         track.history.poseAt(at, transform->position, transform->rotation);
     }
+}
+
+void NetInterpolation::poseAt(uint32_t slot, double tick, Transform& at) const {
+    const auto found = m_tracks.find(slot);
+    if (found == m_tracks.end() || !found->second.hasMoved) return;
+    found->second.history.poseAt(tick, at.position, at.rotation);
+}
+
+void NetInterpolation::dropBefore(double tick) {
+    for (auto& [slot, track] : m_tracks) track.history.dropBefore(tick);
 }
 
 } // namespace Vkm::Engine

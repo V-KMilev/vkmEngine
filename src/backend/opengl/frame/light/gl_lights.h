@@ -25,9 +25,10 @@ struct LightData;
  *               x = 1 / (cos inner - cos outer), y = -cos outer * x;
  *               z = tan of LightData::sourceRadius (directional; 0 otherwise),
  *               w = shadowSlot (-1 = no shadow): a cube's for a spot that casts through one
- *  - bake:      x = the lightmap mask channel its shadow on fixed meshes is read from, -1 for
+ *  - bake:      x = the lightmaps' channel its shadow on fixed meshes is read from, -1 for
  *               none (GLLightmaps); y = 1 for a spot that casts through a cube
- *               (spotCastsThroughCube); z = sourceRadius (Point/Spot; 0 otherwise); w unused
+ *               (spotCastsThroughCube, and every spot in a capture); z = sourceRadius
+ *               (Point/Spot; 0 otherwise); w = its maps' far plane (shadowRange; Point/Spot)
  */
 struct GpuLight {
     glm::vec4 position;
@@ -63,16 +64,16 @@ class GLLights {
         /**
          * @brief Upload the frame's light list, tagging each with its shadow slot.
          *
-         * @param lights       The frame's lights, capped at Config::MAX_LIGHTS.
-         * @param shadowSlots  Each light's slot in the shadow atlas; default for none.
-         * @param steady       For a capture: a flickering light shines steady, and one not in captures (LightData::inCaptures) shines nothing but keeps its place.
-         * @param maskChannels Each light's lightmap mask channel (GLLightmaps::channels); default for none.
+         * @param lights           The frame's lights, capped at Config::MAX_LIGHTS.
+         * @param shadowSlots      Each light's slot in the shadow atlas; default for none.
+         * @param forCapture       A flickering light shines steady, one not in captures (LightData::inCaptures) shines nothing but keeps its place, and every spot casts through a cube.
+         * @param lightmapChannels Each light's channel of the lightmaps (GLLightmaps::channels); default for none.
          */
         void update(
             const std::vector<LightData>& lights,
             LightSlots shadowSlots = {},
-            bool steady = false,
-            LightSlots maskChannels = {}
+            bool forCapture = false,
+            LightSlots lightmapChannels = {}
         );
 
     private:

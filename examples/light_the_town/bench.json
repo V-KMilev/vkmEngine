@@ -154,6 +154,51 @@
         0.0,
         85.0
       ]
+    },
+    {
+      "name": "storm",
+      "scene": "scenes/harbor.json",
+      "position": [
+        0.0,
+        9.0,
+        45.0
+      ],
+      "lookAt": [
+        0.0,
+        0.0,
+        85.0
+      ]
+    },
+    {
+      "name": "snow",
+      "scene": "scenes/harbor.json",
+      "path": [
+        {
+          "position": [
+            0.4,
+            1.7,
+            48.0
+          ],
+          "lookAt": [
+            0.0,
+            1.2,
+            73.0
+          ]
+        },
+        {
+          "position": [
+            0.4,
+            1.7,
+            72.0
+          ],
+          "lookAt": [
+            0.0,
+            1.2,
+            97.0
+          ]
+        }
+      ],
+      "lapSeconds": 12.0
     }
   ]
 }

@@ -12,15 +12,6 @@
 
 namespace Vkm::Engine {
 
-/**
- * @brief Whether @p text contains @p filter, ignoring case.
- *
- * @param text   The text to search in.
- * @param filter An empty one is found in everything.
- * @return Whether it was found.
- */
-bool matchesFilter(std::string_view text, std::string_view filter);
-
 /// Draw the line that a list shows when its search finds nothing.
 void nothingMatches();
 
@@ -164,6 +155,7 @@ struct ListRow {
     bool        hasChildren = false;  ///< Whether the row has a chevron.
     bool        open        = false;  ///< Which way the chevron points.
     bool        linked      = false;  ///< Whether the row belongs to a prefab. Its icon is then in the accent color.
+    bool        added       = false;  ///< Whether it was added to one instance of a prefab alone. Its icon then has a plus.
 };
 
 /**
@@ -200,9 +192,16 @@ void endRail();
  * @param label    The name, which is also the row's id in the rail.
  * @param selected Whether this row's content is the one shown.
  * @param count    A short text in the hint color, or null for none.
+ * @param height   In screen pixels, or 0 for the height of a list's row.
  * @return Whether the row was clicked.
  */
-bool railRow(EditorIcon icon, const char* label, bool selected, const char* count = nullptr);
+bool railRow(
+    EditorIcon icon,
+    const char* label,
+    bool selected,
+    const char* count = nullptr,
+    float height = 0.0f
+);
 
 /**
  * @brief Draw a list that a person edits, one entry after another, and take out the entry whose row asks for it.

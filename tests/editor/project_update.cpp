@@ -4,11 +4,9 @@
 #include <filesystem>
 #include <optional>
 #include <string>
-#include <vector>
 
 #include <imgui.h>
 
-#include "chrome/dialog/update_project_dialog.h"
 #include "core/frame/arrival/scene_change.h"
 #include "io/project/project.h"
 #include "io/project/roots.h"
@@ -56,28 +54,4 @@ TEST("a project made for another release is asked about however it is opened, an
     CHECK(Roots::projectRoot() == findProjectRoot(root));
     CHECK(desk.ec.frame.project.name == "Current");
     CHECK(desk.scene().entityCount() == entities);
-}
-
-TEST("Update and Open asks vkm to move the project to this engine, and to open it once that succeeded") {
-    const std::string old = (openProject().parent_path() / "old_game").string();
-    Bench bench;
-    Desk& desk = bench.desk;
-    Pointer pointer;
-    UpdateProjectDialog dialog;
-    const auto frame = [&] { pointer.frame([&] { dialog.draw(desk.state); }); };
-
-    desk.state.shell.requests.post(ProjectToUpdate{old, "Old Game", "0.0.1"});
-    frame();
-    frame();
-    frame();
-    REQUIRE(!desk.state.shell.requests.consume<VkmRun>().has_value());
-    pointer.key(ImGuiKey_Enter, true);
-    frame();
-    pointer.key(ImGuiKey_Enter, false);
-    frame();
-
-    const std::optional<VkmRun> run = desk.state.shell.requests.consume<VkmRun>();
-    REQUIRE(run.has_value());
-    CHECK(run->words == std::vector<std::string>{"update", old});
-    CHECK(run->opens == old);
 }

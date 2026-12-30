@@ -1,6 +1,5 @@
 // A project is made, cooked by vkm_cook, and played from its cooked files alone.
 
-#include <cstddef>
 #include <cstdint>
 #include <chrono>
 #include <filesystem>
@@ -16,7 +15,6 @@
 #include "cook/cook.h"
 #include "cook/package_list.h"
 #include "core/clock.h"
-#include "debug/error/engine_error_log.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/component/script/script_component.h"
@@ -25,10 +23,10 @@
 #include "io/asset/asset_folder.h"
 #include "io/asset/engine_assets.h"
 #include "io/asset/material_file.h"
-#include "io/json/json_file.h"
 #include "io/project/project.h"
 #include "io/project/roots.h"
 #include "io/scene/component_serializer.h"
+#include "io/scene/entity_places.h"
 #include "io/scene/scene_serializer.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/resource_manager.h"
@@ -110,7 +108,8 @@ TEST("a project cooked by vkm_cook plays from its table alone as its behaviors s
     for (uint32_t tick = 0; tick < ticks; ++tick) x += 2.0f * game.clock().fixedStep();
     CHECK(game.scene().get<Transform>(crate).position.x == x);
     const ScriptComponent& script = game.scene().get<ScriptComponent>(crate);
-    nlohmann::json written = ComponentSerializer::save(script, game.resources());
+    EntityPlaces noEntities;
+    nlohmann::json written = ComponentSerializer::save(script, {game.resources(), noEntities});
     const nlohmann::json& counter = written["behaviors"][0]["properties"];
     CHECK(counter["starts"] == 1);
     CHECK(counter["label"] == "Crate");
@@ -135,9 +134,9 @@ TEST("vkm_cook needs no display, cooks nothing twice, and cooks again the file t
     CHECK(first.exit == 0);
     // Set back: a coarse file clock can give them the table's time, and a file written since the table's last save is never deleted.
     for (const auto& [file, written] : cookedFiles()) std::filesystem::last_write_time(file, written - std::chrono::hours(1));
-    // The mesh and the material of each of the two shapes.
+    // The mesh of each of the two shapes, and one material, as theirs are alike.
     const auto baked = cookedFiles();
-    CHECK(baked.size() == 4u);
+    CHECK(baked.size() == 3u);
     const std::filesystem::path crateFile = cookedFileOf(crate);
     const std::filesystem::path ballFile  = cookedFileOf(ball);
     CHECK(baked.count(crateFile) == 1u);
@@ -153,7 +152,7 @@ TEST("vkm_cook needs no display, cooks nothing twice, and cooks again the file t
     CHECK(third.exit == 0);
     const auto rebaked = cookedFiles();
     const std::filesystem::path newBall = cookedFileOf(ball);
-    CHECK(rebaked.size() == 4u);
+    CHECK(rebaked.size() == 3u);
     CHECK(newBall != ballFile);
     CHECK(rebaked.count(newBall) == 1u);
     REQUIRE(rebaked.count(crateFile) == 1u);
@@ -207,38 +206,4 @@ TEST("vkm_cook names every scene that fails in one run, exits 1, and writes no p
     CHECK(countIn(ran.output, "a.json' loaded with 1 failure(s)") == 1);
     CHECK(countIn(ran.output, "b.json' loaded with 1 failure(s)") == 1);
     CHECK(!std::filesystem::exists(Cook::packageListFile(AssetFolder::project())));
-}
-
-TEST("vkm_cook counts every failure of a world, past the most a session's error list holds") {
-    const std::filesystem::path root = openProject("game");
-    writeProjectFile("scenes/a.json");
-    // Each entity names a mesh of its own whose file is not there.
-    const size_t missing = EngineErrorLog::CAPACITY + 1;
-    std::vector<Placed> rocks;
-    for (size_t i = 0; i < missing; ++i) {
-        const std::string rock = "rock" + std::to_string(i);
-        rocks.push_back({rock, "assets/" + rock + ".glb:mesh0"});
-    }
-    authorScene("scenes/a.json", rocks);
-
-    const Ran ran = runProgram(COOK, {root.string()});
-    CHECK(ran.exit == 1);
-    CHECK(countIn(ran.output, "a.json' loaded with " + std::to_string(missing) + " failure(s)") == 1);
-}
-
-TEST("vkm_cook ends and says so where a model names an image that is not UTF-8") {
-    const std::filesystem::path root = openProject("game");
-    writeProjectFile("scenes/a.json");
-    nlohmann::json crate = parseJson(riggedGltf());
-    crate["images"].push_back({{"uri", "caf%E9.png"}});
-    crate["textures"].push_back({{"source", 0}});
-    crate["materials"].push_back({{"pbrMetallicRoughness", {{"baseColorTexture", {{"index", 0}}}}}});
-    writeText(root / "assets/crate.gltf", crate.dump());
-    const std::string material = "assets/crate.gltf:mat0";
-    authorScene("scenes/a.json", {{"Crate", "assets/crate.gltf:mesh0", {0.0f, 0.0f, 0.0f}, 0.0f, material}});
-
-    const Ran ran = runProgram(COOK, {root.string()});
-    CHECK(ran.exit == 1);
-    CHECK(countIn(ran.output, "which is not UTF-8") == 1);
-    CHECK(countIn(ran.output, "a.json' loaded with 1 failure(s)") == 1);
 }

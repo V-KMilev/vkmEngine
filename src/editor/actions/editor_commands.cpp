@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
+#include <utility>
 #include <vector>
 
 #include "vkm_platform/input/input_state.h"
@@ -20,7 +21,7 @@
 #include "editor_core_context.h"
 #include "editor_state.h"
 #include "io/project/roots.h"
-#include "preferences.h"
+#include "project_view.h"
 #include "session/play_session.h"
 #include "session/asset/file_import.h"
 #include "session/scene_session.h"
@@ -98,9 +99,9 @@ void saveAs(EditorCoreContext& ec) { ec.session.requestSaveAs(ec.state); }
 
 void openScene(EditorCoreContext& ec) { ec.state.shell.requests.post(Request::OpenScene); }
 
-void build(EditorCoreContext& ec) {
-    ec.state.shell.requests.post(VkmRun{{"build", Roots::projectRoot().string()}, {}, {}});
-}
+VkmRun buildRun() { return {{"build", Roots::projectRoot().string()}, {}, {}}; }
+
+void build(EditorCoreContext& ec) { ec.state.shell.requests.post(buildRun()); }
 
 void undo(EditorCoreContext& ec) { EditorActions::undo(ec); }
 
@@ -137,6 +138,8 @@ void toggleAssets(EditorCoreContext& ec) { toggleWindow(ec.state, EditorWindow::
 void toggleRenderSettings(EditorCoreContext& ec) { toggleWindow(ec.state, EditorWindow::RenderSettings); }
 
 void toggleTerrain(EditorCoreContext& ec) { toggleWindow(ec.state, EditorWindow::Terrain); }
+
+void toggleChat(EditorCoreContext& ec) { toggleWindow(ec.state, EditorWindow::Chat); }
 
 void showConsole(EditorCoreContext& ec) { showWindow(ec.state, EditorWindow::Console); }
 
@@ -232,19 +235,19 @@ void toggleOrthographic(EditorCoreContext& ec) {
 }
 
 int gridAxes(const HostChrome::Display& display) {
-    return (display.gridAxisX ? Preferences::GRID_X : 0) | (display.gridAxisY ? Preferences::GRID_Y : 0)
-        | (display.gridAxisZ ? Preferences::GRID_Z : 0);
+    return (display.gridAxisX ? ProjectView::GRID_X : 0) | (display.gridAxisY ? ProjectView::GRID_Y : 0)
+        | (display.gridAxisZ ? ProjectView::GRID_Z : 0);
 }
 
 void toggleGrid(EditorCoreContext& ec) {
     HostChrome::Display& display = ec.state.project.display;
-    int& hidden = ec.state.person.prefs.hiddenGrid;
+    int& hidden = ec.state.project.hiddenGrid;
     const int shown = gridAxes(display);
     const int back  = hidden != 0 ? hidden : gridAxes(editorDisplay());
     hidden            = shown;
-    display.gridAxisX = shown == 0 && (back & Preferences::GRID_X) != 0;
-    display.gridAxisY = shown == 0 && (back & Preferences::GRID_Y) != 0;
-    display.gridAxisZ = shown == 0 && (back & Preferences::GRID_Z) != 0;
+    display.gridAxisX = shown == 0 && (back & ProjectView::GRID_X) != 0;
+    display.gridAxisY = shown == 0 && (back & ProjectView::GRID_Y) != 0;
+    display.gridAxisZ = shown == 0 && (back & ProjectView::GRID_Z) != 0;
 }
 
 void selectTool(EditorCoreContext& ec) { ec.state.person.tool = EditorTool::Select; }
@@ -312,6 +315,7 @@ constexpr Row ROWS[] = {
     {C::ToggleAssets,         &Keys::toggleAssets,         haveProject,          toggleAssets},
     {C::ToggleRenderSettings, &Keys::toggleRenderSettings, haveProject,          toggleRenderSettings},
     {C::ToggleTerrain,        &Keys::toggleTerrain,        haveProject,          toggleTerrain},
+    {C::ToggleChat,           &Keys::toggleChat,           haveProject,          toggleChat},
     {C::ShowConsole,          &Keys::showConsole,          haveProject,          showConsole},
     {C::OpenPreferences,      &Keys::openPreferences,      always,               openPreferences},
     {C::DeleteEntity,         &Keys::deleteEntity,         haveSelection,        deleteSelection},
@@ -407,6 +411,14 @@ bool runCommand(EditorCoreContext& ec, EditorCommand command) {
     const Row& row = rowOf(command);
     if (!row.can(ec)) return false;
     row.run(ec);
+    return true;
+}
+
+bool buildQuietly(EditorCoreContext& ec) {
+    if (!canRun(ec, EditorCommand::Build)) return false;
+    VkmRun run = buildRun();
+    run.quiet = true;
+    ec.state.shell.requests.post(std::move(run));
     return true;
 }
 

@@ -25,6 +25,7 @@ out float vSize;      ///< Half its width here, how deep its fade runs.
 out vec3  vLight;     ///< What lights it, over its color; 1 for one that is not lit.
 out vec2  vAcross;    ///< Its across in the view's right and up, which a bend follows.
 flat out vec3 vLook;  ///< StripPoint.look: falloff, emission or bend, viewmodel.
+out float vCovered;
 
 void main() {
     int index = gl_VertexID / 2;
@@ -51,6 +52,7 @@ void main() {
     vLook   = p.look.xyz;
 
     gl_Position = clipOnLayer(p.look.z > 0.5, vec4(world, 1.0));
+    vCovered    = coveredWay(here, toViewer(here), toViewer(here));
 
     vLight = vec3(1.0);
     if (u_blend == PARTICLE_ALPHA) vLight = particleCardLightAt(here, p.positionWidth.w);

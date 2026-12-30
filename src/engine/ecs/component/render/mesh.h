@@ -1,5 +1,7 @@
 #pragma once
 
+#include <glm/glm.hpp>
+
 #include "base/reflect/reflect.h"
 #include "base/reflect/enum_names.h"
 
@@ -32,6 +34,7 @@ enum class SeenBy {
 struct Mesh {
     AssetRef<MeshAsset>     mesh;
     AssetRef<MaterialAsset> material;
+    glm::vec3               color       = glm::vec3(1.0f);
     bool                    castShadows = true;
     SeenBy                  seenBy      = SeenBy::All;
 
@@ -45,7 +48,8 @@ VKM_ENUM_NAMES(::Vkm::Engine::SeenBy, "All", "AllButEye", "EyeOnly", "Viewmodel"
 VKM_REFLECT_BEGIN(::Vkm::Engine::Mesh)
     VKM_F(mesh)
     VKM_F(material)
+    VKM_F(color, "Multiplies the material's albedo, so one material serves every color")
     VKM_F(castShadows)
     VKM_F(seenBy, "Who draws it through a scene camera; the editor's view draws all")
-    VKM_F(movable, "Off for scenery that never moves: the renderer keeps its work")
+    VKM_F(movable, "Off for scenery that never moves: the renderer keeps its work, and reflections and baked light show it")
 VKM_REFLECT_END()

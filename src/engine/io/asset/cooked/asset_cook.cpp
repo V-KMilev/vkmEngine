@@ -205,6 +205,7 @@ bool writeMesh(const std::filesystem::path& path, const MeshAsset& mesh) {
     w.raw(static_cast<uint64_t>(mesh.skin.size()));
     w.raw(static_cast<uint64_t>(mesh.lightmapUVs.size()));
     w.raw(mesh.skinRadius);
+    w.raw(mesh.drawnFrom);
     w.raw(static_cast<uint32_t>(mesh.skeleton.size()));
     w.raw(static_cast<uint32_t>(mesh.material.size()));
     w.raw(static_cast<uint32_t>(mesh.chartsOf.size()));
@@ -250,7 +251,8 @@ bool readMesh(const std::filesystem::path& path, MeshAsset& out) {
     uint32_t materialNameLen = 0;
     uint32_t chartsNameLen   = 0;
     if (!r.raw(vertexCount) || !r.raw(indexCount) || !r.raw(skinCount) || !r.raw(uvCount)
-        || !r.raw(mesh.skinRadius) || !r.raw(skeletonNameLen) || !r.raw(materialNameLen)
+        || !r.raw(mesh.skinRadius) || !r.raw(mesh.drawnFrom)
+        || !r.raw(skeletonNameLen) || !r.raw(materialNameLen)
         || !r.raw(chartsNameLen) || !r.raw(mesh.lightmapSide)
         || !r.bulk(mesh.vertices, vertexCount) || !r.bulk(mesh.indices, indexCount)
         || !r.bulk(mesh.skin, skinCount) || !r.bulk(mesh.lightmapUVs, uvCount)
@@ -262,6 +264,7 @@ bool readMesh(const std::filesystem::path& path, MeshAsset& out) {
     if (!isSound(findMeshFault(mesh), "mesh", path)) return false;
 
     out.skinRadius   = mesh.skinRadius;
+    out.drawnFrom    = mesh.drawnFrom;
     out.lightmapSide = mesh.lightmapSide;
     out.vertices     = std::move(mesh.vertices);
     out.indices      = std::move(mesh.indices);
@@ -294,7 +297,11 @@ bool writeTexture(const std::filesystem::path& path, const TextureAsset& texture
     return writeCookedFile(path, COOKED_KIND<TextureAsset>, body, "Cooked texture");
 }
 
-bool readTexture(const std::filesystem::path& path, TextureAsset& out) {
+namespace {
+
+enum class TexturePart { Whole, Params };
+
+bool readTexturePart(const std::filesystem::path& path, TexturePart part, TextureAsset& out) {
     const std::string p = path.string();
     std::ifstream is;
     uint64_t payloadBytes = 0;
@@ -309,7 +316,8 @@ bool readTexture(const std::filesystem::path& path, TextureAsset& out) {
         || !r.raw(tp.internalFormat)
         || !r.raw(tp.wrapS) || !r.raw(tp.wrapT) || !r.raw(tp.filterOverride)
         || !r.raw(generateMipmaps) || !r.raw(tp.mipLevels) || !r.raw(pixelBytes)
-        || !r.bulk(texture.pixelData, pixelBytes) || r.left() != 0) {
+        || r.left() != pixelBytes
+        || (part == TexturePart::Whole && !r.bulk(texture.pixelData, pixelBytes))) {
         LOG_ERROR("Cooked texture '%s': its counts and its length disagree", p.c_str());
         return false;
     }
@@ -320,11 +328,21 @@ bool readTexture(const std::filesystem::path& path, TextureAsset& out) {
         return false;
     }
 
-    if (!isSound(findTextureFault(texture), "texture", path)) return false;
+    if (!isSound(findTextureFault(tp, pixelBytes), "texture", path)) return false;
 
     out.params    = tp;
     out.pixelData = std::move(texture.pixelData);
     return true;
+}
+
+} // namespace
+
+bool readTexture(const std::filesystem::path& path, TextureAsset& out) {
+    return readTexturePart(path, TexturePart::Whole, out);
+}
+
+bool readTextureParams(const std::filesystem::path& path, TextureAsset& out) {
+    return readTexturePart(path, TexturePart::Params, out);
 }
 
 bool writeSkeleton(const std::filesystem::path& path, const SkeletonAsset& skeleton) {
@@ -474,7 +492,11 @@ bool writeAudioClip(const std::filesystem::path& path, const AudioClipAsset& aud
     return writeCookedFile(path, COOKED_KIND<AudioClipAsset>, body, "Cooked sound");
 }
 
-bool readAudioClip(const std::filesystem::path& path, AudioClipAsset& out) {
+namespace {
+
+enum class SoundPart { Whole, Length };
+
+bool readSoundPart(const std::filesystem::path& path, SoundPart part, AudioClipAsset& out) {
     const std::string p = path.string();
     std::ifstream is;
     uint64_t payloadBytes = 0;
@@ -486,15 +508,29 @@ bool readAudioClip(const std::filesystem::path& path, AudioClipAsset& out) {
     uint64_t sampleCount = 0;
     std::vector<int16_t> samples;
     if (!r.raw(rate) || !r.raw(channels) || !r.raw(sampleCount)
-        || !r.bulk(samples, sampleCount) || r.left() != 0) {
+        || r.left() % sizeof(int16_t) != 0 || r.left() / sizeof(int16_t) != sampleCount
+        || (part == SoundPart::Whole && !r.bulk(samples, sampleCount))) {
         LOG_ERROR("Cooked sound '%s': its counts and its length disagree", p.c_str());
         return false;
     }
     Audio::Clip clip;
-    if (!isSound(Audio::Clip::make(rate, channels, std::move(samples), clip), "sound", path)) return false;
+    const std::string fault = part == SoundPart::Whole
+        ? Audio::Clip::make(rate, channels, std::move(samples), clip)
+        : Audio::Clip::makeUnheard(rate, channels, sampleCount, clip);
+    if (!isSound(fault, "sound", path)) return false;
 
     static_cast<Audio::Clip&>(out) = std::move(clip);
     return true;
+}
+
+} // namespace
+
+bool readAudioClip(const std::filesystem::path& path, AudioClipAsset& out) {
+    return readSoundPart(path, SoundPart::Whole, out);
+}
+
+bool readAudioClipLength(const std::filesystem::path& path, AudioClipAsset& out) {
+    return readSoundPart(path, SoundPart::Length, out);
 }
 
 bool writeFont(const std::filesystem::path& path, const FontAsset& font) {

@@ -10,7 +10,6 @@
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
 #include "io/asset/engine_assets.h"
-#include "io/whole_file_write.h"
 
 #include "harness/projects.h"
 #include "harness/scratch.h"
@@ -33,6 +32,7 @@ inline std::filesystem::path openCookingProject(const std::string& name = "proje
 /// Reopen the project as the runtime and the server do: no cook, and its table read again from disk.
 inline void openAsRuntime() {
     Engine::setCooker(nullptr);
+    Engine::AssetFolder::project().saveChanges();
     Engine::AssetFolder::project().open();
 }
 
@@ -52,14 +52,18 @@ inline int filesBeingCooked() {
     const std::string extension = folder.cookedFile(0).extension().string();
     int count = 0;
     for (const auto& entry : std::filesystem::directory_iterator(folder.cookedDir())) {
-        if (Engine::WholeFileWrite::isLeftover(entry.path(), extension)) ++count;
+        const std::string name = entry.path().filename().string();
+        if (entry.path().extension() == ".tmp" && name.find(extension + ".") != std::string::npos) ++count;
     }
     return count;
 }
 
-/// Cook a mesh of the open project with its lightmap coordinates, to the end.
+/// Cook a mesh of the open project with its lightmap coordinates, to the end, and save the table, as an editor's look does.
 inline bool unwrapped(const std::string& mesh) {
-    return Engine::Cook::cookUnwrapped(Engine::AssetFolder::project(), mesh, [] { return true; });
+    Engine::AssetFolder& folder = Engine::AssetFolder::project();
+    const bool made = Engine::Cook::cookUnwrapped(folder, mesh, [] { return true; });
+    folder.saveChanges();
+    return made;
 }
 
 /**

@@ -27,7 +27,7 @@ enum class Crosshair : uint8_t { Ticks, TicksAndDot, Dot, Ring };
 
 /// @p paint as the UI draws it, at @p opacity: the palette is the paint's in the world, and the UI blends in display space.
 inline glm::vec4 shownColor(const Palette& palette, PaintColor paint, float opacity = 1.0f) {
-    return glm::vec4(glm::convertLinearToSRGB(glm::vec3(palette.of(paint))), opacity);
+    return glm::vec4(glm::convertLinearToSRGB(palette.of(paint)), opacity);
 }
 
 /// Whole seconds left, rounded up, so the last second counts 1.

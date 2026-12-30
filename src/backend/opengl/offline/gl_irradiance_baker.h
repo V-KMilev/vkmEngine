@@ -26,22 +26,25 @@ namespace Vkm::OpenGL {
 
 namespace Vkm::Engine {
 
+class GLCaptureShadow;
 class GLIBL;
 class GLSceneCapture;
 struct LightData;
+struct ProbeFill;
 
 /**
  * @brief Bakes an irradiance volume, and lights it again when the lights or the sky change.
  *
  * What lights it is in docs/render/lighting-inside.md, "What a capture is lit by".
  *
- * A bake captures what each grid probe sees as surfels, not light (shaders/opengl/offline/irradiance/surfel.glsl), into the probe's tile of an atlas on the GPU. A compute pass (shaders/opengl/offline/irradiance/relight) lights the surfels and projects them to SH-L1, BOUNCES gathers, so a change of light never draws the scene again. The first gather judges each probe: one seeing the backs of surfaces over more than BACKFACE_LIMIT of its sphere is inside geometry, and a blend of its trusted neighbors replaces it after every gather (probeFillWeights). A volume with no trusted probe is not marked ready, and the global IBL stands in. The frame reads the last grid until a bake or a relight trades its own in whole.
+ * A bake captures what each grid probe sees as surfels, not light (shaders/opengl/offline/irradiance/surfel.glsl): it draws the probe with SURFEL_RAYS rays across a surfel, and a compute pass (shaders/opengl/offline/irradiance/fold) makes them the probe's tile of an atlas on the GPU. Another (shaders/opengl/offline/irradiance/relight) lights the surfels and projects them to SH-L1, BOUNCES gathers, so a change of light never draws the scene again. The first gather judges each probe: one seeing the backs of surfaces over more than BACKFACE_LIMIT of its sphere is inside geometry, and a blend of its trusted neighbors replaces it after every gather (probeFillWeights). It also tells how far each probe sees toward its neighbors, from which the bake finds the walls between them (probeWalls), and no look-up from then on takes light through one. A volume with no trusted probe is not marked ready, and the global IBL stands in. The frame reads the last grid until a bake or a relight trades its own in whole.
  *
  * update() decides each frame what is owed and begins it; the work is pieces of the captures' lane (next(), run()), a meter per phase. A piece binds its own camera, lights and shadow blocks, so the lane runs after the frame's draw. Owns the programs, the atlas and the scratch grids, so construct it where a GL context is current.
  */
 class GLIrradianceBaker {
     public:
-        static constexpr int FACE_SIZE = 16;  ///< Per-face surfel resolution.
+        static constexpr int FACE_SIZE   = 16;  ///< Per-face surfel resolution.
+        static constexpr int SURFEL_RAYS = 5;   ///< Rays across a surfel, odd so that one goes through its middle.
 
         // The words of the relight's light list, as shaders/opengl/offline/irradiance/relight reads them (RELIGHT_* there): each list a count and where it begins, for the directional lights, for those reaching out of the box, then one a cell.
         static constexpr int RELIGHT_DIRECTIONAL_HEAD = 0;
@@ -54,10 +57,16 @@ class GLIrradianceBaker {
          * @brief Compile the relight and fill programs, capturing through @p capture into @p volume, lit by @p ibl.
          *
          * @param capture Shared scene capture, owned by the backend and outliving this baker.
+         * @param shadow  The lights of its captures and what casts for them, which no other baker takes; the backend's, outliving this baker.
          * @param volume  The grid the frame reads, which a finished relight trades its own for (GLIrradianceVolume::swapGrid()); the backend's, outliving this baker.
          * @param ibl     The baked sky: lights the surfels and fills the background; the backend's, outliving this baker.
          */
-        GLIrradianceBaker(GLSceneCapture& capture, GLIrradianceVolume& volume, const GLIBL& ibl);
+        GLIrradianceBaker(
+            GLSceneCapture& capture,
+            GLCaptureShadow& shadow,
+            GLIrradianceVolume& volume,
+            const GLIBL& ibl
+        );
         ~GLIrradianceBaker();
 
         GLIrradianceBaker(const GLIrradianceBaker& other) = delete;
@@ -128,27 +137,28 @@ class GLIrradianceBaker {
         bool resting() const;
 
     private:
-        // The meters of the job's pieces (FrameJob::Piece::meter), each counted in probes but the last.
+        // The meters of the job's pieces (FrameJob::Piece::meter), each counted in probes but the last two.
         static constexpr uint8_t CAPTURE_METER = 0;  ///< Probes captured, as many a piece as it may take.
         static constexpr uint8_t GATHER_METER  = 1;  ///< A bake's gather, every probe.
         static constexpr uint8_t REPAIR_METER  = 2;  ///< The first gather's verdicts recorded and its grid repaired, every probe.
         static constexpr uint8_t RELIGHT_METER = 3;  ///< A relight's gather, every probe.
         static constexpr uint8_t MAKE_METER    = 4;  ///< Bytes of a target made, whole.
+        static constexpr uint8_t CUBE_METER    = 5;  ///< The cube of a lamp that casts drawn (GLLampCubes), a cube a piece.
 
-        /// Where a bake is.
+        /// Where a bake or a relight is.
         enum class Bake : uint8_t {
-            None,       ///< No bake is under way.
-            Capturing,  ///< Its targets made, then its probes' surfels.
-            Judging,    ///< Its first gather's verdicts on their way back.
-            Lighting,   ///< Its gathers after the first.
+            None,        ///< Neither is under way.
+            Capturing,   ///< A bake's targets made, then its probes' surfels, then its first gather.
+            Judging,     ///< That gather's verdicts on their way back.
+            Lighting,    ///< Its gathers after the first.
+            Relighting,  ///< A relight's gathers, from the surfels of the last bake.
         };
 
-        /// What the baker draws into besides the grid shown, sized by the bake's grid and kept between bakes, but for the depth.
+        /// What the baker draws into besides the grid shown, sized by the bake's grid and kept between bakes.
         enum class Target : uint8_t {
             Grids,     ///< m_scratch, all a relight may lack: the grid it traded for the one shown may be of another size.
             Verdicts,  ///< m_verdicts and m_verdictsBack.
-            Atlas,     ///< m_atlas.
-            Depth,     ///< m_captureDepth, made for the captures and let go of after them.
+            Atlas,     ///< m_atlas, with what a probe is drawn into.
         };
 
         /// Everything a bake depends on but the light: its box, its grid and the fixed world in its region.
@@ -176,48 +186,50 @@ class GLIrradianceBaker {
          */
         void beginBake(const IrradianceVolumeData& data);
 
-        /// Whether the baker's next piece is a relight's gather, with no bake under way: one is under way or due, and the grid shown is a bake's, whose surfels the atlas still holds.
-        bool relights() const { return m_volume.isReady() && (relighting() || m_relightDue); }
+        /// Whether a bake is under way, and not a relight.
+        bool baking() const { return m_bake != Bake::None && m_bake != Bake::Relighting; }
 
-        /**
-         * @brief Whether the volume as last seen is to be baked in play: never baked, or of something else and at rest since.
-         *
-         * False with no volume.
-         */
+        /// Whether a relight is due that can be taken: the grid shown is a bake's, whose surfels the atlas still holds.
+        bool needsRelight() const { return m_relightDue && m_volume.isReady(); }
+
+        /// Whether a relight has its turn in @p frame: behind the loading screen, only one that the world is owed.
+        bool relightsIn(const GLBakeFrame& frame) const { return !frame.covered || m_due == ArrivalDue::Taken; }
+
+        /// Takes the lights of @p frame for the gathers to come, which counts as following every change of light until now.
+        void setLight(const GLBakeFrame& frame);
+
+        /// Whether the last frame's world has a volume that play is to bake (CaptureSettle::isDue).
         bool needsBake() const;
 
         /**
-         * @brief Capture the bake's next probes, @p most at the most.
+         * @brief Capture the bake's next probes, @p most at the most, and after the last of them set the light of its gathers.
          *
-         * @param frame The frame: the geometry and lights to capture, and what the captures draw through.
+         * @param frame The frame: the geometry to capture, what the captures draw through, and the lights.
          * @param most  The probes it may capture.
          * @return The probes captured.
          */
         uint64_t capture(const GLBakeFrame& frame, uint64_t most);
 
-        /// Take the bake's first gather, once its last probe is in, under @p frame's lights, and send its verdicts back through a fence (Bake::Judging), so the frame does not wait for them.
+        /// Take the bake's first gather, once its last probe is in and its lamps' cubes are drawn, and send its verdicts back through a fence (Bake::Judging), so the frame does not wait for them.
         void firstGather(const GLBakeFrame& frame);
 
-        /// Clear probe @p cell's tile and capture the probe into it, the atlas's framebuffer bound.
+        /// Draw what probe @p cell sees, m_fbo bound, and make it the probe's tile of the atlas.
         void captureProbe(uint32_t cell);
 
-        /// Record the repair the first gather's verdicts call for, now they are back, repair that gather, and go on to the bake's other gathers (Bake::Lighting); with no probe trusted, leave the volume unbaked and end the bake.
+        /// Read the first gather's verdicts, now they are back, repair that gather, and go on to the bake's other gathers (Bake::Lighting); with no probe trusted, leave the volume unbaked and end the bake.
         void judge();
 
         /**
-         * @brief Take the next gather, under @p frame's lights and the sky as they are now, starting a relight when none is under way.
+         * @brief Take the next gather, under the lights of setLight() and the sky as it is now.
          *
          * Each gathers into the baker's own grids, repaired by the bake's verdicts. After the last the result is traded into the volume whole, and a bake's marks it baked. A relight keeps the volume's bakeId().
          *
-         * @param frame The frame: its lights and the shadowed sun's casters, and what they draw through.
+         * @param frame The frame: the sun's casters, and what they draw through.
          */
         void gatherNext(const GLBakeFrame& frame);
 
         /// Free the atlas and every grid once the scene has no volume: one added again bakes anew.
         void release();
-
-        /// Whether a relight, or a bake's lighting, has gathers left to take.
-        bool relighting() const { return m_nextBounce > 0; }
 
         /// The first target missing or not of the size the last bake begun needs, for the next piece to make; none once all fit.
         std::optional<Target> unmade() const;
@@ -228,7 +240,7 @@ class GLIrradianceBaker {
         /// Make @p target at that size, in place of what there was.
         void make(Target target);
 
-        /// The surfel atlas's width and height, and its captures' depth's: a tile a probe, m_tilesPerRow a row.
+        /// The surfel atlas's width and height: a tile a probe, m_tilesPerRow a row.
         glm::uvec2 atlasSize() const;
 
         /**
@@ -236,10 +248,11 @@ class GLIrradianceBaker {
          *
          * Each probe's verdict rides in sh0's alpha. The grids alternate, gather 0 in the first.
          *
+         * @param frame  The frame: the strength of its sky.
          * @param bounce Which gather: the first lights the surfels inside the box by nothing.
          * @param data   The volume's world box + grid resolution.
          */
-        void gather(int bounce, const IrradianceVolumeData& data);
+        void gather(const GLBakeFrame& frame, int bounce, const IrradianceVolumeData& data);
 
         /**
          * @brief Replace @p grid's refused probes by the bake's blends of trusted ones.
@@ -262,7 +275,7 @@ class GLIrradianceBaker {
          *
          * A surfel reads the directional lights and the lights listed for its cell, or, outside the box, those reaching out of it. The lists hold indices into the capture's light upload, in order, and a cell keeps every light that reaches it.
          *
-         * @param frame The frame: its lights, and the streaming memory that carries the lists, which a relight under a moving sun makes every frame.
+         * @param frame The frame: the streaming memory that carries the lists, which every gather makes anew.
          * @param data  The volume's world box + grid resolution.
          */
         void listLights(const GLBakeFrame& frame, const IrradianceVolumeData& data);
@@ -277,28 +290,33 @@ class GLIrradianceBaker {
         void packLights(uint32_t cells);
 
         /**
-         * @brief Record the repair the first gather's verdicts call for, now they are back.
+         * @brief Find what the first gather's verdicts call for, now they are back: the walls between the probes, which the bake's grids then keep, and the repair of the refused ones.
          *
          * @param data The volume's grid resolution.
-         * @return How many probes were refused.
+         * @return How many probes were refused. When all were, nothing is found.
          */
-        uint32_t recordRepair(const IrradianceVolumeData& data);
+        uint32_t readVerdicts(const IrradianceVolumeData& data);
+
+        /// Record @p fills in m_repair as shaders/opengl/offline/irradiance/fill reads them.
+        void recordRepair(const std::vector<ProbeFill>& fills);
 
     private:
+        Vkm::OpenGL::ComputeShader m_fold;     ///< A probe's rays -> its surfels.
         Vkm::OpenGL::ComputeShader m_relight;  ///< Surfels -> SH-L1 coefficients + the probe's verdict.
         Vkm::OpenGL::ComputeShader m_fill;     ///< Refused probes -> blends of trusted ones.
 
-        std::unique_ptr<Vkm::OpenGL::Texture> m_atlas;             ///< Every probe's surfels, a tile each.
-        std::unique_ptr<Vkm::OpenGL::Texture> m_captureDepth;      ///< The depth its captures draw with, as large, while they are under way.
+        std::unique_ptr<Vkm::OpenGL::Texture> m_atlas;            ///< Every probe's surfels, a tile each.
+        std::unique_ptr<Vkm::OpenGL::Texture> m_rays;             ///< What the rays of the probe last drawn see, its six faces side by side.
+        std::unique_ptr<Vkm::OpenGL::Texture> m_raysDepth;
         Vkm::OpenGL::FrameBuffer              m_fbo{"irradiance_baker.fbo"};
-        uint32_t                              m_tilesPerRow = 0;   ///< Probe tiles across the atlas.
+        uint32_t                              m_tilesPerRow = 0;  ///< Probe tiles across the atlas.
 
         IrradianceVolumeData m_baking;                 ///< The box and grid of the bake under way, or of the last, which the atlas holds and a relight lights.
         uint32_t             m_cells    = 0;           ///< Its probes.
         uint32_t             m_captured = 0;           ///< Of them, captured.
         Bake                 m_bake     = Bake::None;
 
-        std::unique_ptr<Vkm::OpenGL::Buffer>         m_verdicts;            ///< Each probe's last verdict, 1 trusted (VerdictBlock).
+        std::unique_ptr<Vkm::OpenGL::Buffer>         m_verdicts;            ///< Each probe's last verdict (VerdictBlock).
         std::unique_ptr<Vkm::OpenGL::ReadbackBuffer> m_verdictsBack;        ///< The first gather's, on their way to the CPU.
         bool                                         m_verdictsIn = false;  ///< Whether they have landed, kept as ReadbackBuffer::arrived() says so once and the repair may run frames later.
 
@@ -312,16 +330,17 @@ class GLIrradianceBaker {
         std::vector<uint32_t>                      m_cellFill;     ///< Per cell, lights written.
 
         GLIrradianceVolume m_scratch[2];      ///< The gathers' grids, in turn: the last becomes the frame's.
-        int                m_nextBounce = 0;  ///< The next gather; 0 when none is under way.
+        int                m_nextBounce = 0;  ///< The gather that gatherNext() takes next.
 
         bool                     m_asked      = false;             ///< Whether the last frame's world has a volume.
         std::optional<Signature> m_bakedFrom;                      ///< What the last bake begun is made from; none before the first, and once it is let go of.
         CaptureSettle<Signature> m_wanted;                         ///< What the frames would bake the volume from.
-        FollowedLight            m_light;                          ///< The last bake or relight begun's.
-        bool                     m_relightDue = false;             ///< Whether that changed since the last bake or relight began.
+        FollowedLight            m_light;                          ///< What the last gathers were lit by, and what lights the volume now.
+        bool                     m_relightDue = false;             ///< Whether that changed since a bake or a relight last took its lights.
         ArrivalDue               m_due        = ArrivalDue::None;  ///< What the world that came up behind the loading screen is owed.
 
-        GLSceneCapture&     m_capture;  ///< Scene -> the surfel tiles; its shadowed sun's map lights them.
+        GLSceneCapture&     m_capture;  ///< Scene -> the surfel tiles.
+        GLCaptureShadow&    m_shadow;   ///< What the gathers are lit by.
         GLIrradianceVolume& m_volume;   ///< The grid the frame reads, the backend's.
         const GLIBL&        m_ibl;      ///< The sky the surfels are lit by and see.
 };

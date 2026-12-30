@@ -17,11 +17,10 @@ const AssetUsers::Kind& AssetUsers::of(const EditorCoreContext& ec, AssetType ty
     const CommandStack& history = ec.state.document.commands;
     const WorldStamp now = WorldStamp::of(scene, history, resources);
     const bool moved      = m_made && *m_made != now && settled(history, ec.play.isPlaying());
-    const bool otherWorld = m_made && (m_made->world != now.world || m_graph != resources.epoch());
+    const bool otherWorld = m_made && m_made->world != now.world;
     if (!m_made || moved || otherWorld) {
         work(scene, resources);
-        m_made  = now;
-        m_graph = resources.epoch();
+        m_made = now;
     }
     return m_kinds[static_cast<size_t>(type)];
 }

@@ -59,7 +59,7 @@ class Command {
         /**
          * @brief The name that the Undo and Redo entries show.
          *
-         * @return A literal, or another text that outlives the command.
+         * @return A text that is there for as long as the command.
          */
         virtual const char* label() const = 0;
 
@@ -95,14 +95,6 @@ class Command {
          * @return True when this step took it.
          */
         virtual bool tryMerge(Command& incoming) { return false; }
-
-        /**
-         * @brief Whether undoing or redoing this step would act on @p entity.
-         *
-         * @param entity The entity.
-         * @return True when it would.
-         */
-        virtual bool addresses(EntityId entity) const { return false; }
 
         /**
          * @brief Whether the step puts a part of a prefab instance, or a component of it, back whole, as it was when the step was made.

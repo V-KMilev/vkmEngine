@@ -10,6 +10,7 @@
 #include <imgui.h>
 
 #include "session/play_session.h"
+#include "ui/style/editor_tips.h"
 #include "undo/component_edit.h"
 #include "core/frame_context.h"
 #include "ecs/component/scene/hierarchy.h"
@@ -23,6 +24,7 @@
 #include "io/scene/prefab.h"
 #include "ecs/prefab_instances.h"
 #include "resource/resource_manager.h"
+#include "search.h"
 #include "ui/style/editor_icons.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/fields.h"
@@ -34,6 +36,7 @@
 #include "actions/edit_actions.h"
 #include "ui/create_menu.h"
 #include "ui/number_text.h"
+#include "ui/value_widgets.h"
 #include "actions/component_actions.h"
 #include "ui/asset/asset_drag.h"
 #include "overlays/asset_drop.h"
@@ -42,8 +45,7 @@ namespace Vkm::Engine {
 
 namespace {
 
-constexpr const char* ENTITY_DRAG = "VKM_ENTITY";  ///< The payload is the row's EntityId.
-constexpr const char* ROW_MENU    = "##RowMenu";
+constexpr const char* ROW_MENU = "##RowMenu";
 
 // A selected row takes the whole selection with it.
 std::vector<EntityId> movedWith(const Scene& scene, const EditorState& state, EntityId row) {
@@ -363,15 +365,15 @@ void HierarchyPanel::drawEntityNode(EditorContext& ec, EntityId entity, int dept
         return;
     }
 
-    const bool fromPrefab = static_cast<bool>(Prefab::instanceRootOf(scene, entity));
-    const bool open       = hasChildren && state.document.openRows.count(entity.slot()) != 0;
+    const bool open = hasChildren && state.document.openRows.count(entity.slot()) != 0;
     char rowId[16];
     std::snprintf(rowId, sizeof(rowId), "%u", entity.slot());
     ListRow shown{rowId, entityIconKind(scene, entity), name, state.document.selection.contains(entity)};
     shown.depth       = depth;
     shown.hasChildren = hasChildren;
     shown.open        = open;
-    shown.linked      = fromPrefab;
+    shown.linked      = Prefab::isPrefabOwned(scene, entity);
+    shown.added       = node && Prefab::isPrefabOwned(scene, node->parent()) && !Prefab::isPrefabPart(scene, entity);
     const ListRowResult row = listRow(shown);
     if (row.toggled) {
         if (open) state.document.openRows.erase(entity.slot());
@@ -505,21 +507,13 @@ void HierarchyPanel::drawEntityContextMenu(EditorContext& ec, EntityId entity) {
     ImGui::Separator();
 
     if (ImGui::MenuItem("Rename", ImGui::GetKeyName(RENAME_KEY))) beginRename(entity, ctxName);
-    // An instance is built again from the prefab's file, so a child added here would be lost.
-    if (Prefab::instanceRootOf(scene, entity)) {
-        ImGui::BeginDisabled();
-        ImGui::MenuItem("Create Child");
-        ImGui::EndDisabled();
-        ImGui::SetItemTooltip("A prefab instance is built from its prefab; Unpack it to add to it");
-    } else {
-        CreateMenu::draw(m_create, ec, entity);
-    }
+    CreateMenu::draw(m_create, ec, entity);
     commandItem(ec, "Copy", EditorCommand::CopyEntity);
     commandItem(ec, "Paste", EditorCommand::PasteEntity);
     commandItem(ec, "Duplicate", EditorCommand::Duplicate);
     commandItem(ec, "Delete", EditorCommand::DeleteEntity);
     commandItem(ec, "Save as Prefab", EditorCommand::SaveAsPrefab);
-    if (ec.play.isPlaying()) ImGui::SetItemTooltip("Stop the play session to save a prefab");
+    if (ec.play.isPlaying()) itemTip("Stop the play session to save a prefab");
     commandItem(ec, "Group", EditorCommand::GroupSelection);
     if (canRun(ec, EditorCommand::Unparent)) commandItem(ec, "Unparent", EditorCommand::Unparent);
 }

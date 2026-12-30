@@ -14,7 +14,6 @@
 #include "gl_screen_triangle.h"
 
 #include "asset/gl_asset_mirror.h"
-#include "asset/gl_texture_conversion.h"
 #include "pass/gl_frame_context.h"
 #include "storage/gl_target.h"
 #include "pass/post/gl_bloom_pass.h"
@@ -25,19 +24,6 @@
 #include "system/render/render_view.h"
 
 namespace Vkm::Engine {
-
-namespace {
-
-// A strip stored in blocks has lost the texels a table is read by.
-bool storesBlocks(GLenum format) {
-    for (uint8_t i = 0; i < static_cast<uint8_t>(TextureInternalFormat::Count); ++i) {
-        const auto stored = static_cast<TextureInternalFormat>(i);
-        if (isCompressedFormat(stored) && toGLenum(stored) == format) return true;
-    }
-    return false;
-}
-
-} // namespace
 
 GLCompositePass::GLCompositePass()
     : m_shader("post/composite") {}
@@ -52,24 +38,14 @@ bool GLCompositePass::gradingUsable(const GLFrameContext& ctx) {
 
     // The project's to mend, as a splash image is; until then the frame goes ungraded.
     const Vkm::OpenGL::TextureShape& strip = ctx.mirror.getTexture(ctx.view.grading)->place().page->shape();
-    const std::string& name = ctx.view.settings->gradingLut;
-    m_gradingUsable = false;
-    if (RenderSettings::gradingLutSize(strip.width, strip.height) == 0) {
+    m_gradingUsable = RenderSettings::gradingLutSize(strip.width, strip.height) != 0;
+    if (!m_gradingUsable) {
         const std::string shape = std::to_string(strip.width) + " by " + std::to_string(strip.height);
         reportError(
             "Project",
-            name,
+            ctx.view.settings->gradingLut,
             "is " + shape + ", not a strip of N squares N texels on a side; the frame is not graded"
         );
-    } else if (storesBlocks(strip.format)) {
-        reportError(
-            "Project",
-            name,
-            "is compressed, which loses the texels a table is read by: its .import must say "
-            "\"filter\": \"nearest\" and \"mips\": false; the frame is not graded"
-        );
-    } else {
-        m_gradingUsable = true;
     }
     return m_gradingUsable;
 }
@@ -112,7 +88,7 @@ void GLCompositePass::execute(GLFrameContext& ctx) {
         ctx.sceneHDR.bindTexture(GLTarget::Attachment::Depth, GLBindings::PostTextureSlots::SCENE_DEPTH);
         ctx.sceneHDR.bindTexture(GLTarget::Attachment::GBuffer, GLBindings::PostTextureSlots::SCENE_GBUFFER);
         bindAO(ctx, m_shader);
-        bindFog(ctx, m_shader);
+        bindFog(ctx).set(m_shader);
     }
 
     ctx.screenTri.draw();

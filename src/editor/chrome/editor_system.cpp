@@ -40,6 +40,7 @@
 #include "ui/style/editor_style.h"
 #include "ui/editor_dialogs.h"
 #include "ui/style/editor_icons.h"
+#include "ui/widgets/links.h"
 #include "vkm_platform/window/window.h"
 #include "system/audio/audio_system.h"
 #include "view/camera_controller_system.h"
@@ -52,6 +53,7 @@
 #include "system/script/module/script_module.h"
 #include "io/project/roots.h"
 #include "session/project/project_controller.h"
+#include "overlays/faint_screens.h"
 #include "overlays/overlay_strip.h"
 #include "terrain_tool.h"
 #include "overlays/viewport_notices.h"
@@ -116,6 +118,7 @@ EditorSystem::EditorSystem(
     , m_play(m_session, audioSystem)
     , m_session(cameraController, behaviorSystem)
     , m_scripts(scriptModule)
+    , m_agents([this](const nlohmann::json& event) { return m_chat.hear(event); })
 {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -133,6 +136,7 @@ EditorSystem::EditorSystem(
     io.IniFilename = s_iniPath.empty() ? nullptr : s_iniPath.c_str();
     // Without this, ImGui writes a log file into the working directory.
     io.LogFilename = nullptr;
+    openLinksAside();
 
     buildEditorFonts();
     // init() loads the user's settings later, so only the display's scale counts here.
@@ -245,19 +249,11 @@ CameraControllerSystem::Stance stanceFor(const EditorCoreContext& ec) {
     return ec.opening ? Stance::Still : Stance::Flies;
 }
 
-void forwardIf(std::optional<EditorWindow> asked, EditorWindow window) {
-    if (asked == window) ImGui::SetNextWindowFocus();
-}
-
 // The caller must end it, whatever this returns. It does not take the focus, so a group of tabs that is shown again opens on the tab chosen last.
-bool beginPanel(const char* name, ImVec2 padding) {
-    // ImGui draws the tab of a docked window in the text color that was set at its Begin.
-    const ImGuiWindow* window = ImGui::FindWindowByName(name);
-    const ImGuiDockNode* node = window ? window->DockNode : nullptr;
-    const bool behind = node && node->VisibleWindow && node->VisibleWindow != window;
-
+bool beginPanel(const char* name, ImVec2 padding, const ImVec4& ink) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, padding);
-    ImGui::PushStyleColor(ImGuiCol_Text, behind ? EditorStyle::TEXT_LABEL : EditorStyle::TEXT);
+    // ImGui draws the tab of a docked window in the text color that was set at its Begin.
+    ImGui::PushStyleColor(ImGuiCol_Text, ink);
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing;
     const bool showing = beginTitledWindow(name, nullptr, flags);
     ImGui::PopStyleColor();
@@ -265,16 +261,13 @@ bool beginPanel(const char* name, ImVec2 padding) {
     return showing;
 }
 
+// While another tab is in front of it, one that waits for the person has its name in color.
 template<typename Draw>
-void drawPanel(
-    EditorWindow window,
-    const char* name,
-    ImVec2 padding,
-    std::optional<EditorWindow> forward,
-    Draw&& draw
-) {
-    forwardIf(forward, window);
-    if (beginPanel(name, padding)) draw();
+void drawPanel(Shell& shell, EditorWindow window, const char* name, ImVec2 padding, Draw&& draw, bool waits = false) {
+    const bool behind = isBehind(name);
+    shell.behind.set(static_cast<size_t>(window), behind);
+    const ImVec4& ink = !behind ? EditorStyle::TEXT : waits ? EditorStyle::ACCENT : EditorStyle::TEXT_LABEL;
+    if (beginPanel(name, padding, ink)) draw();
     ImGui::End();
 }
 
@@ -296,7 +289,7 @@ void setImGuiInput(const InputOwnership& input, const Platform::Window& window) 
     ImGuiConfigFlags& flags = ImGui::GetIO().ConfigFlags;
     setFlag(flags, ImGuiConfigFlags_NoMouse, input.pointer == PointerOwner::Captured);
     setFlag(flags, ImGuiConfigFlags_NavEnableKeyboard, !input.gameHasKeyboard());
-    setFlag(flags, ImGuiConfigFlags_ViewportsEnable, window.mode() != Platform::WindowMode::Fullscreen);
+    setFlag(flags, ImGuiConfigFlags_ViewportsEnable, window.mode() == Platform::WindowMode::Windowed);
     setFlag(flags, ImGuiConfigFlags_NoMouseCursorChange, window.cursorMode() != Platform::CursorMode::Normal);
 }
 
@@ -319,12 +312,14 @@ EditorContext EditorSystem::beginFrame(FrameContext& ctx) {
     EditorContext ec = makeContext(ctx);
     serviceFrame(ec);
     m_state.shell.changes.resolve(ec, m_scriptModule);
-    m_previews.follow(ctx.resources.epoch());
+    m_previews.follow(Roots::projectRoot());
     m_previews.onFrameBegin(ctx.work, m_state.document.commands, m_play.isPlaying());
     m_play.update(ctx);
 
     ec.opening = worldOpens(ctx, coverInView(ctx));
     m_activity.follow(ctx, m_state.project.cook->unwrapsLeft());
+    m_agents.update(ec, m_build);
+    m_chat.update(ec, m_agents.port());
     return ec;
 }
 
@@ -417,7 +412,7 @@ InputSignals EditorSystem::inputSignals(const FrameContext& ctx) const {
         signals.viewportHovered = !signals.popupOpen;
     }
     signals.gameUIHovered  = ctx.ui && ctx.ui->pointerTarget;
-    signals.cursorCaptured = ctx.cursor.shown() == Platform::CursorMode::Disabled;
+    signals.cursorCaptured = !ctx.chrome.hands && ctx.cursor.shown() == Platform::CursorMode::Disabled;
     signals.playing        = m_play.isPlaying();
     signals.ejected        = m_play.isEjected();
     signals.typing         = ImGui::GetIO().WantTextInput;
@@ -465,14 +460,18 @@ void EditorSystem::publishChrome(EditorContext& ec) {
     HostChrome::EffectPreview& fx = chrome.effectPreview;
     fx         = m_state.document.effects;
     fx.playing = fx.playing && !m_play.isPlaying();
-    if (fx.playing && !fx.all) fx.roots = m_state.document.selection.entities();
-    chrome.display = displayedView(m_state.project.display, ec.input.gameHasViewport());
+    if (fx.playing) fx.roots = m_state.document.selection.entities();
+    chrome.display = ec.pictured != Pictured::Nothing ? HostChrome::Display{} : displayedView(m_state.project.display, ec.input.gameHasViewport());
     // The roots only. HierarchySystem marks their subtrees.
     chrome.hiddenInView = m_state.document.hiddenInView;
+    // The player sees every screen in full. So does the author while the game has the view or the editor is hidden, and an agent in its picture.
+    const bool editing = m_state.shell.editorVisible && !ec.input.gameHasViewport() && ec.pictured == Pictured::Nothing;
+    chrome.faintScreens = editing ? faintScreens(ctx.scene, m_state) : std::vector<EntityId>{};
 
-    chrome.capturePointer  = ec.input.hostOwnsPointer();
-    chrome.captureKeyboard = ec.input.hostOwnsKeyboard();
-    chrome.viewTaken       = m_play.isEjected();
+    // An agent that plays has a pointer and keys of its own, wherever the person's are.
+    chrome.capturePointer  = !chrome.hands && ec.input.hostOwnsPointer();
+    chrome.captureKeyboard = !chrome.hands && ec.input.hostOwnsKeyboard();
+    chrome.viewTaken       = m_play.isEjected() || ec.pictured == Pictured::Place;
     m_cameraController.setCapture(ec.input.panelsOwnPointer(), ec.input.panelsOwnKeyboard());
 }
 
@@ -520,14 +519,15 @@ void EditorSystem::drawShown(EditorContext& ec) {
     runEditorKeys(ec, isPressed);
     const bool workspace = drawRootWindow(ec);
 
-    // Taken before any window begins, so that the window asked for comes to the front in this frame.
-    const std::optional<EditorWindow> forward = m_state.shell.requests.consume<EditorWindow>();
+    // Taken before any window begins, so that the window asked for is drawn in this frame.
+    const std::optional<EditorWindow> asked = m_state.shell.requests.consume<EditorWindow>();
     // Without the dockspace in this frame, ImGui would undock the panels.
-    if (workspace) drawPanels(ec, forward);
+    if (workspace) drawPanels(ec);
     // Some toasts say that something has ended, such as "Opened", which is true only when the world is there.
     if (!ec.opening) drawToasts(ec);
     if (!workspace) drawRunWindow();
-    drawFloatingWindows(ec, forward);
+    drawFloatingWindows(ec);
+    focusWindows(asked);
 }
 
 bool EditorSystem::drawRootWindow(EditorContext& ec) {
@@ -614,12 +614,12 @@ void EditorSystem::drawWorkspace(EditorContext& ec) {
     ImGui::SetCursorScreenPos(ImVec2(corner.x, corner.y + size.y));
     {
         PROFILE_SCOPE("Panel/StatusBar");
-        EditorStatusBar::draw(ec, m_console, m_activity);
+        EditorStatusBar::draw(ec, m_console, m_activity, m_agents);
     }
     ImGui::PopStyleVar();
 }
 
-void EditorSystem::drawPanels(EditorContext& ec, std::optional<EditorWindow> forward) {
+void EditorSystem::drawPanels(EditorContext& ec) {
     // The highlight of a row in the Hierarchy comes close to the panel's edge.
     const ImVec2 sidePad(EditorStyle::px(EditorStyle::ROW_INSET), EditorStyle::px(EditorStyle::PAD));
     const ImVec2 panelPad(EditorStyle::px(EditorStyle::TITLE_INSET), EditorStyle::px(EditorStyle::PAD));
@@ -630,21 +630,21 @@ void EditorSystem::drawPanels(EditorContext& ec, std::optional<EditorWindow> for
     followTerrainSelection(m_state, ec.frame.scene);
 
     if (shown.showHierarchy) {
-        drawPanel(EditorWindow::Hierarchy, HIERARCHY_WINDOW, sidePad, forward, [&] {
+        drawPanel(m_state.shell, EditorWindow::Hierarchy, HIERARCHY_WINDOW, sidePad, [&] {
             PROFILE_SCOPE("Panel/Hierarchy");
             windows.hierarchy.draw(ec);
         });
     }
     drawViewport(ec);
     if (shown.showInspector) {
-        drawPanel(EditorWindow::Inspector, INSPECTOR_WINDOW, panelPad, forward, [&] {
+        drawPanel(m_state.shell, EditorWindow::Inspector, INSPECTOR_WINDOW, panelPad, [&] {
             PROFILE_SCOPE("Panel/Inspector");
             windows.inspector.draw(ec);
         });
     }
-    drawAssetWindow(ec, forward);
+    drawAssetWindow(ec);
     if (shown.showTerrain) {
-        drawPanel(EditorWindow::Terrain, TERRAIN_WINDOW, panelPad, forward, [&] {
+        drawPanel(m_state.shell, EditorWindow::Terrain, TERRAIN_WINDOW, panelPad, [&] {
             PROFILE_SCOPE("Panel/Terrain");
             // While another world opens, the terrain in the scene still belongs to the old one.
             ImGui::BeginDisabled(ec.opening);
@@ -652,51 +652,52 @@ void EditorSystem::drawPanels(EditorContext& ec, std::optional<EditorWindow> for
             ImGui::EndDisabled();
         });
     }
-    drawRenderSettings(ec, panelPad, forward);
-    drawBottomRow(ec, panelPad, forward);
-    leadFocusWithView();
+    drawRenderSettings(ec, panelPad);
+    if (shown.showChat) {
+        // A layout from before this window was there has no place for it.
+        const ImGuiWindow* inspector = ImGui::FindWindowByName(INSPECTOR_WINDOW);
+        if (inspector) ImGui::SetNextWindowDockID(inspector->DockId, ImGuiCond_FirstUseEver);
+        drawPanel(m_state.shell, EditorWindow::Chat, CHAT_WINDOW, panelPad, [&] {
+            PROFILE_SCOPE("Panel/Chat");
+            m_chatPanel.draw(m_state, m_chat);
+        }, m_chat.waitsForPerson());
+    }
+    drawBottomRow(ec, panelPad);
 }
 
-void EditorSystem::drawAssetWindow(EditorContext& ec, std::optional<EditorWindow>& forward) {
+void EditorSystem::drawAssetWindow(EditorContext& ec) {
     AssetEditors& editors = ProjectWindows::of(m_state.project).assetEditors;
-    if (const std::optional<AssetToEdit> asked = m_state.shell.requests.consume<AssetToEdit>()) {
-        if (editors.open(asked->type, asked->key, ec.frame.resources)) {
-            forward = EditorWindow::AssetWindow;
-        }
-    }
+    const std::optional<AssetToEdit> asked = m_state.shell.requests.consume<AssetToEdit>();
+    const bool opened = asked && editors.open(asked->type, asked->key, ec.frame.resources);
     PROFILE_SCOPE("Panel/AssetEditors");
-    editors.draw(ec, forward == EditorWindow::AssetWindow);
+    editors.draw(ec, opened);
     m_previewHovered = ec.previewHovered;
 }
 
-void EditorSystem::drawRenderSettings(
-    EditorContext& ec,
-    ImVec2 padding,
-    std::optional<EditorWindow> forward
-) {
+void EditorSystem::drawRenderSettings(EditorContext& ec, ImVec2 padding) {
     if (!m_state.person.panels.showRenderSettings) {
         // A previewed tier ends with its panel; in play the choices are the player's.
         if (!m_play.isPlaying()) ec.frame.player.reset();
         return;
     }
-    drawPanel(EditorWindow::RenderSettings, RENDER_SETTINGS_WINDOW, padding, forward, [&] {
+    drawPanel(m_state.shell, EditorWindow::RenderSettings, RENDER_SETTINGS_WINDOW, padding, [&] {
         PROFILE_SCOPE("Panel/RenderSettings");
         ProjectWindows::of(m_state.project).renderSettings.draw(ec, m_play.isPlaying());
     });
 }
 
-void EditorSystem::drawBottomRow(EditorContext& ec, ImVec2 padding, std::optional<EditorWindow> forward) {
+void EditorSystem::drawBottomRow(EditorContext& ec, ImVec2 padding) {
     if (const std::optional<ConsoleView> view = m_state.shell.requests.consume<ConsoleView>()) {
         m_console.show(*view);
     }
     if (!m_state.person.panels.showAssets) return;
 
     ProjectWindows& windows = ProjectWindows::of(m_state.project);
-    drawPanel(EditorWindow::Assets, ASSETS_WINDOW, padding, forward, [&] {
+    drawPanel(m_state.shell, EditorWindow::Assets, ASSETS_WINDOW, padding, [&] {
         PROFILE_SCOPE("Panel/AssetBrowser");
         windows.assetBrowser.draw(ec);
     });
-    drawPanel(EditorWindow::Animation, ANIMATION_WINDOW, padding, forward, [&] {
+    drawPanel(m_state.shell, EditorWindow::Animation, ANIMATION_WINDOW, padding, [&] {
         PROFILE_SCOPE("Panel/Animation");
         windows.animation.draw(ec);
     });
@@ -705,16 +706,10 @@ void EditorSystem::drawBottomRow(EditorContext& ec, ImVec2 padding, std::optiona
     char console[48];
     if (errors > 0) snprintf(console, sizeof(console), "Console (%zu)%s", errors, CONSOLE_WINDOW);
     else            snprintf(console, sizeof(console), "Console%s", CONSOLE_WINDOW);
-    drawPanel(EditorWindow::Console, console, padding, forward, [&] {
+    drawPanel(m_state.shell, EditorWindow::Console, console, padding, [&] {
         m_console.draw(ec.frame.errors, m_build);
         m_consoleKeys = m_console.ownsKeys();
     });
-}
-
-void EditorSystem::leadFocusWithView() {
-    if (m_viewLeads) return;
-    if (ImGuiWindow* view = ImGui::FindWindowByName(VIEWPORT_WINDOW)) ImGui::FocusWindow(view);
-    m_viewLeads = true;
 }
 
 void EditorSystem::drawViewport(EditorContext& ec) {
@@ -753,6 +748,8 @@ void EditorSystem::drawViewport(EditorContext& ec) {
             ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows),
             ec.input
         );
+        // A field or the terminal would keep the keys that fly.
+        if (m_cameraController.isNavigating()) ImGui::SetWindowFocus();
 
         // The toasts still need the top of the view.
         if (ec.opening) ec.viewportHead = ViewportNotices(ec).head();
@@ -777,7 +774,7 @@ void EditorSystem::drawViewOverlays(EditorContext& ec) {
     const bool axesFit = vpSize.x >= needWidth && vpSize.y >= needHeight;
     m_navigationAxes.draw(ec, axesFit && m_cameraController.isActive());
     // The engine draws the gizmo shapes in the next frame. The markers, which can be clicked, are drawn here.
-    m_gizmoOverlay.showWorldGizmos(ec, true);
+    m_gizmoOverlay.showWorldGizmos(ec, ec.pictured == Pictured::Nothing);
     m_gizmoOverlay.markers().draw(ec);
     m_gizmoOverlay.drawTransformGizmo(ec);
     m_gizmoOverlay.drawUIRectTool(ec);
@@ -827,19 +824,17 @@ void EditorSystem::drawRunWindow() {
     ImGui::End();
 }
 
-void EditorSystem::drawFloatingWindows(EditorContext& ec, std::optional<EditorWindow> forward) {
+void EditorSystem::drawFloatingWindows(EditorContext& ec) {
     if (const std::optional<PreferencesPage> page = m_state.shell.requests.consume<PreferencesPage>()) {
         m_preferences.show(*page);
     }
     const Panels& shown = m_state.person.panels;
     if (shown.showPreferences) {
         PROFILE_SCOPE("Panel/Preferences");
-        forwardIf(forward, EditorWindow::Preferences);
         m_preferences.draw(ec);
     }
     if (shown.showProjectSettings && m_state.project.open) {
         PROFILE_SCOPE("Panel/ProjectSettings");
-        forwardIf(forward, EditorWindow::ProjectSettings);
         ProjectSettingsPanel& settings = ProjectWindows::of(m_state.project).projectSettings;
         settings.draw(ec);
         m_bindingAction = settings.isListening();
@@ -848,7 +843,7 @@ void EditorSystem::drawFloatingWindows(EditorContext& ec, std::optional<EditorWi
 
 void EditorSystem::endFrame(EditorContext& ec) {
     // A drag of the gizmo holds the mouse button without an active ImGui item, and a slider changed with the keyboard is active without a mouse button.
-    if (!ImGui::IsAnyMouseDown() && !ImGui::IsAnyItemActive()) m_state.document.commands.endGesture();
+    if (!ImGui::IsAnyMouseDown()) m_state.document.commands.followWidget(ImGui::GetActiveID());
     m_state.shell.changes.pauseGameForChange(ec.frame, m_state, m_play);
 }
 

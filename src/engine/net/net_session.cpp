@@ -22,6 +22,7 @@
 #include "ecs/component/net/net_spawn.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/scene/transform.h"
+#include "ecs/hierarchy_operations.h"
 #include "ecs/prefab_instances.h"
 #include "ecs/scene.h"
 #include "input/input_command.h"
@@ -86,10 +87,11 @@ const char* toString(NetEnd ending) {
         case NetEnd::NoSocket:        return "could not open a socket";
         case NetEnd::NoAnswer:        return "the server did not answer";
         case NetEnd::Full:            return "the server is full";
-        case NetEnd::Declined:        return "the game declined the connection";
+        case NetEnd::Declined:        return "the game has no place for this player";
         case NetEnd::OtherBuild:      return "the server runs another version of the game";
         case NetEnd::ServerClosed:    return "the server closed the game";
         case NetEnd::ServerSilent:    return "the server stopped answering";
+        case NetEnd::GivenUp:         return "the server does not have this game any more: it was silent for too long, or the server was started again";
         case NetEnd::BadWelcome:      return "the server's welcome did not say who this end is";
         case NetEnd::BadWorld:        return "the server named a world this end will not open";
         case NetEnd::WorldFailed:     return "the server's scene did not load here";
@@ -134,6 +136,8 @@ struct NetSession::Impl {
     float sendAccumulator = 1.0f;   ///< Real seconds counted toward the next send. Full at the start, so the first send goes at once.
     float stateLogSeconds = 0.0f;   ///< Real seconds since the session's state was last logged.
     bool  tickOpen        = false;  ///< True from beginTick() or beginReplayTick() to endTick(), when a client's worldTime() is that of the command it runs.
+
+    double ahead = 0.0;  ///< By how many ticks the server's clock ran before this end's as they last ticked together. The world goes on by it once the client is gone.
 
     uint32_t rewindDepth = 0;  ///< How many Rewind scopes are open. Only the outermost moves anything.
     EntityId rewoundFor;       ///< The shooter of the open scope.
@@ -395,8 +399,7 @@ uint32_t NetSession::slotOf(const Scene& scene, EntityId entity) const {
     const uint32_t slot = m_impl->names.slotOf(scene, entity);
     if (slot != 0 || m_impl->client() || !scene.isAlive(entity)) return slot;
     // Not netSilence(), as a server tells of a shared prefab's root also when that is a static body.
-    const bool own = runsAtEachEnd(scene, entity) || Prefab::isInsideInstance(scene, entity);
-    return own ? 0 : entity.slot();
+    return runsAtEachEnd(scene, entity) ? 0 : entity.slot();
 }
 
 bool NetSession::sendMessage(const uint8_t* bytes, size_t size) {
@@ -415,6 +418,15 @@ bool NetSession::isMine(EntityId entity) const {
 PlayerId NetSession::playerOf(EntityId entity) const {
     if (m_impl->server()) return m_impl->server()->playerOf(entity);
     return entity && entity == localEntity() ? localPlayer() : NO_PLAYER;
+}
+
+EntityId NetSession::ownerOf(const Scene& scene, EntityId entity) const {
+    EntityId whole;
+    HierarchyOperations::forSelfAndAncestors(scene, entity, [&](EntityId at) {
+        whole = at;
+        return !isDriven(at) && runsAtEachEnd(scene, at);
+    });
+    return whole;
 }
 
 bool NetSession::isDriven(EntityId entity) const { return playerOf(entity) != NO_PLAYER; }
@@ -446,7 +458,7 @@ const std::vector<InputCommand>& NetSession::replayCommands() const {
     return m_impl->client() ? m_impl->client()->replayCommands() : NO_REPLAY;
 }
 
-void NetSession::beginTick(uint32_t tick, const InputCommand& command) {
+void NetSession::beginTick(uint32_t tick, const InputCommand& command, float before) {
     m_impl->currentCommand = command;
     m_impl->tickOpen       = true;
 
@@ -454,16 +466,18 @@ void NetSession::beginTick(uint32_t tick, const InputCommand& command) {
         // The server runs the tick on the command as the wire carries it.
         m_impl->currentCommand = asSent(command, m_impl->game.actionCount);
         m_impl->client()->ageLeases();
-        m_impl->client()->beginTick(command);
+        m_impl->client()->beginTick(command, before);
+        const std::optional<double> ranAt = m_impl->client()->serverTickOf(command.tick);
+        if (ranAt) m_impl->ahead = *ranAt - static_cast<double>(tick);
     } else if (m_impl->server()) {
         m_impl->server()->beginTick(tick);
     }
 }
 
-void NetSession::beginReplayTick(const InputCommand& command) {
+void NetSession::beginReplayTick(Scene& scene, const InputCommand& command) {
     m_impl->currentCommand = asSent(command, m_impl->game.actionCount);
     m_impl->tickOpen       = true;
-    if (m_impl->client()) m_impl->client()->beginReplayTick();
+    if (m_impl->client()) m_impl->client()->beginReplayTick(scene, command.tick);
 }
 
 void NetSession::endReplay(Scene& scene) {
@@ -520,7 +534,7 @@ double NetSession::worldTime(double own, float step) const {
         : std::nullopt;
     if (ranAt) return *ranAt * seconds;
     if (client && client->drawingServerTicks()) return client->drawnTick() * seconds;
-    return own;
+    return m_impl->server() ? own : own + m_impl->ahead * seconds;
 }
 
 void NetSession::advance(float seconds) {
@@ -539,6 +553,7 @@ void NetSession::advance(float seconds) {
 
 void NetSession::forgetWorld() {
     m_impl->names.clear();
+    m_impl->ahead = 0.0;
     if (m_impl->client()) m_impl->client()->forgetWorld();
     if (m_impl->server()) m_impl->server()->forgetWorld();
 }
@@ -726,10 +741,12 @@ EntityId NetSession::instantiateShared(
         LOG_ERROR("Could not build '%s'", prefab.c_str());
         return EntityId{};
     }
+    runPartsAtEachEnd(scene, root);
     // Kept for its player's camera, as the game may turn the body to that player's old look before the camera follows it.
     if (Rigidbody* body = scene.tryGet<Rigidbody>(root)) body->teleportFacing = at.rotation;
     if (!m_impl->server()) return root;
 
+    said.fingerprint = Prefab::fingerprint(prefab);
     // With the slots named, every client builds each entity in the same slot, where that is free.
     said.slots = Prefab::builtSlotsOf(scene, root);
     if (said.slots.size() > NET_SPAWN_MAX_SLOTS) {

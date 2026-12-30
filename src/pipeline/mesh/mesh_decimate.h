@@ -16,7 +16,7 @@ struct Decimation {
 };
 
 /**
- * @brief Simplify a mesh to about @p ratio of its triangles, for a coarser LOD level.
+ * @brief Simplify a mesh to about @p ratio of its triangles, for a level of detail.
  *
  * The vertices that remain are vertices of @p src, unchanged, so a level stays within the bounds of @p src and can use its lightmap.
  *

@@ -20,6 +20,7 @@
 #include "base/math/rotation.h"
 #include "base/pool_thread.h"
 #include "core/frame/arrival/scene_change.h"
+#include "core/frame/body_pose.h"
 #include "core/frame/water/water_data.h"
 #include "ecs/component/animation/animator.h"
 #include "ecs/component/effect/decal.h"
@@ -38,8 +39,10 @@
 #include "net/net_role.h"
 #include "resource/resource_manager.h"
 #include "system/audio/audio_events.h"
+#include "system/physics/push.h"
 #include "system/physics/teleport.h"
 #include "system/script/behaviors.h"
+#include "system/weather/weather_sample.h"
 #include "core/clock.h"
 
 namespace Vkm::Engine {
@@ -140,9 +143,8 @@ glm::vec3 BehaviorBase::worldPosition(EntityId other) const {
 }
 
 glm::quat BehaviorBase::worldRotation(EntityId other) const {
-    const Scene& world = frame().scene;
-    if (!world.tryGet<Transform>(other)) return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-    return Math::worldRotationOf(HierarchyOperations::computeWorldMatrix(world, other));
+    const Transform* at = frame().scene.tryGet<Transform>(other);
+    return at ? worldPoseOf(frame().scene, other, *at).rotation : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
 }
 
 EntityId BehaviorBase::findPart(EntityId root, std::string_view name) const {
@@ -177,6 +179,11 @@ void BehaviorBase::overlapSphere(
 WaterSample BehaviorBase::waterAt(const glm::vec3& point) const {
     const WaterData* water = frame().scene.findState<WaterData>();
     return water ? water->at(point) : WaterSample{};
+}
+
+WeatherSample BehaviorBase::weatherAt(const glm::vec3& point, QueryFilter filter) const {
+    if (!filter.ignore) filter.ignore = m_entity;
+    return Vkm::Engine::weatherAt(frame().scene, point, filter);
 }
 
 float BehaviorBase::choice(std::string_view name) {
@@ -331,6 +338,10 @@ void BehaviorBase::teleport(EntityId target, const Transform& to) {
     Vkm::Engine::teleport(frame().scene, target, to);
 }
 
+void BehaviorBase::push(EntityId target, const glm::vec3& impulse, const glm::vec3& at) {
+    Vkm::Engine::push(frame().scene, target, impulse, at);
+}
+
 bool BehaviorBase::playAnimation(
     AnimationClipHandle clip,
     float fadeSeconds,
@@ -343,6 +354,16 @@ bool BehaviorBase::playAnimation(
     if (!asset) return false;
     Animator::crossFadeTo(*animator, clip, fadeSeconds, end);
     animator->pace = lasting > 0.0f ? std::clamp(asset->duration / lasting, 0.0f, MAX_PLAY_SPEED) : 1.0f;
+    return true;
+}
+
+bool BehaviorBase::playAnimationThen(AnimationClipHandle clip, AnimationClipHandle next, float fadeSeconds) {
+    if (isReplaying()) return false;  // The next live tick would change it back.
+    Animator* animator = frame().scene.tryGet<Animator>(findPartWith<Animator>());
+    const ResourceManager& resources = frame().resources;
+    if (!animator || !resources.isAlive(clip) || !resources.isAlive(next)) return false;
+    Animator::crossFadeThen(*animator, clip, next, fadeSeconds);
+    animator->pace = 1.0f;
     return true;
 }
 

@@ -31,9 +31,11 @@
 #include "ecs/component/light/reflection_probe.h"
 #include "resource/asset/skeleton_asset.h"
 #include "resource/resource_manager.h"
+#include "core/frame/body_pose.h"
 #include "core/frame/hidden_set.h"
 #include "core/frame/pose_buffer.h"
 #include "core/frame/visibility.h"
+#include "core/frame/water/iced_water.h"
 #include "core/player_settings.h"
 
 namespace Vkm::Engine {
@@ -58,21 +60,43 @@ struct View {
 
     bool hides(EntityId id) const { return isHidden(ctx.hidden, id); }
 
+    // The shapes of the focus are drawn while their kind is not shown too.
+    bool draws(DebugCategory kind) const {
+        return draw.shown(kind) || (draw.shown(DebugCategory::Selection) && !focus.entities.empty());
+    }
+
+    DebugCategory shownAs(DebugCategory kind) const {
+        return draw.shown(kind) ? kind : DebugCategory::Selection;
+    }
+
+    template <typename T, typename Fn>
+    void forEach(DebugCategory kind, const Fn& fn) const {
+        if (draw.shown(kind)) {
+            ctx.scene.forEach<T, Transform>(fn);
+            return;
+        }
+        for (const EntityId id : focus.entities) {
+            const T* component  = ctx.scene.tryGet<T>(id);
+            const Transform* tf = ctx.scene.tryGet<Transform>(id);
+            if (component && tf) fn(id, *component, *tf);
+        }
+    }
+
     DebugPalette::Color tint(EntityId id, DebugPalette::Color color) const {
         return focus.has(id) ? DebugPalette::HIGHLIGHT : color;
     }
 
     DebugStyle style(EntityId id, DebugPalette::Color color, DebugCategory category, float points) const {
-        return DebugStyle(tint(id, color)).in(category).wide(focus.has(id) ? points + 0.5f : points);
+        return DebugStyle(tint(id, color)).in(shownAs(category)).wide(focus.has(id) ? points + 0.5f : points);
     }
 };
 
 void drawLights(const View& view) {
     const Scene& scene = view.ctx.scene;
-    scene.forEach<Light, Transform>([&](EntityId id, const Light& light, const Transform& tf) {
+    view.forEach<Light>(DebugCategory::Lights, [&](EntityId id, const Light& light, const Transform& tf) {
         if (view.hides(id)) return;
         const DebugPalette::Color color = view.tint(id, DebugPalette::ofLight(light.color));
-        const DebugStyle line = DebugStyle(color).in(DebugCategory::Lights);
+        const DebugStyle line = DebugStyle(color).in(view.shownAs(DebugCategory::Lights));
 
         const glm::vec3 pos = resolvedWorldPosition(scene, id, tf);
         const glm::quat rot = resolvedWorldRotation(scene, id, tf);
@@ -122,7 +146,7 @@ void drawProbes(const View& view) {
         const glm::vec3 pos = resolvedWorldPosition(scene, id, tf);
         view.draw.box(pos, p.halfExtents, view.style(id, probe, DebugCategory::Probes, 1.5f));
     };
-    scene.forEach<ReflectionProbe, Transform>(drawProbe);
+    view.forEach<ReflectionProbe>(DebugCategory::Probes, drawProbe);
 
     const auto drawVolume = [&](EntityId id, const IrradianceVolume& volume, const Transform& tf) {
         if (view.hides(id)) return;
@@ -143,7 +167,7 @@ void drawProbes(const View& view) {
             }
         }
     };
-    scene.forEach<IrradianceVolume, Transform>(drawVolume);
+    view.forEach<IrradianceVolume>(DebugCategory::Probes, drawVolume);
 }
 
 // Never scaled, as in ParticleSystem.
@@ -190,20 +214,18 @@ void drawEmitShape(
     }
 }
 
-// The Transform's scale is the size of the projection box.
-void drawDecal(const View& view, EntityId id, const Transform& tf, const DebugStyle& style) {
-    const Scene& scene    = view.ctx.scene;
-    const glm::vec3 pos   = resolvedWorldPosition(scene, id, tf);
-    const glm::quat rot   = resolvedWorldRotation(scene, id, tf);
-    const glm::vec3 scale = resolvedWorldScale(scene, id, tf);
-    view.draw.box(pos, scale * 0.5f, rot, style);
-    view.draw.line(pos, pos + Math::computeForward(rot) * (scale.z * 0.75f), style);
-}
-
 void drawDecals(const View& view) {
+    const Scene& scene = view.ctx.scene;
     const DebugPalette::Color decal = DebugPalette::of(DebugCategory::Decals);
-    view.ctx.scene.forEach<Decal, Transform>([&](EntityId id, const Decal&, const Transform& tf) {
-        if (!view.hides(id)) drawDecal(view, id, tf, view.style(id, decal, DebugCategory::Decals, 1.5f));
+    view.forEach<Decal>(DebugCategory::Decals, [&](EntityId id, const Decal&, const Transform& tf) {
+        if (view.hides(id)) return;
+        // The Transform's scale is the size of the projection box.
+        const glm::vec3 pos    = resolvedWorldPosition(scene, id, tf);
+        const glm::quat rot    = resolvedWorldRotation(scene, id, tf);
+        const glm::vec3 scale  = resolvedWorldScale(scene, id, tf);
+        const DebugStyle style = view.style(id, decal, DebugCategory::Decals, 1.5f);
+        view.draw.box(pos, scale * 0.5f, rot, style);
+        view.draw.line(pos, pos + Math::computeForward(rot) * (scale.z * 0.75f), style);
     });
 }
 
@@ -223,18 +245,19 @@ void drawEmitters(const View& view) {
             || emitter.shape == EmitShape::Hemisphere;
         if (aimed && glm::length(up) > 1e-4f) view.draw.line(pos, pos + glm::normalize(up) * 0.75f, style);
     };
-    scene.forEach<ParticleEmitter, Transform>(drawEmitter);
+    view.forEach<ParticleEmitter>(DebugCategory::Emitters, drawEmitter);
 }
 
 void drawAudio(const View& view) {
     const Scene& scene = view.ctx.scene;
     const DebugPalette::Color audio  = DebugPalette::of(DebugCategory::Audio);
     const DebugPalette::Color silent = DebugPalette::QUIET_AUDIO;
-    const DebugStyle inner = DebugStyle(audio).in(DebugCategory::Audio).wide(1.0f);
-    const DebugStyle outer = DebugStyle(silent).in(DebugCategory::Audio).wide(1.0f);
+    const DebugCategory shown = view.shownAs(DebugCategory::Audio);
+    const DebugStyle inner = DebugStyle(audio).in(shown).wide(1.0f);
+    const DebugStyle outer = DebugStyle(silent).in(shown).wide(1.0f);
 
     // AudioSystem plays a source without a Transform at the origin, but nobody chose that place.
-    scene.forEach<AudioSource, Transform>([&](EntityId id, const AudioSource& source, const Transform& tf) {
+    view.forEach<AudioSource>(DebugCategory::Audio, [&](EntityId id, const AudioSource& source, const Transform& tf) {
         if (!source.spatial || !view.detailed(id) || view.hides(id)) return;
         // A far distance that is not above the near one turns the falloff off, and the spheres show that.
         const glm::vec3 pos = resolvedWorldPosition(scene, id, tf);
@@ -243,7 +266,7 @@ void drawAudio(const View& view) {
     });
 
     const EntityId ear = findActiveListener(scene);
-    scene.forEach<AudioListener, Transform>([&](EntityId id, const AudioListener&, const Transform& tf) {
+    view.forEach<AudioListener>(DebugCategory::Audio, [&](EntityId id, const AudioListener&, const Transform& tf) {
         if (id == view.eye || view.hides(id)) return;
         // The others hear nothing.
         const DebugPalette::Color color = id == ear ? audio : silent;
@@ -261,11 +284,11 @@ void drawCameras(const View& view) {
     // The shape of the view it is seen in, not of its own picture.
     const float aspect = shown[0][0] != 0.0f ? shown[1][1] / shown[0][0] : 16.0f / 9.0f;
 
-    scene.forEach<Camera, Transform>([&](EntityId id, const Camera& cam, const Transform& tf) {
+    view.forEach<Camera>(DebugCategory::Cameras, [&](EntityId id, const Camera& cam, const Transform& tf) {
         if (id == view.eye || view.hides(id)) return;
         const DebugStyle outline = view.style(id, camera, DebugCategory::Cameras, 1.0f);
         const DebugStyle dim     = DebugStyle(view.tint(id, camera).faded(FRUSTUM_INFILL))
-            .in(DebugCategory::Cameras)
+            .in(view.shownAs(DebugCategory::Cameras))
             .wide(1.0f);
 
         Transform pose = tf;
@@ -309,14 +332,13 @@ void drawColliders(const View& view, MeshEdges& edges) {
     const DebugPalette::Color collider = DebugPalette::of(DebugCategory::Colliders);
 
     // As in physics, without the scale.
-    scene.forEach<Collider, Transform>([&](EntityId id, const Collider& col, const Transform& tf) {
-        if (!col.enabled) return;
-        const glm::vec3 pos    = resolvedWorldPosition(scene, id, tf);
-        const glm::quat rot    = resolvedWorldRotation(scene, id, tf);
-        const glm::mat3 turn   = glm::mat3_cast(rot);
+    view.forEach<Collider>(DebugCategory::Colliders, [&](EntityId id, const Collider& col, const Transform& tf) {
+        if (!collidesNow(scene, id, &col)) return;
+        const BodyPose pose    = worldPoseOf(scene, id, tf);
+        const glm::quat& rot   = pose.rotation;
         const DebugStyle style = view.style(id, collider, DebugCategory::Colliders, 1.5f);
         for (const ColliderPart& part : col.parts) {
-            const glm::vec3 center = pos + turn * part.center;
+            const glm::vec3 center = pose.position + rot * part.center;
             switch (part.shape) {
                 case ColliderShape::Box:
                     view.draw.box(center, part.halfExtents, rot, style);
@@ -341,13 +363,13 @@ void drawColliders(const View& view, MeshEdges& edges) {
 
 void drawJoints(const View& view) {
     const Scene& scene = view.ctx.scene;
-    scene.forEach<Joint, Transform>([&](EntityId id, const Joint& joint, const Transform& tf) {
+    view.forEach<Joint>(DebugCategory::Colliders, [&](EntityId id, const Joint& joint, const Transform& tf) {
         const bool focused = view.focus.has(id) || (joint.connected && view.focus.has(joint.connected));
         // When the other end has no Rigidbody, the line goes to the fixed point that holds the body.
         const JointEnds ends = jointEnds(scene, id, joint, tf);
         const DebugPalette::Color color = focused ? DebugPalette::HIGHLIGHT : DebugPalette::JOINT;
         const DebugStyle style = DebugStyle(ends.other ? color : color.faded(JOINT_OFF_SHARE))
-            .in(DebugCategory::Colliders);
+            .in(view.shownAs(DebugCategory::Colliders));
         view.draw.point(ends.own, style);
         if (!ends.other) return;
         view.draw.line(ends.own, *ends.other, style);
@@ -363,7 +385,7 @@ void drawSkeletons(const View& view, std::vector<glm::mat4>& world) {
     const std::vector<glm::mat4>& global = poses->global();
     const DebugPalette::Color rig = DebugPalette::of(DebugCategory::Skeletons);
 
-    scene.forEach<Animator, Transform>([&](EntityId id, const Animator& animator, const Transform& tf) {
+    view.forEach<Animator>(DebugCategory::Skeletons, [&](EntityId id, const Animator& animator, const Transform& tf) {
         const PoseSlice* slice = poses->sliceOf(id);
         if (!slice || slice->count == 0 || view.hides(id)) return;
         if (!animator.skeleton || !resources.isAlive(animator.skeleton)) return;
@@ -424,15 +446,9 @@ void drawSelection(const View& view, std::vector<Math::AABB>& boxes) {
 
     const DebugStyle primary = DebugStyle(DebugCategory::Selection);
     const DebugStyle other   = DebugStyle(DebugPalette::SECONDARY).in(DebugCategory::Selection);
-    const Scene& scene = view.ctx.scene;
-    const bool decalsShown = view.draw.shown(DebugCategory::Decals);
     for (size_t i = 0; i < entities.size(); ++i) {
-        const EntityId id = entities[i];
-        const DebugStyle& style = id == view.focus.primary ? primary : other;
+        const DebugStyle& style = entities[i] == view.focus.primary ? primary : other;
         if (boxes[i].valid()) view.draw.bounds(boxes[i].min, boxes[i].max, style);
-        // While the decals are shown, drawDecals() draws this one too.
-        const Transform* tf = scene.tryGet<Transform>(id);
-        if (!decalsShown && tf && scene.has<Decal>(id) && !view.hides(id)) drawDecal(view, id, *tf, style);
     }
 }
 
@@ -446,15 +462,15 @@ void DebugViewSystem::update(FrameContext& ctx) {
     const View view{ctx, draw, draw.focus(), ctx.visibility->cameraEntity};
     // Those that a large scene has most of come last, as the last are the first to find no room (DebugDraw::MAX_LINES).
     if (draw.shown(DebugCategory::Selection)) drawSelection(view, m_boxes);
-    if (draw.shown(DebugCategory::Lights))    drawLights(view);
-    if (draw.shown(DebugCategory::Probes))    drawProbes(view);
-    if (draw.shown(DebugCategory::Emitters))  drawEmitters(view);
-    if (draw.shown(DebugCategory::Audio))     drawAudio(view);
-    if (draw.shown(DebugCategory::Cameras))   drawCameras(view);
-    if (draw.shown(DebugCategory::Colliders)) drawJoints(view);
-    if (draw.shown(DebugCategory::Skeletons)) drawSkeletons(view, m_bones);
-    if (draw.shown(DebugCategory::Decals))    drawDecals(view);
-    if (draw.shown(DebugCategory::Colliders)) drawColliders(view, m_edges);
+    if (view.draws(DebugCategory::Lights))    drawLights(view);
+    if (view.draws(DebugCategory::Probes))    drawProbes(view);
+    if (view.draws(DebugCategory::Emitters))  drawEmitters(view);
+    if (view.draws(DebugCategory::Audio))     drawAudio(view);
+    if (view.draws(DebugCategory::Cameras))   drawCameras(view);
+    if (view.draws(DebugCategory::Colliders)) drawJoints(view);
+    if (view.draws(DebugCategory::Skeletons)) drawSkeletons(view, m_bones);
+    if (view.draws(DebugCategory::Decals))    drawDecals(view);
+    if (view.draws(DebugCategory::Colliders)) drawColliders(view, m_edges);
     if (draw.shown(DebugCategory::Bounds))    drawBounds(view);
 }
 

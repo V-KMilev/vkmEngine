@@ -8,6 +8,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "core/clock.h"
+#include "core/frame/body_pose.h"
 #include "base/math/rotation.h"
 #include "debug/error/engine_error_log.h"
 #include "base/profiler.h"
@@ -74,12 +75,12 @@ void RagdollSystem::pinRoot(Scene& scene, Ragdoll& ragdoll) {
     if (ragdoll.active && rootAt) {
         // Otherwise whatever moves the character would drag the fallen body along.
         if (!ragdoll.pinned) {
-            ragdoll.pinnedWorld = HierarchyOperations::spaceOf(scene, ragdoll.root).toWorld;
+            ragdoll.pinnedWorld = HierarchyOperations::bodySpaceOf(scene, ragdoll.root).toWorld;
             ragdoll.rootRest    = *rootAt;
             ragdoll.pinned      = true;
         } else {
             const EntityId parent    = HierarchyOperations::parentOf(scene, ragdoll.root);
-            const glm::mat4 toParent = HierarchyOperations::spaceOf(scene, parent).fromWorld;
+            const glm::mat4 toParent = HierarchyOperations::bodySpaceOf(scene, parent).fromWorld;
             *rootAt = Transform::fromModelMatrix(toParent * ragdoll.pinnedWorld);
         }
     } else if (ragdoll.pinned) {
@@ -105,11 +106,11 @@ void RagdollSystem::poseBones(FrameContext& ctx, EntityId self, Ragdoll& ragdoll
     const PoseSlice* slice = nullptr;
     if (ctx.poses && rigNode) slice = ctx.poses->sliceOf(rigNode);
 
-    const glm::mat4 rigWorld = HierarchyOperations::spaceOf(scene, rigNode).toWorld;
+    const glm::mat4 rigWorld = HierarchyOperations::bodySpaceOf(scene, rigNode).toWorld;
 
     // The bones are children of the group entity.
-    const EntityId under     = ragdoll.root ? ragdoll.root : self;
-    const glm::mat4 toParent = HierarchyOperations::spaceOf(scene, under).fromWorld;
+    const EntityId under        = ragdoll.root ? ragdoll.root : self;
+    const glm::mat4 parentWorld = HierarchyOperations::bodySpaceOf(scene, under).toWorld;
     warnIfRescaled(scene, self, ragdoll, rigWorld);
 
     ragdoll.held = true;
@@ -129,10 +130,7 @@ void RagdollSystem::poseBones(FrameContext& ctx, EntityId self, Ragdoll& ragdoll
         const glm::mat4 boneWorld = rigWorld * ctx.poses->global()[slice->first + index];
         const glm::mat4 bodyWorld = boneWorld * glm::inverse(bone.bodyFromBone);
 
-        const glm::mat4 bodyLocal = toParent * bodyWorld;
-
-        transform->position = glm::vec3(bodyLocal[3]);
-        transform->rotation = Math::worldRotationOf(bodyLocal);
+        placeAtWorldPose(*transform, parentWorld, glm::vec3(bodyWorld[3]), Math::worldRotationOf(bodyWorld));
         // The physics left the body somewhere else, and the jump must not count as a speed.
         if (!wasPosed) Rigidbody::markTeleport(*body);
         bone.posed = true;

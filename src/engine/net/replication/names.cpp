@@ -56,7 +56,7 @@ EntityId NetNames::claim(Scene& scene, uint32_t slot) {
 }
 
 void NetNames::forget(Scene& scene, uint32_t slot) {
-    // With its subtree, as the children of an instance have no name on the wire.
+    // With its subtree, as what a spawned prefab has below its root has no name on the wire.
     if (const EntityId named = find(scene, slot)) {
         m_server.erase(named.slot());
         scene.destroyEntity(named);

@@ -7,7 +7,7 @@ To change the engine itself instead, start with [contributing](../CONTRIBUTING.m
 ## What you need
 
 - A computer with Linux or Windows on an x86-64 processor, and a graphics driver with OpenGL 4.5.
-- On Linux, also the C library's headers. Most systems install them with their compiler. If yours has none, run `sudo apt install libc6-dev` (Debian, Ubuntu) or install `glibc-devel` (Fedora).
+- On Linux, a system no older than Ubuntu 22.04, Debian 12 or Fedora 36, and the C library's headers. Most systems install them with their compiler. If yours has none, run `sudo apt install libc6-dev` (Debian, Ubuntu) or install `glibc-devel` (Fedora).
 
 You need no compiler. The first build fetches the right one ([the toolchain pin](#the-toolchain-pin)).
 
@@ -101,7 +101,7 @@ mygame/
 
 - A new `.cpp` under `src/` is in the next build. You edit no list.
 - To bring in a model, an image or a sound, drop its file on the editor, or put it under `assets/`.
-- To use a library in your code, link it in `CMakeLists.txt` with `target_link_libraries(game_module PRIVATE ...)`. Link it as a static library: a package carries no shared one of the game's own, so `vkm package` refuses a game that needs one.
+- To use a library in your code, link it in `CMakeLists.txt` with `target_link_libraries(game_module PRIVATE ...)`. A shared one goes with the game too, once you name it there ([Bring a library](recipes/bring-a-library.md)).
 
 [Projects, scenes and files](io/using.md) says what every file is for.
 
@@ -123,7 +123,7 @@ vkm new mygame2 -t ~/games/mygame
 vkm package
 ```
 
-This makes a folder in `dist/`, such as `mygame-0.1.0-linux-x64`, which holds all that a player needs and nothing more. Send it whole. The player runs `bin/mygame` in it. It plays on the system you built it on: Linux or Windows. Your source art and your code stay with you.
+This makes a folder in `dist/`, such as `mygame-0.1.0-linux-x64`, which holds all that a player needs and nothing more. Send it whole. The player runs `bin/mygame` in it. It plays on the system you built it on, Linux or Windows, and on Linux that system may be no older than yours. Your source art and your code stay with you.
 
 **An asset that only your code names is not packed** ([a package](pipeline/importing.md#a-package)). Name it in a field of a behavior instead, and set the field in the editor. [Ship a game](recipes/ship-a-game.md) has the rest: the icon, reading a player's crash, a server to host, and one file to send.
 

@@ -16,6 +16,12 @@ namespace Vkm::Engine {
 class Scene;
 class ResourceManager;
 
+namespace ComponentSerializer {
+
+struct Namer;
+
+} // namespace ComponentSerializer
+
 /**
  * @brief Saves a Scene as JSON and loads it.
  *
@@ -27,18 +33,16 @@ namespace SceneSerializer {
     /**
      * @brief Write the components of an entity that a scene saves.
      *
-     * @param scene     The scene that holds the entity.
-     * @param id        The entity to write.
-     * @param out       The JSON object to fill, with one key for each component.
-     * @param resources The graph that holds the assets.
-     * @param name      Gives the number of each entity that the components refer to.
+     * @param scene The scene that holds the entity.
+     * @param id    The entity to write.
+     * @param out   The JSON object to fill, with one key for each component.
+     * @param namer Gives the names of what the components refer to.
      */
     void saveComponents(
         const Scene& scene,
         EntityId id,
         nlohmann::json& out,
-        const ResourceManager& resources,
-        const EntityNamer& name
+        const ComponentSerializer::Namer& namer
     );
 
     /**

@@ -30,10 +30,11 @@ using namespace Vkm::Engine;
 using namespace Vkm::Test;
 using namespace Vkm::Platform;
 
-TEST("the player's settings are kept in one file and read at the next start, one never made is not in it, and the host's reset leaves the file") {
+TEST("what the player chose is in one file at the next start, a choice the host closed on too, and none that they never made") {
     const std::filesystem::path file = scratch() / "player" / "settings.json";
     {
-        PlayerStore player;
+        Game game;
+        PlayerStore& player = game.engine().player();
         player.persistIn(file);
         CHECK(player.settings().volume == 1.0f);
         choose(player, [](PlayerSettings& chosen) {
@@ -49,15 +50,22 @@ TEST("the player's settings are kept in one file and read at the next start, one
         CHECK(readOwnFile(file).at("graphics").empty());
         CHECK(readOwnFile(file).at("window").size() == 1);
 
-        choose(player, [](PlayerSettings& chosen) {
-            chosen.showStats                 = true;
-            chosen.fieldOfView               = 1.5f;
-            chosen.window.mode               = WindowMode::Fullscreen;
-            chosen.window.vsync              = false;
-            chosen.graphics.occlusionCulling = true;
-            chosen.graphics.setQuality(GraphicsPreset::Low);
+        // No frame writes it while a drag is held, and the host closes on one.
+        game.engine().device().setButton(MouseButton::Left, true);
+        game.run(3, [&](int frame) {
+            if (frame == 1) {
+                choose(player, [](PlayerSettings& chosen) {
+                    chosen.showStats                 = true;
+                    chosen.fieldOfView               = 1.5f;
+                    chosen.window.mode               = WindowMode::Borderless;
+                    chosen.window.vsync              = false;
+                    chosen.graphics.occlusionCulling = true;
+                    chosen.graphics.setQuality(GraphicsPreset::Low);
+                });
+            }
+            CHECK(!readOwnFile(file).contains("fieldOfView"));
         });
-        player.save();
+        CHECK(readOwnFile(file).contains("fieldOfView"));
     }
 
     PlayerStore next;
@@ -72,13 +80,14 @@ TEST("the player's settings are kept in one file and read at the next start, one
     CHECK(findNamed(read.buses, "Music")->value == 0.25f);
     REQUIRE(findNamed(read.choices, "Crosshair"));
     CHECK(findNamed(read.choices, "Crosshair")->value == 2.0f);
-    CHECK(read.window.mode == WindowMode::Fullscreen);
+    CHECK(read.window.mode == WindowMode::Borderless);
     CHECK(read.window.vsync == false);
     CHECK(read.window.frameCap == 144);
     CHECK(read.graphics.quality == GraphicsPreset::Low);
     CHECK(read.graphics.occlusionCulling == true);
     CHECK(!read.graphics.bloom.has_value());
 
+    // The host's reset leaves the file.
     next.reset();
     CHECK(next.settings().volume == 1.0f);
     CHECK(!next.settings().window.mode.has_value());
@@ -86,38 +95,23 @@ TEST("the player's settings are kept in one file and read at the next start, one
     CHECK(readOwnFile(file).at("volume") == 0.5f);
 }
 
-TEST("a number is held to its range, and one that is not finite or that the renderer does not take counts as not chosen, and says so") {
+TEST("a choice whose file cannot be written is not tried again in each frame, and is written as the session ends") {
+    const std::filesystem::path file = scratch() / "settings.json";
     PlayerStore player;
-    choose(player, [](PlayerSettings& chosen) {
-        chosen.volume          = 2.0f;
-        chosen.fieldOfView     = 4.0f;
-        chosen.window.frameCap = -5;
-        setNamed(chosen.buses, "Music", -1.0f);
-    });
-    CHECK(player.settings().volume == 1.0f);
-    CHECK(player.settings().fieldOfView == Camera::MAX_FOV_Y);
-    CHECK(player.settings().window.frameCap == 0);
-    CHECK(findNamed(player.settings().buses, "Music")->value == 0.0f);
-    CHECK(countInLog("counts as not chosen") == 0);
+    player.persistIn(file);
+    choose(player, [](PlayerSettings& chosen) { chosen.volume = 0.5f; });
+    // A folder that has the file's name keeps it from being put in place.
+    std::filesystem::create_directory(file);
+    player.saveChanges();
+    player.saveChanges();
+    CHECK(countInLog("cannot publish") == 1);
 
-    choose(player, [](PlayerSettings& chosen) {
-        chosen.volume               = NAN;
-        chosen.mouseSensitivity     = 0.0f;
-        chosen.fieldOfView          = INFINITY;
-        chosen.graphics.msaaSamples = 3;
-        chosen.graphics.bloom       = false;
-        setNamed(chosen.buses, "Music", NAN);
-    });
-    CHECK(player.settings().volume == 1.0f);
-    CHECK(player.settings().mouseSensitivity == 1.0f);
-    CHECK(!player.settings().fieldOfView.has_value());
-    CHECK(player.settings().buses.empty());
-    CHECK(!player.settings().graphics.msaaSamples.has_value());
-    CHECK(player.settings().graphics.bloom == false);
-    CHECK(countInLog("counts as not chosen") == 5);
+    std::filesystem::remove(file);
+    player.save();
+    CHECK(readOwnFile(file).at("volume") == 0.5f);
 }
 
-TEST("a field or a list's entry that does not read costs the player itself alone, and a file that is no JSON keeps every default with one warning") {
+TEST("a setting out of its range is held to it, and one that cannot be taken costs itself alone and says so") {
     const std::filesystem::path file = scratch() / "settings.json";
     writeText(file, R"({
         "volume": "loud", "mouseSensitivity": 1.5, "fieldOfView": "wide",
@@ -140,8 +134,35 @@ TEST("a field or a list's entry that does not read costs the player itself alone
     CHECK(!read.graphics.msaaSamples.has_value());
     CHECK(read.graphics.renderScale == 0.75f);
     CHECK(countInLog("holds a value of the wrong type") == 5);
-    CHECK(countInLog("No enumerator called 'Sideways'") == 1);
+    CHECK(countInLog(file.string() + ": 'window.mode' has no choice called 'Sideways'") == 1);
     CHECK(countInLog("counts as not chosen") == 1);
+
+    choose(damaged, [](PlayerSettings& chosen) {
+        chosen.volume          = 2.0f;
+        chosen.fieldOfView     = 4.0f;
+        chosen.window.frameCap = -5;
+        setNamed(chosen.buses, "Music", -1.0f);
+    });
+    CHECK(read.volume == 1.0f);
+    CHECK(read.fieldOfView == Camera::MAX_FOV_Y);
+    CHECK(read.window.frameCap == 0);
+    CHECK(findNamed(read.buses, "Music")->value == 0.0f);
+    CHECK(countInLog("counts as not chosen") == 1);
+    choose(damaged, [](PlayerSettings& chosen) {
+        chosen.volume               = NAN;
+        chosen.mouseSensitivity     = 0.0f;
+        chosen.fieldOfView          = INFINITY;
+        chosen.graphics.msaaSamples = 3;
+        chosen.graphics.bloom       = false;
+        setNamed(chosen.buses, "Music", NAN);
+    });
+    CHECK(read.volume == 1.0f);
+    CHECK(read.mouseSensitivity == 1.0f);
+    CHECK(!read.fieldOfView.has_value());
+    CHECK(Reflect::same(read.buses, {{"Effects", 0.5f}}));
+    CHECK(!read.graphics.msaaSamples.has_value());
+    CHECK(read.graphics.bloom == false);
+    CHECK(countInLog("counts as not chosen") == 6);
 
     writeText(file, "{ not json");
     PlayerStore fresh;
@@ -171,24 +192,7 @@ TEST("a bus and a choice of the game's own read the player's value, else the pro
     CHECK(countInLog("The project lists no choice 'Weather'") == 1);
 }
 
-TEST("a change asks the window for what changed alone, once, and a reset drops what was asked") {
-    PlayerStore player;
-    choose(player, [](PlayerSettings& chosen) { chosen.window.vsync = true; });
-    CHECK(player.consumeWindowRequest().vsync == true);
-    choose(player, [](PlayerSettings& chosen) { chosen.window.frameCap = 30; });
-    const WindowChoices asked = player.consumeWindowRequest();
-    CHECK(asked.frameCap == 30);
-    CHECK(!asked.mode.has_value());
-    CHECK(!asked.vsync.has_value());
-    CHECK(!player.consumeWindowRequest().frameCap.has_value());
-
-    choose(player, [](PlayerSettings& chosen) { chosen.window.frameCap = 60; });
-    player.reset();
-    CHECK(!player.settings().window.frameCap.has_value());
-    CHECK(!player.consumeWindowRequest().frameCap.has_value());
-}
-
-TEST("a window choice that the player clears gives the window back as the host shows it, in the next frame, and a reset keeps what the host said") {
+TEST("a player's window choice shows in the next frame, alone and once, and one cleared gives the window back as the host shows it") {
     // GLFW's null platform has a monitor to fill.
     glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
     const WindowChoices host{WindowMode::Fullscreen, true, 0};
@@ -209,8 +213,14 @@ TEST("a window choice that the player clears gives the window back as the host s
         }
         if (frame == 3) CHECK(Reflect::same(shown(), host));
     });
+
+    choose(player, [](PlayerSettings& chosen) { chosen.window.frameCap = 30; });
+    CHECK(Reflect::same(player.consumeWindowRequest(), WindowChoices{std::nullopt, std::nullopt, 30}));
+    CHECK(Reflect::same(player.consumeWindowRequest(), WindowChoices{}));
+    choose(player, [](PlayerSettings& chosen) { chosen.window.frameCap = 60; });
     player.reset();
     CHECK(Reflect::same(player.window(), host));
+    CHECK(Reflect::same(player.consumeWindowRequest(), WindowChoices{}));
 }
 
 TEST("a frame cap that a game sets leaves the pace of a host without a window, such as a server's tick rate") {
@@ -221,17 +231,4 @@ TEST("a frame cap that a game sets leaves the pace of a host without a window, s
         if (frame == 1) choose(server.engine().player(), [](PlayerSettings& chosen) { chosen.window.frameCap = 0; });
     });
     CHECK(pacer.rate() == 1000);
-}
-
-TEST("a choice that no frame wrote, such as one of a drag still held, is in the player's file once the host has closed") {
-    const std::filesystem::path file = scratch() / "settings.json";
-    Game game;
-    PlayerStore& player = game.engine().player();
-    player.persistIn(file);
-    game.engine().device().setButton(MouseButton::Left, true);
-    game.run(3, [&](int frame) {
-        if (frame == 1) choose(player, [](PlayerSettings& chosen) { chosen.volume = 0.25f; });
-        CHECK(!std::filesystem::exists(file));
-    });
-    CHECK(readOwnFile<PlayerSettings>(file).volume == 0.25f);
 }

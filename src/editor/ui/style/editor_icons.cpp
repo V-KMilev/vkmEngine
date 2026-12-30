@@ -17,6 +17,7 @@
 #include "base/utf8.h"
 #include "ui/style/editor_fonts.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 
 namespace Vkm::Engine {
 
@@ -70,6 +71,7 @@ constexpr IconGlyph ICON_GLYPHS[] = {
     {EditorIcon::UIChoice,     0xe293},  // chevrons-left-right
     {EditorIcon::Cube,         0xe061},  // box
     {EditorIcon::Sphere,       0xe076},  // circle
+    {EditorIcon::Cylinder,     0xe525},  // cylinder
     {EditorIcon::Plane,        0xe167},  // square
     {EditorIcon::Pyramid,      0xe52c},  // pyramid
     {EditorIcon::Cone,         0xe523},  // cone
@@ -219,7 +221,7 @@ void drawObliqueBox(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
 } // namespace
 
 bool loadEditorIconFont() {
-    const std::string path = editorFontFile("lucide.ttf").string();
+    const std::string path = editorFontFile(ICON_FONT).string();
     g_iconFont = ImGui::GetIO().Fonts->AddFontFromFileTTF(path.c_str(), EditorStyle::REFERENCE_FONT_SIZE);
     if (!g_iconFont) LOG_WARNING("Icon font %s failed to load; icons draw as placeholders", path.c_str());
     return g_iconFont != nullptr;
@@ -287,7 +289,7 @@ bool markButton(const char* idStr, const char* tooltip, float size, const ImVec4
         : ImGui::GetStyleColorVec4(ImGuiCol_Text);
     mark(ImGui::GetWindowDrawList(), center, ImGui::GetColorU32(shown));
 
-    if (tooltip) ImGui::SetItemTooltip("%s", tooltip);
+    if (tooltip) itemTip("%s", tooltip);
     return pressed;
 }
 

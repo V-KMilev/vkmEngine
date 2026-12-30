@@ -25,10 +25,13 @@ struct RagdollSettings;
 
 namespace EditorActions {
 
+inline constexpr const char* NOT_IN_SCENE     = "is not stored in the scene";                ///< The end of the warning for a component or a behavior that is added to a prefab instance.
+inline constexpr const char* BACK_FROM_PREFAB = "comes back from the prefab on the next load";  ///< And for one that is removed from it.
+
 /**
  * @brief Add @p component to each entity that has no T, as one undo step.
  *
- * Warns inside a prefab instance, because the scene does not save it there.
+ * Warns on an instance's root and on its parts, because the scene does not save it there.
  *
  * @tparam T A component of VKM_SCENE_COMPONENTS other than ScriptComponent.
  * @param ec        The frame.
@@ -50,12 +53,10 @@ void addComponent(
     for (const EntityId id : entities) {
         if (!scene.isAlive(id) || scene.has<T>(id)) continue;
         step->add(std::make_unique<AddComponentCommand<T>>(id, scene.add(id, component), label));
-        PrefabOverrides::warnComponentIsPrefabs(scene, ec.state, id, title, "is not stored in the scene");
+        PrefabOverrides::warnComponentIsPrefabs(scene, ec.state, id, title, NOT_IN_SCENE);
     }
     if (!step->empty()) ec.state.document.commands.push(std::move(step));
 }
-
-inline constexpr const char* BACK_FROM_PREFAB = "comes back from the prefab on the next load";  ///< The end of the warning for a part that is removed from a prefab instance.
 
 /**
  * @brief Remove the T of each entity that has one, as one undo step.
@@ -87,6 +88,29 @@ void removeComponent(
 }
 
 /**
+ * @brief Give the saved fields of @p source to the T of one entity.
+ *
+ * @tparam T A reflected component of VKM_SCENE_COMPONENTS other than ScriptComponent.
+ * @param ec     The frame.
+ * @param entity It must have a T.
+ * @param source The values to give.
+ * @param label  The text of the history entry. The command keeps the pointer.
+ * @return The undo step, for the caller to push.
+ */
+template<typename T>
+std::unique_ptr<Command> giveValues(EditorCoreContext& ec, EntityId entity, const T& source, const char* label) {
+    Scene& scene = ec.frame.scene;
+    ResourceManager& resources = ec.frame.resources;
+    T& value = scene.get<T>(entity);
+    const T was = value;
+    value = withAuthored(value, source);
+    settleEdit(value, resources);
+    const ComponentEdit<T> edit{scene, resources, entity, was, value, label};
+    if constexpr (std::is_same_v<T, Transform>) return transformStep(edit);
+    else                                        return editStep(edit);
+}
+
+/**
  * @brief Give the saved fields of @p source to every selected entity that has a T, as one undo step.
  *
  * @tparam T A reflected component of VKM_SCENE_COMPONENTS other than ScriptComponent.
@@ -96,18 +120,10 @@ void removeComponent(
  */
 template<typename T>
 void pasteValues(EditorCoreContext& ec, const T& source, const char* label) {
-    Scene& scene = ec.frame.scene;
-    ResourceManager& resources = ec.frame.resources;
+    const Scene& scene = ec.frame.scene;
     auto step = std::make_unique<CompositeCommand>(label);
     for (const EntityId target : ec.state.document.selection.entities()) {
-        if (!scene.isAlive(target) || !scene.has<T>(target)) continue;
-        T& value    = scene.get<T>(target);
-        const T was = value;
-        value = withAuthored(value, source);
-        settleEdit(value, resources);
-        const ComponentEdit<T> edit{scene, resources, target, was, value, label};
-        if constexpr (std::is_same_v<T, Transform>) step->add(transformStep(edit));
-        else step->add(editStep(edit));
+        if (scene.isAlive(target) && scene.has<T>(target)) step->add(giveValues(ec, target, source, label));
     }
     if (!step->empty()) ec.state.document.commands.push(std::move(step));
 }
@@ -122,10 +138,10 @@ void pasteValues(EditorCoreContext& ec, const T& source, const char* label) {
  */
 template<typename S>
 void setSceneValue(EditorCoreContext& ec, const S& value, const char* label) {
-    S& live = sceneValue<S>(ec.frame.scene);
-    const S before = live;
-    live = value;
-    ec.state.document.commands.push(std::make_unique<SceneValueEditCommand<S>>(before, live, label));
+    Scene& scene = ec.frame.scene;
+    auto step    = std::make_unique<SceneValueEditCommand<S>>(sceneValue<S>(scene), value, label);
+    step->redo(scene, ec.state);
+    ec.state.document.commands.push(std::move(step));
 }
 
 /**

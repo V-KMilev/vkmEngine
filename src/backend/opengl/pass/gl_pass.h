@@ -2,9 +2,10 @@
 
 #include <cstdint>
 
+#include "frame/draw/gl_lit_draw.h"
+
 namespace Vkm::OpenGL {
     class Shader;
-    class ShaderBase;
 }
 
 namespace Vkm::Engine {
@@ -38,14 +39,8 @@ class GLPass {
  */
 void bindBackbufferViewport(GLFrameContext& ctx);
 
-/**
- * @brief Give @p shader, which includes shaders/opengl/include/fog.glsl, this frame's froxel fog and the sky's air in front of the view.
- *
- * @param ctx    For the volumes.
- * @param shader The program that draws.
- * @param air    False for the sky, which holds its own: the froxel fog alone.
- */
-void bindFog(GLFrameContext& ctx, Vkm::OpenGL::Shader& shader, bool air = true);
+/// Bind this frame's froxel fog and the sky's air in front of the view, for the programs that are then told of them.
+FogInputs bindFog(GLFrameContext& ctx);
 
 /**
  * @brief Give @p shader this frame's GTAO, or tell it there is none (u_hasAO).
@@ -55,15 +50,8 @@ void bindFog(GLFrameContext& ctx, Vkm::OpenGL::Shader& shader, bool air = true);
  */
 void bindAO(GLFrameContext& ctx, Vkm::OpenGL::Shader& shader);
 
-/**
- * @brief Give @p shader, which includes shaders/opengl/include/ambient.glsl, the sky's irradiance cube and the baked irradiance volume.
- *
- * The probes it reads are bound already.
- *
- * @param ctx    For the baked environment and the volume.
- * @param shader The program that draws or dispatches.
- */
-void bindAmbient(GLFrameContext& ctx, Vkm::OpenGL::ShaderBase& shader);
+/// Bind the sky's irradiance cube, for the programs that are then told of it and of the baked volume; the probes are bound already.
+AmbientInputs bindAmbient(GLFrameContext& ctx);
 
 /// Keep the draws that follow from writing the roughness beside the reflection weight, until the next pass's state.
 void protectReflectRoughness();

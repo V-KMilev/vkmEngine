@@ -30,6 +30,7 @@ enum class EditorCommand : uint8_t {
     ToggleAssets,
     ToggleRenderSettings,
     ToggleTerrain,
+    ToggleChat,
     ShowConsole,
     OpenPreferences,
     DeleteEntity,
@@ -89,6 +90,14 @@ bool canRun(const EditorCoreContext& ec, EditorCommand command);
  * @return Whether it ran.
  */
 bool runCommand(EditorCoreContext& ec, EditorCommand command);
+
+/**
+ * @brief Build the game's code as EditorCommand::Build does, but quietly (VkmRun::quiet).
+ *
+ * @param ec The frame.
+ * @return Whether it can be built now.
+ */
+bool buildQuietly(EditorCoreContext& ec);
 
 /**
  * @brief The keybind that runs @p command.

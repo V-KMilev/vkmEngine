@@ -11,6 +11,7 @@
 #include "toasts.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/text_lines.h"
 
 namespace Vkm::Engine::ToastStack {
@@ -105,8 +106,8 @@ bool drawToast(
     const bool clicked = ImGui::InvisibleButton("##toast", ImVec2(end.x - start.x, end.y - start.y));
     // The whole message is in the tooltip when the toast had to cut it.
     const char* click = toast.opens() ? "Click to see the Console" : "Click to put away";
-    if (lines.cut) ImGui::SetItemTooltip("%s\n%s", toast.message.c_str(), click);
-    else           ImGui::SetItemTooltip("%s", click);
+    if (lines.cut) itemTip("%s\n%s", toast.message.c_str(), click);
+    else           itemTip("%s", click);
     ImGui::PopID();
     layers.SetCurrentChannel(dl, 0);
     const float round = EditorStyle::px(EditorStyle::RADIUS_ISLAND);

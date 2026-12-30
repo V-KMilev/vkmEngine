@@ -10,6 +10,7 @@ Water is a surface that moves, shines and lets things float: a pond, a river, a 
 - **A surge** is one long wave that your code sends across the water.
 - **Flow** is how fast a river runs. It carries what floats.
 - **A body with `Buoyancy`** floats: a crate, a raft, a boat.
+- **Ice** closes still water when the scene's [weather](weather.md) is cold.
 - **Everyone sees the same sea.** Gameplay, the picture and every computer in a network game work from the same waves, so a raft lies on the water that is drawn.
 
 ## Making water
@@ -27,9 +28,11 @@ In the editor, **Create > Water** makes a still pool. **Create > Sea** makes a s
 
 **Where it is wet.** The engine reads the shape of the mesh on a grid of cells, at least `WaterSystem::LEAST_CELL` wide, and wider in a very large body. A part of the mesh that is too narrow for a cell is dry, and the log says so.
 
+**In the cold** it freezes over as far as the weather's [`ice`](weather/using.md#the-ice) says. A solid `Collider` on the same entity is its ice, which is there only while the water is closed. `WaterSample::frozen` tells your code how far it is.
+
 ## Waves
 
-The scene's waves are its `WaveSettings` (`Environment::waves`), in the editor's World settings. You set the wind, how far it has blown over open water, and the depth (`WaveShape`). Waves longer than `minWavelength` are the swell, and shorter ones are ripples. `choppiness` makes the crests sharper. Away from `calmCenter`, the waves get lower past `calmRadius` and are gone at `stillRadius`.
+The scene's waves are its `WaveSettings` (`Environment::waves`), in the editor's **World** row. You set the wind, how far it has blown over open water, and the depth (`WaveShape`). Waves longer than `minWavelength` are the swell, and shorter ones are ripples. `choppiness` makes the crests sharper. Away from `calmCenter`, the waves get lower past `calmRadius` and are gone at `stillRadius`. The [weather's wind](weather/using.md#the-wind) raises no waves.
 
 To send a surge, fill one of the `WaveSettings::MAX_SURGES` entries of `scene().environment().waves.surges` (`WaveSurge`), and move its `center` in each tick. One with a height of 0 is not there. Surges are never saved. The network sends neither them nor a change of the wind, so in a network game every end sets them itself, by `worldTime()`.
 
@@ -53,7 +56,7 @@ Give a body a `Buoyancy`, and it floats in whatever water it is in. The water se
 
 - Water with waves casts no shadow, and lies level even when its entity is tilted.
 - Reflection probes, the preview of a material, and a skinned mesh show water as an ordinary surface. So does a body past `ObjectDraw::MAX_WATERS`. No water takes baked light.
-- The grid of a very large body gets wider cells, so its shortest waves are drawn coarser. The log says so once.
+- Waves are drawn on at most `GLWater::MOST_GRID_CELLS` cells a side. A wider body gets wider cells, so its shortest waves are drawn coarser, and the log says so once. Where only a part of a sea is ever seen, make the water no larger than that.
 - Waterline foam reaches `Water::MOST_WATERLINE` at most. It shows at one water level a frame, that of the nearest water that asks for it. What is drawn with cut-out holes (`AlphaMask`), such as foliage, makes none.
 
 ## What it talks to
@@ -61,6 +64,7 @@ Give a body a `Buoyancy`, and it floats in whatever water it is in. The water se
 - **[physics](physics.md)** moves the bodies that the water lifted, later in the same tick.
 - **[script](script.md)** asks where the water is, and sends surges.
 - **[render](render.md)** draws the water from the same waves, on the graphics card.
+- **[weather](weather.md)** freezes it over.
 - **[net](net.md)** gives the moment of the waves, so each computer has the same sea.
 
 ## Go deeper
@@ -74,6 +78,6 @@ Give a body a `Buoyancy`, and it floats in whatever water it is in. The water se
 ## Where the code is
 
 - `src/engine/system/water/` holds the system: `water_system.h` builds the water and floats the bodies.
-- `src/engine/core/frame/water/` holds what it makes: `water_data.h` answers where the water is, and `wave_surface.h` the waves.
+- `src/engine/core/frame/water/` holds what it makes: `water_data.h` answers where the water is, and `wave_surface.h` the waves. `iced_water.h` says what the cold makes of a water.
 - `src/engine/ecs/component/landscape/water.h` is the component, and `src/engine/ecs/component/physics/buoyancy.h` makes a body float.
 - `src/engine/ecs/settings/wave_settings.h` holds the waves' settings.

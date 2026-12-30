@@ -16,6 +16,7 @@ if (door && !door->playing) openTheDoor();                // it ended
 - Setting `playing` on a source that plays already does nothing. A source that is given another clip while it plays starts that clip.
 - Every stop fades out for a moment, so it never clicks. For a longer fade, let a behavior lower the `volume`.
 - With `playOnStart` on, the source starts by itself once the world plays, also behind a pausing menu. So a scene that is open in the editor is quiet until Play, and a menu's music starts with its scene.
+- A level played alone is heard from the moment that the player first sees it. What it starts behind the splash or the loading screen waits until then, so its first sound is heard whole.
 - A hidden source is silent. Once it is shown, a sound that was `playing` starts from its beginning. One with `playOnStart` starts when it is first shown ([hiding](../ecs/hierarchy.md#hiding)).
 
 ## A sound with no entity
@@ -46,7 +47,9 @@ A character's steps and landings need no code. Give the ground what it sounds li
 
 `FootstepSystem` plays the ground under the feet at each marker, and as the character lands out of the air (`CharacterController::airborne`), so a step off a curb is no landing. Every end of a network game hears every character. A ground without a sound is silent, and so is a character without `Footsteps`.
 
-**For your own rules,** leave `Footsteps` off and listen to what it listens to: `AnimationEvent` for a step and `LandingEvent` for a landing, with `groundSoundAt` (`ecs/component/audio/ground_sound.h`) for what is underfoot. A landing says how hard it was, so a behavior can also listen beside it, for a grunt, dust or a fall's damage:
+**In snow,** steps and landings sound of snow, with recordings that come with the engine. That is where [snow](../weather/using.md#the-snow) covers at least half of the ground, and nothing with a collider stands over it. A ground without a sound stays silent there too. A scene that mutes its weather, with `AcousticsSettings::weather` at 0, hears the ground's own sounds.
+
+**For your own rules,** leave `Footsteps` off and listen to what it listens to: `AnimationEvent` for a step and `LandingEvent` for a landing, with `groundSoundAt` (`ecs/component/audio/ground_sound.h`) for what is underfoot and `weatherAt` for the snow on it. A landing says how hard it was, so a behavior can also listen beside it, for a grunt, dust or a fall's damage:
 
 ```cpp
 subscribe([this](const LandingEvent& landing) {
@@ -91,7 +94,7 @@ The static and kinematic colliders of the world shape what is heard. A sound beh
 
 ## The clip
 
-A clip is a wav, mp3 or flac file. The game keeps the whole of it in memory as 16-bit samples, so nothing is streamed, and the longest one is about 23 minutes of stereo. A sound that loops always loops the whole clip.
+A clip is a wav, mp3 or flac file. The game keeps the whole of it in memory as 16-bit samples, so nothing is streamed, and the longest one is about 23 minutes of stereo. A server plays nothing and leaves the samples out: `samples()` is empty there, while `duration()` tells the length as everywhere. A sound that loops always loops the whole clip.
 
 As many sounds can play at once as the project's `voiceLimit` says, `Audio::DEFAULT_VOICE_LIMIT` unless it says another. Past that, a new sound takes the place of one with a lower `priority`, or of a quieter one with the same. A sound on a bus the player turned down counts as quieter. So give music a higher priority than the rest, and it is never cut. A sound that loops and loses its place, or finds none, waits in silence and plays on from where it was once it is among the loudest again, so the `playing` of its source stays true. A sound without `loop` that loses its place ends, and one that finds none does not play: the `playing` of its source turns false, as if its sound had ended.
 

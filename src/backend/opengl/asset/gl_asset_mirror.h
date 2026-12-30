@@ -11,7 +11,6 @@
 #include "vkm_opengl/buffer/stream_ring.h"
 
 #include "core/frame_job.h"
-#include "core/member_job.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/asset/material_asset.h"
 #include "resource/asset/texture_asset.h"
@@ -81,8 +80,8 @@ class GLAssetMirror {
          *
          * They run between sync() and endFrame(), outside every pass.
          */
-        FrameJob& uploadsJob() { return m_uploads; }
-        FrameJob& fillsJob()   { return m_fills; }
+        FrameJob uploadsJob() { return {*this, &GLAssetMirror::uploadsNext, &GLAssetMirror::uploadsRun}; }
+        FrameJob fillsJob()   { return {*this, &GLAssetMirror::fillsNext, &GLAssetMirror::fillsRun}; }
 
         /// Where its textures' pixels are, for a picture that is no asset of the graph.
         GLTexturePages&       texturePages()       { return m_pages; }
@@ -128,11 +127,6 @@ class GLAssetMirror {
          * @param resources Resolves the handle and its textures.
          */
         void ensureMaterial(const MaterialHandle& handle, const ResourceManager& resources);
-
-        /**
-         * @brief Drops every cached GPU object, for a replaced asset graph, which reuses handle indices, generations and versions.
-         */
-        void invalidate();
 
         /**
          * @brief Offers the frame's anisotropy to every texture page and layered material; pages and arrays made later take it too.
@@ -305,6 +299,7 @@ class GLAssetMirror {
             uint32_t             vertices = 0;                     ///< The vertices of the mesh a mesh page is made for; none when made ahead.
             uint32_t             indices  = 0;                     ///< Its indices; none when made ahead.
             GLTexturePages::Kind kind;                             ///< A texture page's kind.
+            uint32_t             layers   = 0;                     ///< Its layers.
         };
 
         /// What the Uploads job does next: the way, and the piece it is.
@@ -506,7 +501,14 @@ class GLAssetMirror {
         uint64_t uploadPiece(Slot<GLAssetTexture>& slot, const TextureHandle& handle, const TextureAsset& asset, Way way, uint64_t most);
         uint64_t uploadPiece(Slot<GLImage>& slot, const FontHandle& handle, const FontAsset& asset, Way way, uint64_t most);
 
-        /// The page the Uploads job makes ahead of its next upload: the next of a pool past FILL_MARK; none while none is due.
+        /**
+         * @brief How many layers the next page of @p kind gets: one for each texture of the queue that waits for its first copy.
+         *
+         * In play at least as many as the kind's pages hold already, as the textures may come one by one.
+         */
+        uint32_t layersFor(const GLTexturePages::Kind& kind) const;
+
+        /// The page the Uploads job makes ahead of its next upload: the next of the mesh pool or of the materials' blocks past FILL_MARK; none while none is due.
         std::optional<Growth> growth() const;
 
         /// The bytes of the page @p growth makes.
@@ -557,6 +559,9 @@ class GLAssetMirror {
         std::deque<Owed>            m_owed;                 ///< What waits to go up ahead of need, first come, first served; only the first may be part way up.
         uint64_t                    m_queued          = 0;  ///< See queued().
         std::vector<MaterialHandle> m_layered;              ///< The graph's layered materials, as of the last walk.
+        bool                        m_decoding        = false;  ///< Whether a mesh or a texture of the graph was still decoding at the last walk.
+        bool                        m_covered         = false;  ///< Whether the loading screen hid the world at the last sync() (RenderView::loadingCovers).
+        bool                        m_reading         = false;  ///< Whether the files of the world that comes up behind it were still being read then: it was not in place, or its stage Loads was not over.
         uint64_t                    m_walked          = 0;  ///< The uploaded kinds' ResourceManager::revision() at the last walk; 0 for none.
         uint64_t                    m_meshesRevision  = 1;  ///< See meshesRevision().
         uint64_t                    m_castersRevision = 1;  ///< See castersRevision().
@@ -569,9 +574,7 @@ class GLAssetMirror {
         mutable GLLayerMaps::Layers m_layerScratch;         ///< What layersOf() answers, kept so that a frame's looks allocate nothing.
         bool                        m_saidDecalLayers = false;  ///< Whether the frame past MOST_LAYERS decal materials was logged.
 
-        const ResourceManager*      m_resources = nullptr;  ///< The graph from a sync() to its endFrame(): the jobs answer none without it.
-        MemberJob<GLAssetMirror>    m_uploads{*this, &GLAssetMirror::uploadsNext, &GLAssetMirror::uploadsRun};
-        MemberJob<GLAssetMirror>    m_fills{*this, &GLAssetMirror::fillsNext, &GLAssetMirror::fillsRun};
+        const ResourceManager* m_resources = nullptr;  ///< The graph from a sync() to its endFrame(): the jobs answer none without it.
 };
 
 } // namespace Vkm::Engine

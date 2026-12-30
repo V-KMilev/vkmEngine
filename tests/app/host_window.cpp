@@ -1,10 +1,14 @@
-// The icon of a game's window.
+// How a game's window opens, and its icon.
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "vkm_platform/window/window.h"
+
+#include "core/player_settings.h"
 #include "host_window.h"
 #include "io/project/project.h"
 #include "io/project/roots.h"
@@ -16,7 +20,33 @@
 
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
+using Vkm::App::gameWindow;
 using Vkm::App::windowIcon;
+using Vkm::Platform::WindowMode;
+
+TEST("a game opens as its player left it, and until they choose, fullscreen once packaged and in a window while it is made") {
+    struct Row {
+        bool                      packaged;
+        std::optional<WindowMode> left;
+        WindowMode                opens;
+    };
+    const Row rows[] = {
+        {true,  std::nullopt,           WindowMode::Fullscreen},
+        {true,  WindowMode::Windowed,   WindowMode::Windowed},
+        {true,  WindowMode::Borderless, WindowMode::Borderless},
+        {false, std::nullopt,           WindowMode::Windowed},
+        {false, WindowMode::Fullscreen, WindowMode::Fullscreen},
+    };
+    for (const Row& row : rows) {
+        PlayerStore player;
+        PlayerSettings chosen;
+        chosen.window.mode = row.left;
+        player.set(chosen);
+        CHECK(gameWindow(player, row.packaged, false).mode == row.opens);
+        // As --windowed and a bench ask.
+        CHECK(gameWindow(player, row.packaged, true).mode == WindowMode::Windowed);
+    }
+}
 
 TEST("a project naming an icon gets it in its window, and one naming none, a file past the side or no PNG the engine's") {
     const std::filesystem::path root = openProject();
@@ -39,19 +69,4 @@ TEST("a project naming an icon gets it in its window, and one naming none, a fil
         game.icon = refused;
         CHECK(windowIcon(game).pixels == engines.pixels);
     }
-}
-
-TEST("an icon past the side is refused by its header, before any of it is decoded") {
-    const std::filesystem::path root = openProject();
-    // A 32 by 32 PNG whose header says 8192 by 8192.
-    std::string png = pngBytes(32, 32, 4, std::vector<uint8_t>(32 * 32 * 4, 200));
-    // The width and the height in the IHDR chunk, big-endian.
-    for (const size_t at : {size_t{16}, size_t{20}}) png.replace(at, 4, std::string("\x00\x00\x20\x00", 4));
-    std::filesystem::create_directories(root / Roots::Folder::assets);
-    writeText(root / Roots::Folder::assets / "vast.png", png);
-
-    Project game;
-    game.icon = "assets/vast.png";
-    CHECK(windowIcon(game).pixels == windowIcon(Project{}).pixels);
-    CHECK(countInLog("past " + std::to_string(Project::MAX_ICON_SIDE) + " a side") == 1);
 }

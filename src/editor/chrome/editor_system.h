@@ -1,13 +1,14 @@
 #pragma once
 
 #include <filesystem>
-#include <optional>
 #include <string>
 
 #include <imgui.h>
 
 #include "activity.h"
+#include "agent/agent_door.h"
 #include "actions/asset_users.h"
+#include "chat/chat.h"
 #include "core/system.h"
 #include "editor_state.h"
 #include "session/project/build_controller.h"
@@ -25,6 +26,7 @@
 #include "overlays/gizmo/gizmo_overlay.h"
 #include "overlays/viewport_toolbar.h"
 #include "overlays/terrain_tool_overlay.h"
+#include "panels/chat_panel.h"
 #include "panels/console/console_panel.h"
 #include "panels/preferences_panel.h"
 #include "chrome/start_screen.h"
@@ -264,18 +266,16 @@ class EditorSystem : public System {
          *
          * Call it after the root window has ended.
          *
-         * @param ec      The frame's context.
-         * @param forward The window to bring to the front this frame, if any (showWindow).
+         * @param ec The frame's context.
          */
-        void drawPanels(EditorContext& ec, std::optional<EditorWindow> forward);
+        void drawPanels(EditorContext& ec);
 
         /**
          * @brief Draw the asset window, and open a tab in it for an asset that was requested.
          *
-         * @param ec      The frame's context.
-         * @param forward The window to bring to the front. It becomes the asset window when a requested tab opens.
+         * @param ec The frame's context.
          */
-        void drawAssetWindow(EditorContext& ec, std::optional<EditorWindow>& forward);
+        void drawAssetWindow(EditorContext& ec);
 
         /**
          * @brief Draw the Render Settings panel while it is shown.
@@ -284,9 +284,8 @@ class EditorSystem : public System {
          *
          * @param ec      The frame's context.
          * @param padding The panel's padding, in screen pixels.
-         * @param forward The window to bring to the front this frame, if any.
          */
-        void drawRenderSettings(EditorContext& ec, ImVec2 padding, std::optional<EditorWindow> forward);
+        void drawRenderSettings(EditorContext& ec, ImVec2 padding);
 
         /**
          * @brief Draw the panels of the bottom row: Assets, Animation and the Console.
@@ -295,16 +294,8 @@ class EditorSystem : public System {
          *
          * @param ec      The frame's context.
          * @param padding The panels' padding, in screen pixels.
-         * @param forward The window to bring to the front this frame, if any.
          */
-        void drawBottomRow(EditorContext& ec, ImVec2 padding, std::optional<EditorWindow> forward);
-
-        /**
-         * @brief Give the view the focus once.
-         *
-         * Else the focus would go to the window created last when one closes, and the Console's tab would come to the front.
-         */
-        void leadFocusWithView();
+        void drawBottomRow(EditorContext& ec, ImVec2 padding);
 
         /**
          * @brief Draw the Viewport window: tell the engine where its rectangle is, and draw the overlays over the scene.
@@ -335,10 +326,9 @@ class EditorSystem : public System {
         /**
          * @brief Draw the floating windows: Preferences and Project Settings.
          *
-         * @param ec      The frame's context.
-         * @param forward The window to bring to the front this frame, if any.
+         * @param ec The frame's context.
          */
-        void drawFloatingWindows(EditorContext& ec, std::optional<EditorWindow> forward);
+        void drawFloatingWindows(EditorContext& ec);
 
         /**
          * @brief End the editor's frame, after every panel has been drawn: end the undo step of a gesture that is over, and pause a running game while a world change waits.
@@ -372,7 +362,6 @@ class EditorSystem : public System {
         bool m_consoleKeys     = false;  ///< Whether the Console's list had the keys when it was last drawn.
         bool m_bindingAction   = false;  ///< Whether Project Settings waited for a key when it was last drawn.
         bool m_previewHovered  = false;  ///< Whether a preview had the pointer when it was last drawn.
-        bool m_viewLeads       = false;  ///< Whether leadFocusWithView has run.
 
         PlaySession     m_play;
         SceneSession    m_session;
@@ -387,6 +376,9 @@ class EditorSystem : public System {
         UnsavedChangesDialog m_unsavedChanges;
         ConsolePanel         m_console;
         PreferencesPanel     m_preferences;
+        AgentDoor            m_agents;
+        Chat                 m_chat;
+        ChatPanel            m_chatPanel;
 
         EditorState        m_state;
         NavigationAxes     m_navigationAxes;

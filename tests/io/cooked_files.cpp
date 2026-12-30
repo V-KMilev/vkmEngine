@@ -71,6 +71,7 @@ MeshAsset aMesh() {
     mesh.material     = "test:model.gltf:mat0";
     mesh.skinRadius   = 1.25f;
     mesh.lightmapSide = 384;
+    mesh.drawnFrom    = 12.5f;
     return mesh;
 }
 
@@ -157,7 +158,7 @@ bool same(const MeshAsset& a, const MeshAsset& b) {
     return a.bounds.min == b.bounds.min && a.bounds.max == b.bounds.max && sameBytes(a.vertices, b.vertices)
         && a.indices == b.indices && sameBytes(a.skin, b.skin) && a.lightmapUVs == b.lightmapUVs
         && a.skeleton == b.skeleton && a.material == b.material && a.skinRadius == b.skinRadius
-        && a.lightmapSide == b.lightmapSide;
+        && a.lightmapSide == b.lightmapSide && a.drawnFrom == b.drawnFrom;
 }
 
 bool same(const TextureAsset& a, const TextureAsset& b) {
@@ -208,14 +209,21 @@ std::string faultOf(const AnimationClipAsset& a) { return findClipFault(a); }
 std::string faultOf(const AudioClipAsset&)       { return {}; }
 std::string faultOf(const FontAsset& a)          { return findFontFault(a); }
 
-template<typename Asset>
+// A material's document and a terrain's body, which their own readers look into.
+template<typename Bytes>
+bool same(const Bytes& a, const Bytes& b) { return a == b; }
+
+template<typename Asset, typename Cooked = Asset>
 struct Kind {
+    using Of = Cooked;
+
     const char* name;
     AssetType   type;
     Asset       good;
     Asset       untouched;
     bool (*write)(const fs::path&, const Asset&);
     bool (*read)(const fs::path&, Asset&);
+    bool (*readInPart)(const fs::path&, Asset&) = nullptr;  ///< The read of a server, which refuses the same files. Null where a server reads the whole.
 
     std::string bytesOf(const Asset& asset) const {
         const fs::path path = scratch() / (std::string(name) + ".vkmc");
@@ -247,7 +255,7 @@ Kind<TextureAsset> textureKind() {
     TextureAsset other = aTexture();
     other.pixelData.assign(other.pixelData.size(), 9);
     return {"texture", AssetType::Texture, aTexture(), other, &AssetCook::writeTexture,
-            &AssetCook::readTexture};
+            &AssetCook::readTexture, &AssetCook::readTextureParams};
 }
 Kind<SkeletonAsset> skeletonKind() {
     return {"skeleton", AssetType::Skeleton, aSkeleton(), aSkeleton(5), &AssetCook::writeSkeleton,
@@ -259,12 +267,23 @@ Kind<AnimationClipAsset> clipKind() {
 }
 Kind<AudioClipAsset> soundKind() {
     return {"sound", AssetType::AudioClip, aSound(), aSound(1), &AssetCook::writeAudioClip,
-            &AssetCook::readAudioClip};
+            &AssetCook::readAudioClip, &AssetCook::readAudioClipLength};
 }
 Kind<FontAsset> fontKind() {
     return {"font", AssetType::Font, aFont(), aFont(9), &AssetCook::writeFont, &AssetCook::readFont};
 }
 
+Kind<std::string, MaterialAsset> materialKind() {
+    const std::string document = R"({"roughness":0.25,"textures":{"albedo":"assets/red.png"}})";
+    return {"material", AssetType::Material, document, "kept", &AssetCook::writeMaterial, &AssetCook::readMaterial};
+}
+Kind<std::vector<uint8_t>, TerrainAsset> terrainKind() {
+    std::vector<uint8_t> body(300);
+    for (size_t i = 0; i < body.size(); ++i) body[i] = static_cast<uint8_t>(i * 7);
+    return {"terrain", AssetType::Terrain, body, {9}, &AssetCook::writeTerrain, &AssetCook::readTerrain};
+}
+
+// All but the two whose bodies the cook does not look into.
 template<typename Body>
 void forEveryKind(Body&& body) {
     body(meshKind());
@@ -277,9 +296,9 @@ void forEveryKind(Body&& body) {
 
 } // namespace
 
-TEST("every kind cooks to a file that reads back as written, under its own kind's tag") {
+TEST("every kind cooks to a file that reads back as written, and only as its own kind") {
     std::vector<uint16_t> tags;
-    forEveryKind([&](const auto& kind) {
+    const auto cooks = [&](const auto& kind) {
         std::printf("  %s\n", kind.name);
         const std::string bytes = kind.bytesOf(kind.good);
         const auto back = kind.readBytes(bytes);
@@ -287,147 +306,83 @@ TEST("every kind cooks to a file that reads back as written, under its own kind'
         CHECK(same(back.out, kind.good));
         CHECK(kind.bytesOf(back.out) == bytes);
 
-        const fs::path path = scratch() / (std::string(kind.name) + "_damaged.vkmc");
-        CHECK(AssetCook::isCookedCurrent(kind.type, path));
-        CHECK(!AssetCook::isCookedCurrent(AssetType::Material, path));
-        const AssetType others[] = {
-            AssetType::Mesh,
-            AssetType::Texture,
-            AssetType::Skeleton,
-            AssetType::AnimationClip,
-            AssetType::AudioClip,
-            AssetType::Terrain,
-            AssetType::Font,
-        };
-        for (const AssetType other : others) {
-            if (other != kind.type) CHECK(!AssetCook::isCookedCurrent(other, path));
-        }
-        writeText(path, bytes.substr(0, bytes.size() - 1));
-        CHECK(!AssetCook::isCookedCurrent(kind.type, path));
+        const fs::path path = scratch() / (std::string(kind.name) + ".vkmc");
+        for (const AssetType type : ASSET_DEPENDENCY_ORDER) CHECK(AssetCook::isCookedCurrent(type, path) == (type == kind.type));
         CHECK(!AssetCook::isCookedCurrent(kind.type, scratch() / "missing.vkmc"));
+        for (const std::string& damaged : {bytes.substr(0, bytes.size() - 1), bytes + "x", bytes.substr(0, HEADER - 1)}) {
+            const auto result = kind.readBytes(damaged);
+            CHECK(!result.read);
+            CHECK(result.left);
+            CHECK(!AssetCook::isCookedCurrent(kind.type, scratch() / (std::string(kind.name) + "_damaged.vkmc")));
+        }
 
         tags.push_back(readAt<uint16_t>(bytes, KIND_AT));
         CHECK(tags.back() != 0);
-        CHECK(tags.back() == COOKED_KIND<std::decay_t<decltype(kind.good)>>);
-    });
-    tags.push_back(COOKED_KIND<MaterialAsset>);
-    tags.push_back(COOKED_KIND<TerrainAsset>);
+        CHECK(tags.back() == COOKED_KIND<typename std::decay_t<decltype(kind)>::Of>);
+    };
+    forEveryKind(cooks);
+    cooks(materialKind());
+    cooks(terrainKind());
     CHECK(tags.size() == static_cast<size_t>(AssetType::Count));
     for (size_t i = 0; i < tags.size(); ++i) {
         for (size_t j = i + 1; j < tags.size(); ++j) CHECK(tags[i] != tags[j]);
     }
 
     MeshAsset mesh;
+    std::string document = "kept";
+    std::vector<uint8_t> body = {9};
     CHECK(!AssetCook::readMesh(scratch() / "texture.vkmc", mesh));
+    CHECK(!AssetCook::readMesh(scratch() / "material.vkmc", mesh));
+    CHECK(!AssetCook::readMaterial(scratch() / "terrain.vkmc", document));
+    CHECK(!AssetCook::readTerrain(scratch() / "material.vkmc", body));
     CHECK(mesh.vertices.empty());
-    CHECK(countInLog("wrong asset kind") == 1);
+    CHECK(document == "kept");
+    CHECK(body == std::vector<uint8_t>{9});
+    CHECK(countInLog("wrong asset kind") == 4);
 }
 
-TEST("a material's document and a terrain's body cook to files that read back as written, and a damaged one is refused") {
-    const std::string document = R"({"roughness":0.25,"textures":{"albedo":"assets/red.png"}})";
-    std::vector<uint8_t> body(300);
-    for (size_t i = 0; i < body.size(); ++i) body[i] = static_cast<uint8_t>(i * 7);
-    const fs::path material = scratch() / "material.vkmc";
-    const fs::path terrain  = scratch() / "terrain.vkmc";
-    REQUIRE(AssetCook::writeMaterial(material, document));
-    REQUIRE(AssetCook::writeTerrain(terrain, body));
-
-    std::string readDocument;
-    std::vector<uint8_t> readBody;
-    REQUIRE(AssetCook::readMaterial(material, readDocument));
-    REQUIRE(AssetCook::readTerrain(terrain, readBody));
-    CHECK(readDocument == document);
-    CHECK(readBody == body);
-    CHECK(readAt<uint16_t>(readText(material), KIND_AT) == COOKED_KIND<MaterialAsset>);
-    CHECK(readAt<uint16_t>(readText(terrain), KIND_AT) == COOKED_KIND<TerrainAsset>);
-    CHECK(AssetCook::isCookedCurrent(AssetType::Material, material));
-    CHECK(AssetCook::isCookedCurrent(AssetType::Terrain, terrain));
-    CHECK(!AssetCook::isCookedCurrent(AssetType::Terrain, material));
-    CHECK(!AssetCook::isCookedCurrent(AssetType::Material, terrain));
-
-    // The cook reader checks the header and the length, and leaves the document's text to its own reader.
-    std::string kept = "kept";
-    std::vector<uint8_t> keptBody = {9};
-    CHECK(!AssetCook::readMaterial(terrain, kept));
-    CHECK(!AssetCook::readTerrain(material, keptBody));
-    MeshAsset mesh;
-    CHECK(!AssetCook::readMesh(material, mesh));
-    const std::string bytes = readText(material);
-    const std::vector<std::string> damages = {
-        bytes.substr(0, bytes.size() - 1),
-        bytes + "x",
-        bytes.substr(0, HEADER - 1),
-    };
-    for (const std::string& damaged : damages) {
-        writeText(material, damaged);
-        CHECK(!AssetCook::readMaterial(material, kept));
-    }
-    CHECK(kept == "kept");
-    CHECK(keptBody == std::vector<uint8_t>{9});
-    CHECK(mesh.vertices.empty());
-}
-
-TEST("a cooked file cut short or carrying bytes past its body is refused, the asset passed in left as it was") {
+TEST("a damaged cooked file is refused and leaves the asset as it was, or reads as one its kind's rules allow, and a server's shorter read judges it alike") {
     forEveryKind([&](const auto& kind) {
         std::printf("  %s\n", kind.name);
         const std::string bytes = kind.bytesOf(kind.good);
-        int accepted = 0, touched = 0;
-        // The header says each shorter length, so only the body can show the damage.
-        for (size_t cut = HEADER; cut < bytes.size(); ++cut) {
-            const auto damaged = kind.readBytes(withLength(bytes.substr(0, cut)));
-            accepted += damaged.read;
-            touched += !damaged.left;
-        }
-        for (const std::string& extra : {std::string(1, '\0'), std::string(7, 'x')}) {
-            const auto damaged = kind.readBytes(withLength(bytes + extra));
-            accepted += damaged.read;
-            touched += !damaged.left;
-        }
+        int unsound = 0, touched = 0, judgedOtherwise = 0;
+        const auto accepts = [&](const std::string& damaged) {
+            const auto result = kind.readBytes(damaged);
+            unsound += result.read && !faultOf(result.out).empty();
+            touched += !result.left;
+            if (kind.readInPart) {
+                auto part = kind.untouched;
+                judgedOtherwise += kind.readInPart(scratch() / (std::string(kind.name) + "_damaged.vkmc"), part) != result.read;
+            }
+            return result.read;
+        };
+        int accepted = 0;
+        // The header says each length, so only the body can show the damage.
+        for (size_t cut = HEADER; cut < bytes.size(); ++cut) accepted += accepts(withLength(bytes.substr(0, cut)));
+        for (const std::string& extra : {std::string(1, '\0'), std::string(7, 'x')}) accepted += accepts(withLength(bytes + extra));
         // A header cut short, and a wrong length.
-        for (size_t cut = 0; cut < HEADER; ++cut) accepted += kind.readBytes(bytes.substr(0, cut)).read;
-        accepted += kind.readBytes(bytes + "z").read;
+        for (size_t cut = 0; cut < HEADER; ++cut) accepted += accepts(bytes.substr(0, cut));
+        accepted += accepts(bytes + "z");
         CHECK(accepted == 0);
-        CHECK(touched == 0);
-    });
-}
 
-TEST("any byte of a cooked file damaged is refused or reads as an asset its kind's rules allow") {
-    // From the end to the start, so a reader without bounds first meets a count too large to reserve.
-    forEveryKind([&](const auto& kind) {
-        std::printf("  %s\n", kind.name);
-        const std::string bytes = kind.bytesOf(kind.good);
-        int refused = 0, unsound = 0, touched = 0;
+        // Another value of any byte, and a count that claims more than the file holds. From the end to the start, so a reader without bounds first meets a count too large to reserve.
+        int refused = 0;
         for (size_t at = bytes.size(); at-- > HEADER;) {
             for (const uint8_t value : {uint8_t(0xFF), uint8_t(0x00), uint8_t(bytes[at] ^ 0x01)}) {
                 if (static_cast<uint8_t>(bytes[at]) == value) continue;
                 std::string damaged = bytes;
                 damaged[at] = static_cast<char>(value);
-                const auto result = kind.readBytes(damaged);
-                refused += !result.read;
-                unsound += result.read && !faultOf(result.out).empty();
-                touched += !result.left;
+                refused += !accepts(damaged);
             }
+            if (at + sizeof(uint64_t) > bytes.size()) continue;
+            std::string damaged = bytes;
+            writeAt<uint64_t>(damaged, at, uint64_t(1) << 62);
+            accepts(damaged);
         }
         CHECK(refused > 0);
         CHECK(unsound == 0);
         CHECK(touched == 0);
-    });
-}
-
-TEST("a cooked file whose count claims more than it holds is refused without reserving it") {
-    forEveryKind([&](const auto& kind) {
-        std::printf("  %s\n", kind.name);
-        const std::string bytes = kind.bytesOf(kind.good);
-        int unsound = 0, touched = 0;
-        for (size_t at = bytes.size() - sizeof(uint64_t) + 1; at-- > HEADER;) {
-            std::string damaged = bytes;
-            writeAt<uint64_t>(damaged, at, uint64_t(1) << 62);
-            const auto result = kind.readBytes(damaged);
-            unsound += result.read && !faultOf(result.out).empty();
-            touched += !result.left;
-        }
-        CHECK(unsound == 0);
-        CHECK(touched == 0);
+        CHECK(judgedOtherwise == 0);
     });
 }
 
@@ -463,6 +418,8 @@ TEST("an asset that breaks its kind's rules is refused by its rule, and by the w
         judge(mesh, "mesh with a skin radius of NaN", m);
         m = aMesh(), m.skinRadius = -1.0f;
         judge(mesh, "mesh with a negative skin radius", m);
+        m = aMesh(), m.drawnFrom = std::numeric_limits<float>::quiet_NaN();
+        judge(mesh, "mesh drawn from a distance of NaN", m);
     }
     const auto texture = textureKind();
     {
@@ -529,15 +486,12 @@ TEST("an asset that breaks its kind's rules is refused by its rule, and by the w
         CHECK(faultOf(kind.good).empty());
         CHECK(kind.readBytes(kind.bytesOf(kind.good)).read);
     });
-}
 
-TEST("a cooked sound that no clip may be is refused, the asset passed in left as it was") {
-    // Clip::make makes no invalid sound, so the bytes of a valid file are changed. vkmAudio tests what else it refuses.
+    // Clip::make makes no invalid sound, so a valid file is changed to one without channels. vkmAudio tests what else it refuses.
     const auto sound = soundKind();
-    std::string damaged = sound.bytesOf(sound.good);
-    const size_t channelsAt = HEADER + sizeof(uint32_t);
-    writeAt<uint32_t>(damaged, channelsAt, 0);
-    const auto result = sound.readBytes(damaged);
+    std::string mute = sound.bytesOf(sound.good);
+    writeAt<uint32_t>(mute, HEADER + sizeof(uint32_t), 0);
+    const auto result = sound.readBytes(mute);
     CHECK(!result.read);
     CHECK(result.left);
 }

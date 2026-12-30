@@ -2,6 +2,7 @@
 
 #include "material.glsl"
 #include "brdf.glsl"
+#include "normal_map.glsl"
 
 layout(binding = MATERIAL_SLOT_ALBEDO) uniform sampler2DArray u_albedoTexture;
 layout(binding = MATERIAL_SLOT_NORMAL) uniform sampler2DArray u_normalTexture;
@@ -15,10 +16,12 @@ layout(binding = LAYER_SLOT_COLOR) uniform sampler2DArray u_layerColor;      ///
 layout(binding = LAYER_SLOT_SURFACE) uniform sampler2DArray u_layerSurface;  ///< The normal's x and y, roughness and metallic.
 layout(binding = MATERIAL_SLOT_ROUGHNESS) uniform sampler2DArray u_layerWeights;
 #else
-layout(binding = MATERIAL_SLOT_CLEARCOAT) uniform sampler2DArray u_clearcoatTexture;
-layout(binding = MATERIAL_SLOT_TRANSMISSION) uniform sampler2DArray u_transmissionTexture;
 layout(binding = MATERIAL_SLOT_METALLIC) uniform sampler2DArray u_metallicTexture;
 layout(binding = MATERIAL_SLOT_ROUGHNESS) uniform sampler2DArray u_roughnessTexture;
+#ifndef PLAIN
+layout(binding = MATERIAL_SLOT_CLEARCOAT) uniform sampler2DArray u_clearcoatTexture;
+layout(binding = MATERIAL_SLOT_TRANSMISSION) uniform sampler2DArray u_transmissionTexture;
+#endif
 #endif
 
 /// The material's opacity at @p uv: its alpha times the albedo map's.
@@ -34,17 +37,12 @@ struct Surface {
     float roughness;
     float ao;
     vec3  emission;
-    vec3  normal;              ///< In the tangent frame: the normal map's, or straight up.
+    vec3  normal;              ///< In the tangent frame: the normal map's (mapNormal), or straight up. Not of unit length.
     // Lobe masks.
     float clearcoat;
     float transmission;
     float clearcoatRoughness;  ///< Clamped as roughness is.
 };
-
-/// The normal whose x and y are @p xy, all that a normal map holds (BC5 or RG8).
-vec3 normalOf(vec2 xy) {
-    return vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
-}
 
 #ifdef LAYERED
 /// A share below this is left out, as it moves no 8-bit channel.
@@ -68,20 +66,20 @@ vec4 layerColor(vec3 at, int i, vec2 dx, vec2 dy) {
     return color * vec4(u_material.layerTint[i].rgb, u_material.layerSurface[i].x);
 }
 
-/// The layered surface at @p uv. Only the layers with a share are read, each at explicit gradients, so that skipping one leaves the others' mips as they were.
-Surface sampleSurface(vec2 uv) {
+/// The layered surface at @p uv, its albedo times @p tint (objectColor). Only the layers with a share are read, each at explicit gradients, so that skipping one leaves the others' mips as they were.
+Surface sampleSurface(vec2 uv, vec3 tint) {
     vec4 share = texture(u_layerWeights, mapAt(MATERIAL_SLOT_ROUGHNESS, uv));
     share *= step(vec4(LAYER_SKIP), share / max(dot(share, vec4(1.0)), 1e-4));
     share /= max(dot(share, vec4(1.0)), 1e-4);
     const vec2 uvDx = dFdx(uv);
     const vec2 uvDy = dFdy(uv);
 
-    vec2    normal = vec2(0.0);
     Surface s;
     s.albedo    = vec3(0.0);
     s.ao        = 0.0;
     s.roughness = 0.0;
     s.metallic  = 0.0;
+    s.normal    = vec3(0.0, 0.0, 1.0 - dot(share, vec4(1.0)));  // Straight up where no layer has a share.
     for (int i = 0; i < MATERIAL_MAX_LAYERS; ++i) {
         if (share[i] == 0.0) continue;
         vec2 scale   = u_material.layerTiling[i].xy;
@@ -94,9 +92,9 @@ Surface sampleSurface(vec2 uv) {
         s.ao        += color.a;
         s.roughness += share[i] * (surface.b * u_material.layerSurface[i].y);
         s.metallic  += share[i] * (surface.a * u_material.layerSurface[i].z);
-        normal      += share[i] * (surface.rg * 2.0 - 1.0) * u_material.layerTint[i].w;
+        s.normal    += share[i] * mapNormal(surface.rg, u_material.layerTint[i].w);
     }
-    s.normal             = normalOf(normal);
+    s.albedo            *= tint;
     s.opacity            = 1.0;
     s.coverage           = 1.0;
     s.emission           = vec3(0.0);
@@ -107,15 +105,25 @@ Surface sampleSurface(vec2 uv) {
     return s;
 }
 #else
+#ifdef PLAIN
+float sampledTransmission(vec2 uv) { return 0.0; }
+float sampledClearcoat(vec2 uv) { return 0.0; }
+#else
 /// The share of the light at @p uv that goes through the surface: its transmission times the mask's.
 float sampledTransmission(vec2 uv) {
     return u_material.transmission * (hasTex(MATERIAL_SLOT_TRANSMISSION) ? texture(u_transmissionTexture, mapAt(MATERIAL_SLOT_TRANSMISSION, uv)).r : 1.0);
 }
 
-Surface sampleSurface(vec2 uv) {
+float sampledClearcoat(vec2 uv) {
+    return u_material.clearcoat * (hasTex(MATERIAL_SLOT_CLEARCOAT) ? texture(u_clearcoatTexture, mapAt(MATERIAL_SLOT_CLEARCOAT, uv)).r : 1.0);
+}
+#endif
+
+/// The surface at @p uv, its albedo times @p tint (objectColor).
+Surface sampleSurface(vec2 uv, vec3 tint) {
     Surface s;
 
-    s.albedo   = u_material.albedo.rgb;
+    s.albedo   = u_material.albedo.rgb * tint;
     s.coverage = 1.0;
     if (hasTex(MATERIAL_SLOT_ALBEDO)) {
         vec4 tex = texture(u_albedoTexture, mapAt(MATERIAL_SLOT_ALBEDO, uv));
@@ -131,8 +139,7 @@ Surface sampleSurface(vec2 uv) {
 
     s.normal = vec3(0.0, 0.0, 1.0);
     if (hasTex(MATERIAL_SLOT_NORMAL)) {
-        s.normal     = normalOf(texture(u_normalTexture, mapAt(MATERIAL_SLOT_NORMAL, uv)).rg * 2.0 - 1.0);
-        s.normal.xy *= u_material.normalScale;
+        s.normal = mapNormal(texture(u_normalTexture, mapAt(MATERIAL_SLOT_NORMAL, uv)).rg, u_material.normalScale);
     }
 
     // Combined maps win over separate ones when both are present.
@@ -157,9 +164,7 @@ Surface sampleSurface(vec2 uv) {
         s.emission *= texture(u_emissionTexture, mapAt(MATERIAL_SLOT_EMISSION, uv)).rgb;
     }
 
-    s.clearcoat = u_material.clearcoat;
-    if (hasTex(MATERIAL_SLOT_CLEARCOAT)) s.clearcoat *= texture(u_clearcoatTexture, mapAt(MATERIAL_SLOT_CLEARCOAT, uv)).r;
-
+    s.clearcoat          = sampledClearcoat(uv);
     s.transmission       = sampledTransmission(uv);
     s.roughness          = clamp(s.roughness, MIN_ROUGHNESS, 1.0);
     s.clearcoatRoughness = clamp(u_material.clearcoatRoughness, MIN_ROUGHNESS, 1.0);

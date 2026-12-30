@@ -33,10 +33,11 @@ enum class NetEnd : uint8_t {
     NoSocket,         ///< No socket would open to join from.
     NoAnswer,         ///< No server answered the join: none runs at the address, or none is reached there.
     Full,             ///< The server has no seat left.
-    Declined,         ///< The server's game gave this player nothing to drive (NetSession::onSpawn).
+    Declined,         ///< The server's game gave this player nothing to drive, as it joined or in a new world (NetSession::onSpawn).
     OtherBuild,       ///< The server is another build of the game: another version, other data or another engine. The two logs say what each end has.
     ServerClosed,     ///< The server said goodbye.
     ServerSilent,     ///< The server stopped answering.
+    GivenUp,          ///< The server does not have this end any more, as this end was silent for too long, or the server was started again.
     BadWelcome,       ///< The server's welcome did not say who this end is.
     BadWorld,         ///< The server is in a world whose path names no scene inside the project.
     WorldFailed,      ///< The server's scene did not load here.

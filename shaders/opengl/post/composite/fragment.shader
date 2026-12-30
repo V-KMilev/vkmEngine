@@ -34,7 +34,7 @@ vec3 debugColor(vec2 uv) {
     if (u_renderMode == MODE_SHADOW_ATLAS) return vec3(texture(u_shadowAtlasRaw, uv).r);
     if (u_renderMode == MODE_FOG) {
         // In-scattered fog in front of each pixel's opaque surface.
-        return fogAt(uv, linearizeViewDepth(texture(u_sceneDepth, uv).r, u_camera.invProjection)).rgb;
+        return fogAt(uv, linearizeViewDepth(texture(u_sceneDepth, uv).r, u_camera.invProjection), 0.0).rgb;
     }
     if (u_renderMode == MODE_DEPTH) {
         // Log-mapped from near (bright) to far (dark): a plain divide by far crushes the geometry to black when far is large.

@@ -18,6 +18,7 @@
 #include "resource/resource_manager.h"
 #include "system/animation/playback.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/text_lines.h"
 #include "ui/clip_transport.h"
@@ -72,7 +73,11 @@ void ClipViewer::draw(EditorContext& ec) {
         std::vector<PreviewDraw> draws;
         if (!nothing) {
             const PoseSample head{&clip, m_head.time};
-            draws = posedFigure(resources, *skeleton, head, m_pose, neutralPreviewMaterial(resources));
+            draws = posedFigure(resources, *skeleton, head, m_pose);
+            for (PreviewDraw& draw : draws) {
+                const MaterialHandle own = ownMaterial(resources, resources.get(draw.mesh).material);
+                draw.material = own ? own : neutralPreviewMaterial(resources);
+            }
             if (draws.empty()) nothing = "No mesh is rigged to its skeleton";
         }
         m_meshes = draws.size();
@@ -120,7 +125,7 @@ void ClipViewer::drawDetails(const AnimationClipAsset& clip, const SkeletonAsset
     factRow("Markers", line);
     std::snprintf(line, sizeof(line), "%zu mesh(es)", m_meshes);
     factRow("Played on", line);
-    ImGui::SetItemTooltip("The meshes rigged to its skeleton, each in its model's material where that is known");
+    itemTip("The meshes rigged to its skeleton, each in its model's material where that is known");
 }
 
 } // namespace Vkm::Engine

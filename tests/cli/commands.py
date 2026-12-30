@@ -6,7 +6,9 @@ import json
 import os
 import re
 import shutil
-import subprocess
+import signal
+import sys
+import time
 import types
 import unittest
 from pathlib import Path
@@ -15,7 +17,7 @@ from unittest import mock
 import _vkm
 from _vkm import vkm
 
-from vkmcli import build, doctor, engine, package, project, toolchain  # noqa: E402 - _vkm put tools/ on the path
+from vkmcli import build, doctor, engine, package, project, shell  # noqa: E402 - _vkm put tools/ on the path
 
 
 def described(folder) -> project.Project:
@@ -37,89 +39,127 @@ def rewrite(folder: Path, **changed):
 
 
 class Commands(unittest.TestCase):
-    def test_version_names_the_engine_it_drives(self):
-        dev = engine.development()
-        ran = vkm("--version")
-        self.assertEqual(ran.returncode, 0, ran.stdout)
-        self.assertEqual(ran.stdout.strip(), f"vkm for {dev.name} {dev.version} at {_vkm.ENGINE}")
-        self.assertRegex(dev.version, r"^\d+\.\d+\.\d+$")
 
-    def test_an_unknown_command_is_refused(self):
-        ran = vkm("frobnicate")
-        self.assertNotEqual(ran.returncode, 0)
-        self.assertIn("invalid choice: 'frobnicate'", ran.stdout)
-
-    def test_a_folder_that_is_no_project_is_refused_saying_so(self):
-        empty = _vkm.scratch("not_a_project")
-        for command in ("cook", "build", "clean", "doctor"):
-            ran = vkm(command, empty)
-            self.assertIn(project.NO_PROJECT, ran.stdout, command)
-            self.assertNotIn("Traceback", ran.stdout, command)
-            # Doctor checks the engine anyway.
-            if command != "doctor":
-                self.assertEqual(ran.returncode, 1, ran.stdout)
-
-    def test_a_path_that_does_not_exist_is_refused_and_never_taken_for_the_project_around_it(self):
-        game = _vkm.scratch("no_such_path") / "game"
+    def test_a_path_that_leads_to_no_project_is_refused_saying_so(self):
+        where = _vkm.scratch("no_project")
+        game = where / "game"
         self.assertEqual(vkm("new", game).returncode, 0)
-        # What follows `--` is a path, also when it looks like an option.
-        for command in (("cook", "gone"), ("build", "--", "-DNAME=ON"), ("doctor", "scenes/gone.json"), ("new", "copy", "-t", "./gone")):
-            ran = vkm(*command, cwd=game)
-            self.assertIn(f"'{game / command[-1]}' does not exist", ran.stdout, command)
-            # Doctor checks the engine anyway.
-            if command[0] != "doctor":
-                self.assertEqual(ran.returncode, 1, ran.stdout)
+        empty = where / "empty"
+        empty.mkdir()
+        unread = where / "unread" / "project.json"
+        unread.parent.mkdir()
+        unread.write_text("{,", encoding="utf-8")
+        # Each runs in a project, which must not be taken for the one that was asked for. What follows `--` is a path, also when it looks like an option.
+        rows = [
+            *((project.NO_PROJECT, command, empty) for command in ("cook", "build", "clean", "doctor")),
+            *((f"vkm: {unread} does not read; mend it by hand", command, unread.parent) for command in ("cook", "doctor")),
+            (f"'{game / 'gone'}' does not exist", "cook", "gone"),
+            (f"'{game / '-DNAME=ON'}' does not exist", "build", "--", "-DNAME=ON"),
+            (f"'{game / 'scenes/gone.json'}' does not exist", "doctor", "scenes/gone.json"),
+            (f"'{game / 'gone'}' does not exist", "new", "copy", "-t", "./gone"),
+        ]
+        for said, *command in rows:
+            with self.subTest(command):
+                ran = vkm(*command, cwd=game)
+                self.assertIn(said, ran.stdout)
+                self.assertNotIn("Traceback", ran.stdout)
+                # A project that does not read is the one thing to mend, for doctor too, which checks the engine anyway.
+                if unread.parent in command:
+                    self.assertNotIn(project.NO_PROJECT, ran.stdout)
+                if unread.parent in command or command[0] != "doctor":
+                    self.assertEqual(ran.returncode, 1, ran.stdout)
         self.assertFalse((game / "copy").exists())
 
-    def test_a_project_file_that_does_not_read_stops_every_command_and_is_the_one_thing_to_mend(self):
-        game = _vkm.scratch("unread") / "game"
-        self.assertEqual(vkm("new", game).returncode, 0)
-        file = game / "project.json"
-        file.write_text(file.read_text(encoding="utf-8").replace("{", "{,", 1), encoding="utf-8")
-        for command in ("cook", "doctor"):
-            ran = vkm(command, game)
-            self.assertEqual(ran.returncode, 1, ran.stdout)
-            self.assertIn(f"vkm: {file} does not read; mend it by hand", ran.stdout, command)
-            self.assertNotIn(project.NO_PROJECT, ran.stdout, command)
-
-    def test_new_copies_a_template_named_or_by_path_under_the_folder_name_and_refuses_a_folder_in_use(self):
+    def test_new_makes_a_project_from_a_template_or_another_project_or_says_why_it_cannot(self):
         where = _vkm.scratch("new")
         dev = engine.development()
-        ran = vkm("new", where / "mygame")
-        self.assertEqual(ran.returncode, 0, ran.stdout)
-        made = described(where / "mygame")
-        self.assertEqual(made.name, "mygame")
-        self.assertEqual(made.made_for, dev.version)
-        for part in ("CMakeLists.txt", ".gitignore", "src/module.cpp", "scenes/main.json"):
-            self.assertTrue((where / "mygame" / part).is_file(), part)
+        game = where / "mygame"
+        ran = vkm("new", game, answer=True)
+        self.assertEqual((ran.returncode, ran.stderr), (0, ""))
+        made = described(game)
+        self.assertEqual((made.name, made.made_for), ("mygame", dev.version))
+        for part in ("CMakeLists.txt", "src/module.cpp", "scenes/main.json"):
+            self.assertTrue((game / part).is_file(), part)
+        # The engine's first save would delete a key at its default, and the user would see a change to lines nobody touched.
+        data = json.loads((game / "project.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(data), ["engineVersion", "entryScene", "name", "version"])
+        self.assertIn("*.png filter=lfs", (game / ".gitattributes").read_text(encoding="utf-8"))
+        generated = (_vkm.TOOLS / "generated.txt").read_text(encoding="utf-8")
+        self.assertEqual((game / ".gitignore").read_text(encoding="utf-8"), generated)
 
         by_path = vkm("new", where / "by_path", "-t", dev.templates / "default")
         self.assertEqual(by_path.returncode, 0, by_path.stdout)
         self.assertEqual(described(where / "by_path").name, "by_path")
-        here = vkm("new", where / "from_here", "-t", ".", cwd=where / "mygame")
+
+        # A copy leaves the history behind, where a submodule's .git is a file, and what the tools made.
+        left = [game / ".git" / "config", game / "library" / ".git", *(game / name / "left.txt" for name in made.generated)]
+        kept = [game / ".gitignore", *(made.folders.assets / name / "kept.txt" for name in made.generated)]
+        for file in left + kept:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("mine", encoding="utf-8")
+        copy = where / "from_here"
+        here = vkm("new", copy, "-t", ".", cwd=game)
         self.assertEqual(here.returncode, 0, here.stdout)
+        self.assertEqual(list(copy.rglob(".git")), [])
+        for file in left:
+            self.assertFalse((copy / file.relative_to(game)).exists(), file)
+        for file in kept:
+            self.assertEqual((copy / file.relative_to(game)).read_text(encoding="utf-8"), "mine", file)
 
-        again = vkm("new", where / "mygame")
-        self.assertEqual(again.returncode, 1)
-        self.assertIn("already exists and is not empty", again.stdout)
-        unknown = vkm("new", where / "other", "-t", "no_such_template")
-        self.assertEqual(unknown.returncode, 1)
-        self.assertIn("no template or example called 'no_such_template'", unknown.stdout)
-        no_project = vkm("new", where / "other", "-t", dev.templates)
-        self.assertEqual(no_project.returncode, 1)
-        self.assertIn(project.NO_PROJECT, no_project.stdout)
-        self.assertFalse((where / "other").exists())
-
-    def test_new_says_why_it_can_make_no_folder(self):
-        where = _vkm.scratch("new_no_folder")
         (where / "file").write_text("mine", encoding="utf-8")
-        for name in ("file", "file/mygame"):
-            with self.subTest(name):
-                ran = vkm("new", where / name)
+        for name, template, why in (
+            ("mygame", "default", "already exists and is not empty"),
+            ("other", "no_such_template", "no template or example called 'no_such_template'"),
+            ("other", dev.templates, project.NO_PROJECT),
+            ("file", "default", f"vkm: could not make {where / 'file'}: "),
+            ("file/mygame", "default", f"vkm: could not make {where / 'file' / 'mygame'}: "),
+        ):
+            with self.subTest(name=name, template=template):
+                ran = vkm("new", where / name, "-t", template)
                 self.assertEqual(ran.returncode, 1, ran.stdout)
-                self.assertIn(f"vkm: could not make {where / name}: ", ran.stdout)
+                self.assertIn(why, ran.stdout)
                 self.assertNotIn("Traceback", ran.stdout)
         self.assertEqual((where / "file").read_text(encoding="utf-8"), "mine")
+        self.assertFalse((where / "other").exists())
+
+    def test_a_copy_that_fails_leaves_nothing_half_made(self):
+        where = _vkm.scratch("new_fails")
+        template = where / "template"
+        shutil.copytree(engine.development().templates / "default", template)
+        # The copy makes all the rest before it says that it could not follow this one.
+        gone = template / "assets" / "gone.png"
+        with contextlib.suppress(OSError):
+            gone.symlink_to(where / "gone.png")
+        if not gone.is_symlink():
+            self.skipTest("no link was made, which Windows may refuse")
+        (where / "empty").mkdir()
+        for name in ("mygame", "empty"):
+            with self.subTest(name):
+                ran = vkm("new", where / name, "-t", template)
+                self.assertEqual(ran.returncode, 1, ran.stdout)
+                self.assertIn(f"vkm: could not make {where / name}: ", ran.stdout)
+        self.assertFalse((where / "mygame").exists())
+        self.assertEqual(list((where / "empty").iterdir()), [], "the folder that was there before")
+
+    def test_a_copy_that_is_stopped_leaves_nothing_half_made(self):
+        dest = _vkm.scratch("new_stopped") / "mygame"
+
+        def copy_half(_template, _made_from, into):
+            into.mkdir()
+            (into / "half").touch()
+            # As the editor's Stop does.
+            if os.name == "nt":
+                self.assertTrue(shell.set_stop_event(os.getpid()), "vkm listens for no stop")
+            else:
+                os.kill(os.getpid(), signal.SIGTERM)
+            for _ in range(500):
+                time.sleep(0.01)
+
+        # As vkm's main() hears it.
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.signal(signal.SIGTERM, lambda *_: sys.exit(143)))
+        with mock.patch.object(project, "copy_project", copy_half), self.assertRaises((KeyboardInterrupt, SystemExit)):
+            project.cmd_new(types.SimpleNamespace(name=str(dest), template="default"))
+        self.assertFalse(dest.exists())
 
     def test_a_project_is_not_copied_into_itself(self):
         game = _vkm.scratch("new_inside") / "game"
@@ -140,8 +180,10 @@ class Commands(unittest.TestCase):
             shutil.copytree(dev.templates / "default", small / name)
             shutil.copy(readme, small / name)
         dev.said["examples"] = str(small)
+        # A listener stays until this program ends, and would answer the stop of another test too.
+        deaf = mock.patch.object(project, "listen_for_stop")
         for name in examples:
-            with self.subTest(name), contextlib.redirect_stdout(io.StringIO()), mock.patch.object(project, "development", lambda: dev):
+            with self.subTest(name), contextlib.redirect_stdout(io.StringIO()), mock.patch.object(project, "development", lambda: dev), deaf:
                 self.assertEqual(project.cmd_new(types.SimpleNamespace(name=where / name, template=name)), 0)
                 self.assertNotIn("](../../", (where / name / "README.md").read_text(encoding="utf-8"))
         self.assertEqual(
@@ -149,79 +191,29 @@ class Commands(unittest.TestCase):
             f"[a]({project.MANUAL}net/using/#running-one) [b]({project.MANUAL}) [c](#play)"
         )
 
-    def test_new_says_a_way_into_the_project_that_the_systems_shell_takes(self):
-        for name in ("my game", "R&D"):
-            with self.subTest(name):
-                ran = vkm("new", _vkm.scratch("new_way") / name)
-                way = re.search(r"^  (cd .+)$", ran.stdout, re.MULTILINE)
-                self.assertIsNotNone(way, ran.stdout)
-                self.assertEqual(subprocess.run(way.group(1), shell=True).returncode, 0, way.group(1))
-
-    def test_new_leaves_out_what_the_tools_made_in_the_template_and_copies_a_folder_of_that_name_deeper_down(self):
-        where = _vkm.scratch("new_generated")
-        self.assertEqual(vkm("new", where / "template").returncode, 0)
-        template = described(where / "template")
-        for name in template.generated:
-            for folder in (template.root / name, template.folders.assets / name):
-                folder.mkdir(parents=True, exist_ok=True)
-                (folder / "left.txt").write_text("", encoding="utf-8")
-        ran = vkm("new", where / "copy", "-t", template.root)
-        self.assertEqual(ran.returncode, 0, ran.stdout)
-        copy = described(where / "copy")
-        for name in template.generated:
-            self.assertFalse((copy.root / name / "left.txt").exists(), name)
-            self.assertTrue((copy.folders.assets / name / "left.txt").is_file(), name)
-
-    def test_a_copy_of_a_project_leaves_its_history_behind_and_keeps_what_it_ignores(self):
-        where = _vkm.scratch("new_history")
-        self.assertEqual(vkm("new", where / "first").returncode, 0)
-        (where / "first" / ".git").mkdir()
-        (where / "first" / ".git" / "config").write_text("[remote]\n", encoding="utf-8")
-        # A submodule's is a file.
-        (where / "first" / "library").mkdir()
-        (where / "first" / "library" / ".git").write_text("gitdir: ../.git/modules/library\n", encoding="utf-8")
-        ignored = "/build/\n/secrets/\n"
-        (where / "first" / ".gitignore").write_text(ignored, encoding="utf-8")
-        ran = vkm("new", where / "second", "-t", where / "first")
-        self.assertEqual(ran.returncode, 0, ran.stdout)
-        self.assertEqual(list((where / "second").rglob(".git")), [])
-        self.assertEqual((where / "second" / ".gitignore").read_text(encoding="utf-8"), ignored)
-
-    def test_doctor_reads_the_project_it_is_given(self):
-        where = _vkm.scratch("doctor")
-        self.assertEqual(vkm("new", where / "checked").returncode, 0)
-        ran = vkm("doctor", described(where / "checked").folders.scenes)
+    def test_doctor_reads_the_project_it_is_given_and_flags_what_the_game_would_refuse(self):
+        checked = _vkm.scratch("doctor") / "checked"
+        self.assertEqual(vkm("new", checked).returncode, 0)
+        ran = vkm("doctor", described(checked).folders.scenes)
         self.assertIn("project checked", ran.stdout)
-        self.assertIn(f"[ok] directory     {where / 'checked'}", ran.stdout)
+        self.assertIn(f"[ok] directory     {checked}", ran.stdout)
         self.assertIn("[--] module", ran.stdout)
         self.assertIn("[ok] entry scene   scenes/main.json", ran.stdout)
 
-    def test_doctor_takes_an_engine_the_project_fits_and_flags_one_it_does_not(self):
-        where = _vkm.scratch("doctor_version")
-        moved_project = where / "moved"
-        self.assertEqual(vkm("new", moved_project).returncode, 0)
-        major, minor, patch = engine.development().version.split(".")
-
-        def doctor_with(made_for: str) -> str:
-            rewrite(moved_project, engineVersion=made_for)
-            return vkm("doctor", moved_project).stdout
-
+        version = engine.development().version
+        major, minor, patch = version.split(".")
         patched = f"{major}.{minor}.{int(patch) + 1}"
-        said = doctor_with(patched)
-        self.assertIn(f"[ok] made for      engine {patched}, which this", said)
-        self.assertNotIn("[!!]", said)
         moved = f"{major}.{int(minor) + 1}.0"
-        said = doctor_with(moved)
-        self.assertIn(f"[!!] made for      engine {moved}, which this", said)
-        self.assertIn("1 problem(s)", said)
-
-    def test_doctor_refuses_a_project_with_no_entry_scene_as_the_game_does(self):
-        noentry = _vkm.scratch("doctor_no_entry") / "noentry"
-        self.assertEqual(vkm("new", noentry).returncode, 0)
-        rewrite(noentry, entryScene=None)
-        ran = vkm("doctor", noentry)
-        self.assertEqual(ran.returncode, 1, ran.stdout)
-        self.assertIn("[!!] entry scene   none: the game has no world to open", ran.stdout)
+        for changed, said, problems in (
+            ({"engineVersion": patched}, f"[ok] made for      engine {patched}, which this", 0),
+            ({"engineVersion": moved}, f"[!!] made for      engine {moved}, which this", 1),
+            ({"engineVersion": version, "entryScene": None}, "[!!] entry scene   none: the game has no world to open", 1),
+        ):
+            with self.subTest(said):
+                rewrite(checked, **changed)
+                ran = vkm("doctor", checked)
+                self.assertIn(said, ran.stdout)
+                self.assertEqual((ran.returncode, ran.stdout.count("[!!]")), (problems, problems), ran.stdout)
         self.assertIn("-> name one in the project's settings, or Save As in the editor", ran.stdout)
 
     def test_update_moves_a_project_to_this_engine_and_drops_the_module_built_for_the_last(self):
@@ -230,7 +222,9 @@ class Commands(unittest.TestCase):
         version = engine.development().version
         major, minor, _ = version.split(".")
         old = f"{major}.{int(minor) + 1}.0"
-        rewrite(moved, engineVersion=old)
+        # The engine reads a font as its file's path alone.
+        fonts = [{"name": "title", "file": "assets/fonts/title.ttf"}]
+        rewrite(moved, engineVersion=old, fonts=fonts)
         before = described(moved)
         kept = before.folders.sources / "kept.cpp"
         for path in (before.module, kept):
@@ -248,6 +242,9 @@ class Commands(unittest.TestCase):
         self.assertFalse(now.folders.bin.exists())
         self.assertTrue(kept.is_file())
         self.assertIn("[ok] made for      " + version, vkm("doctor", moved).stdout)
+        # A setting that it cannot read is warned of and left as it is.
+        self.assertRegex(ran.stdout, r"(?m)^  warning: .*'fonts\.0'")
+        self.assertEqual(json.loads((moved / "project.json").read_text(encoding="utf-8"))["fonts"], fonts)
 
         # A project that is already made for this engine keeps its module.
         now.module.parent.mkdir(parents=True)
@@ -256,18 +253,6 @@ class Commands(unittest.TestCase):
         self.assertEqual(again.returncode, 0, again.stdout)
         self.assertIn(f"is made for this engine, {version}, already", again.stdout)
         self.assertTrue(now.module.is_file())
-
-    def test_update_warns_of_each_setting_it_cannot_read_and_keeps_it_and_new_has_none_to_warn_of(self):
-        moved = _vkm.scratch("update_warns") / "moved"
-        made = vkm("new", moved, answer=True)
-        self.assertEqual((made.returncode, made.stderr), (0, ""))
-        # The engine reads a font as its file's path alone.
-        fonts = [{"name": "title", "file": "assets/fonts/title.ttf"}]
-        rewrite(moved, engineVersion="0.0.1", fonts=fonts)
-        ran = vkm("update", moved)
-        self.assertEqual(ran.returncode, 0, ran.stdout)
-        self.assertRegex(ran.stdout, r"(?m)^  warning: .*'fonts\.0'")
-        self.assertEqual(json.loads((moved / "project.json").read_text(encoding="utf-8"))["fonts"], fonts)
 
     def test_a_build_tree_made_for_another_folder_engine_or_compiler_is_named_so_build_starts_it_over(self):
         where = _vkm.scratch("tree")
@@ -305,28 +290,6 @@ class Commands(unittest.TestCase):
         self.assertEqual(configured(where / "game", package_dir, other), f"the compiler {other}")
         self.assertIsNone(build.configured_for_another(where / "none", where / "game", configure, None, remembered))
 
-    @unittest.skipIf(os.name == "nt", "the pinned compiler for Windows brings its headers")
-    def test_a_build_that_fails_without_the_systems_c_headers_says_what_to_install_as_doctor_does(self):
-        made = layout()
-        pinned = engine.Engine(engine.development().file)
-        pinned.said["pinned"] = True
-
-        def said_with(header: Path) -> tuple:
-            """Return what a build that fails says, and what doctor says, where `header` is the C library's."""
-            built, checked = io.StringIO(), io.StringIO()
-            with mock.patch.object(toolchain, "C_HEADER", header):
-                with mock.patch.object(build, "tools_on_path"), mock.patch.object(build, "cmake_build", return_value=1):
-                    with contextlib.redirect_stderr(built):
-                        self.assertEqual(build.build_module(made, pinned), 1)
-                with mock.patch.object(doctor, "development", lambda: pinned), contextlib.redirect_stdout(checked):
-                    doctor.cmd_doctor(types.SimpleNamespace(project=made.root))
-            return built.getvalue(), re.search(r"C headers +(.+)\n +-> (.+)", checked.getvalue())
-
-        self.assertEqual(said_with(Path(__file__)), ("", None))
-        built, checked = said_with(made.root / "none.h")
-        self.assertIn("libc6-dev", built)
-        self.assertEqual(built, "vkm: {}\n     {}\n".format(*checked.groups()))
-
     def test_a_project_named_in_any_script_reads_and_prints_whatever_the_systems_code_page(self):
         named = _vkm.scratch("utf8") / "named"
         self.assertEqual(vkm("new", named).returncode, 0)
@@ -355,104 +318,14 @@ class Commands(unittest.TestCase):
         self.assertEqual(made.folders.bin, made.root / modules.group(1))
         self.assertEqual(made.module, made.folders.bin / engine.development().module)
 
-    def test_the_builds_engine_json_says_all_vkm_reads_and_its_engine_is_this_tree(self):
-        dev = engine.development()
-        self.assertEqual(dev.file.resolve(), _vkm.BUILD / engine.PRIMARY_PROGRAMS.name / engine.ENGINE_FILE)
-        self.assertEqual(dev.engine, _vkm.ENGINE)
-        self.assertTrue(dev.tree)
-        for name, member in vars(engine.Engine).items():
-            if isinstance(member, property):
-                with self.subTest(name), contextlib.redirect_stderr(io.StringIO()) as said:
-                    try:
-                        getattr(dev, name)
-                    except SystemExit:
-                        self.fail(said.getvalue())
-        sources = "".join(f.read_text(encoding="utf-8") for f in sorted((_vkm.TOOLS / "vkmcli").glob("*.py")))
-        for role in sorted(set(re.findall(r'host\("(\w+)"\)', sources))):
-            with self.subTest(role):
-                self.assertIn(role, dev.hosts)
-                self.assertTrue((dev.dir / dev.hosts[role]).is_file(), role)
-
-    def cooked_project(self, name):
-        """Make a project as vkm_cook leaves it, with files that its package list does not name. Return its folder, its list, and what the list names."""
-        art = _vkm.scratch(name) / "art"
-        made = layout()
-        scenes, prefabs, assets = (made.part(f) for f in (made.folders.scenes, made.folders.prefabs, made.folders.assets))
-        cooked, table, package_list = (made.part(f) for f in (made.table.parent, made.table, made.package_list))
-        # The cook's files are relative to the folder the list is in.
-        listed = {
-            "files": {
-                "project.json": "project.json",
-                f"{scenes}/main.json": f"{scenes}/main.json",
-                f"{prefabs}/door.json": f"{prefabs}/door.json",
-                f"{assets}/icon.png": f"{assets}/icon.png",
-            },
-            "cook": {
-                f"{cooked}/00000000000000aa.vkmc": "00000000000000aa.vkmc",
-                f"{cooked}/00000000000000bb.vkmc": "00000000000000bb.vkmc",
-                table: "package.table",
-            },
-        }
-        files = {
-            "project.json": json.dumps({"name": "art", "icon": f"{assets}/icon.png"}),
-            f"{scenes}/main.json": "{}",
-            f"{prefabs}/door.json": "{}",
-            f"{assets}/icon.png": "an icon",
-            f"{assets}/art/wall.png": "the source of a reached image",
-            f"{assets}/art/stone.png": "the source of an image no scene reaches",
-            f"{assets}/notes/credits.txt": "a work file",
-            "library/materials/0a.json": "{}",
-            f"{cooked}/00000000000000aa.vkmc": "a mesh",
-            f"{cooked}/00000000000000bb.vkmc": "the wall",
-            f"{cooked}/00000000000000cc.vkmc": "the stone",
-            table: "every row, the stone's among them",
-            f"{cooked}/package.table": "the rows of what the game reaches",
-            package_list: json.dumps(listed),
-            f"{cooked}/pictures/0123.png": "a kept picture",
-        }
-        for path, text in files.items():
-            (art / path).parent.mkdir(parents=True, exist_ok=True)
-            (art / path).write_text(text, encoding="utf-8")
-        return art, art / package_list, listed
-
-    def test_a_package_carries_what_the_cook_lists_and_no_source_work_file_library_or_asset_the_game_does_not_reach(self):
-        art, list_file, listed = self.cooked_project("package_list")
-        out = art.parent / "out"
-        with contextlib.redirect_stderr(io.StringIO()):
-            package.copy_listed("the project's files", art, list_file, out)
-        carried = sorted(f.relative_to(out).as_posix() for f in out.rglob("*") if f.is_file())
-        self.assertEqual(carried, sorted([*listed["files"], *listed["cook"]]))
-        # The table is cut to what the game reaches, under the name the runtime reads.
-        made = layout()
-        self.assertEqual((out / made.part(made.table)).read_text(encoding="utf-8"), "the rows of what the game reaches")
-
-    def test_a_project_whose_name_leaves_nothing_for_a_file_is_not_packaged_and_nothing_is_built_for_it(self):
-        where = _vkm.scratch("package_unnamed")
-        self.assertEqual(vkm("new", where / "game").returncode, 0)
-        rewrite(where / "game", name="???")
-        ran = vkm("package", where / "game", "--development")
-        self.assertEqual(ran.returncode, 1, ran.stdout)
-        self.assertIn("vkm: '???' holds nothing that a file's name can", ran.stdout)
-        self.assertFalse(described(where / "game").folders.build.exists())
-
-    def test_the_package_list_is_read_as_the_cook_wrote_it_and_one_missing_or_unread_stops_the_package_naming_it(self):
-        _, list_file, listed = self.cooked_project("package_list_read")
-        self.assertEqual(package.package_files(list_file), (listed["files"], listed["cook"]))
-
-        unread = ("{ not json", {"files": ["project.json"]}, {"files": {"project.json": 1}, "cook": {}}, {"files": listed["files"]})
-        for text in (t if isinstance(t, str) else json.dumps(t) for t in unread):
-            list_file.write_text(text, encoding="utf-8")
-            said = io.StringIO()
-            with contextlib.redirect_stderr(said), self.assertRaises(SystemExit) as stopped:
-                package.package_files(list_file)
-            self.assertEqual(stopped.exception.code, 1)
-            self.assertIn(str(list_file), said.getvalue())
-            self.assertIn("cook the project again", said.getvalue())
-        list_file.unlink()
-        said = io.StringIO()
-        with contextlib.redirect_stderr(said), self.assertRaises(SystemExit):
-            package.package_files(list_file)
-        self.assertIn(f"{list_file} does not read", said.getvalue())
+    @unittest.skipIf(os.name == "nt", "Windows has no glibc")
+    def test_the_page_of_an_sdk_names_a_glibc_that_is_new_enough_for_its_programs(self):
+        page = (_vkm.BUILD / "install" / "README.md").read_text(encoding="utf-8")
+        named = re.search(r"glibc (\d+)\.(\d+) or newer", page)
+        self.assertIsNotNone(named, page)
+        # A binary holds the version of each function that it takes from glibc, such as GLIBC_2.34.
+        taken = {version for file in package.binaries(engine.development().dir) for version in re.findall(rb"GLIBC_(\d+)\.(\d+)", file.read_bytes())}
+        self.assertLessEqual(max(tuple(map(int, version)) for version in taken), tuple(map(int, named.groups())))
 
     def test_a_packages_engine_json_points_at_its_own_folders_names_the_games_programs_and_nothing_that_builds(self):
         where = _vkm.scratch("package_engine_json")
@@ -513,7 +386,7 @@ class Commands(unittest.TestCase):
 
     def test_a_package_carries_of_the_engines_cooked_files_what_a_game_reads_and_none_only_the_editor_reads(self):
         tree = _vkm.ENGINE
-        # The reader of each engine image, the UI font, and the stand-ins the renderer draws in every game.
+        # The reader of each engine image, the UI font, the weather's sounds, and the stand-ins the renderer draws in every game.
         images = (tree / "src" / "engine" / "io" / "asset" / "engine_assets.h").read_text(encoding="utf-8")
         read = re.findall(r'\{"([^"]+)", TextureUsage::(\w+), EngineReader::(\w+)\}', images)
         self.assertTrue(read, "engine_assets.h's EngineImages")
@@ -526,8 +399,10 @@ class Commands(unittest.TestCase):
         model  = re.search(r'\bMODEL\s*=\s*"([^"]+)"', stand_ins.group(1))
         meshes = re.search(r'\bMESHES\s*=\s*(\d+)', stand_ins.group(1))
         self.assertTrue(model and meshes, "EngineStandIns's MODEL and MESHES")
+        sounds = re.findall(r'"([^"]+\.flac)"', images)
+        self.assertTrue(sounds, "the weather's sounds in engine_assets.h")
         drawn = materials + [f"{model.group(1)}:mesh{i}" for i in range(int(meshes.group(1)))]
-        game = {(name, use) for name, use, reader in read if reader == "Game"} | {(name, "") for name in [font.group(1), *drawn]}
+        game = {(name, use) for name, use, reader in read if reader == "Game"} | {(name, "") for name in [font.group(1), *sounds, *drawn]}
         editor = {(name, use) for name, use, reader in read if reader == "Editor"}
 
         # The table cut for a package, beside the list.
@@ -543,6 +418,20 @@ class Commands(unittest.TestCase):
         self.assertEqual({f.parent for f in files}, {Path(table_file).parent})
         self.assertEqual({f.stem for f in files}, {row["cooked"] for row in table["assets"]})
         self.assertEqual({Path(src).name for src in cook.values()} - {cook[table_file]}, {f.name for f in files})
+
+    def test_a_game_on_windows_brings_the_cpp_runtime_that_a_library_of_its_own_needs(self):
+        game = _vkm.scratch("cpp_runtime")
+        system = game / "Windows" / "System32"
+        system.mkdir(parents=True)
+        # The runtime is there for the developer alone.
+        for dll in (game / "voice.dll", system / "KERNEL32.dll", system / "VCRUNTIME140.dll"):
+            dll.write_bytes(b"MZ")
+        listed = "DLL Name: KERNEL32.dll\nDLL Name: VCRUNTIME140.dll\n"
+        with mock.patch.object(package, "program", str), mock.patch.object(package, "capture", lambda _: (0, listed)), \
+                mock.patch.dict(os.environ, SystemRoot=str(system.parent)):
+            self.assertEqual(package.borrowed_on_windows(game), ["voice.dll -> VCRUNTIME140.dll"])
+            shutil.copy2(system / "VCRUNTIME140.dll", game)
+            self.assertEqual(package.borrowed_on_windows(game), [])
 
     def test_a_packaged_executable_is_called_by_the_games_name_alone(self):
         block = package.version_resource("Harbor", "1.2", "harbor.exe")

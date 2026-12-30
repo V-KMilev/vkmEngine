@@ -56,8 +56,7 @@ class GLEditorBackend final : public GLBackend, public EditorRenderHooks {
         GpuTimer*    pictureTimer() override { return &m_pictureTimer; }
 
         BakedLightSize bakedLight() const override {
-            const uint32_t pages = lightmaps().pageCount();
-            return {pages, pages * GLLightmaps::pageBytes(), bakedDetail()};
+            return {lightmaps().pageCount(), lightmaps().pageBytes(), bakedDetail()};
         }
 
         GpuTextureId  chromeImage(const std::string& path) override;

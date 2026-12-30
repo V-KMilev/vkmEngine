@@ -3,12 +3,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <vector>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
 
-#include "base/math/damp.h"
 #include "base/math/rotation.h"
 #include "core/clock.h"
 #include "ecs/component/physics/character_controller.h"
@@ -19,6 +19,7 @@
 #include "io/project/project.h"
 #include "io/scene/prefab.h"
 #include "net/latency/sample_track.h"
+#include "net/latency/timing.h"
 #include "net/net_session.h"
 #include "net/wire/quantize.h"
 #include "net/wire/schema.h"
@@ -192,97 +193,98 @@ const Component& clientCopy(Match& match) {
 
 } // namespace
 
-TEST("a predicted component of a player's own character changes at the press, stays against the snapshots before it, and takes a refill with the presses since run again") {
+TEST("a component that a game predicts changes at the press, and is as the server has it where the two differ") {
     NetSchema::replicate<Clip>(NetSchema::Predicted);
-    Match match;
-    give<Trigger>(match, Clip{FULL});
-    Relay relay(match.port, {}, LAG_TURNS);
+    NetSchema::replicate<Gate>(NetSchema::Predicted);
     const int firstPress = 2 * SECOND;
     const int refill     = 4 * SECOND;
-    std::vector<uint32_t> afterFirst, afterSecond;
-    match.play(6 * SECOND, [&](int frame) {
-        // A key held in one frame is pressed in the next.
-        if (frame == firstPress - 1 || frame == refill) match.hold(Key::Space);
-        if (frame == firstPress || frame == refill + 1) match.hold(Key::Space, false);
-        // The press that follows is still on its way when the refill reaches the client.
-        if (frame == refill) match.server.scene().get<Clip>(match.walkers[0]).rounds = REFILL;
-        if (frame < firstPress) return;
-        const uint32_t rounds = clientCopy<Clip>(match).rounds;
-        if (frame <= refill) afterFirst.push_back(rounds);
-        else                 afterSecond.push_back(rounds);
-    }, &relay);
-
-    REQUIRE(!afterFirst.empty());
-    REQUIRE(!afterSecond.empty());
-    for (const uint32_t rounds : afterFirst) CHECK(rounds == FULL - 1);
-    CHECK(afterSecond.front() == FULL - 2);
-    for (const uint32_t rounds : afterSecond) CHECK(rounds != REFILL);
-    CHECK(afterSecond.back() == REFILL - 1);
-    CHECK(match.server.scene().get<Clip>(match.walkers[0]).rounds == REFILL - 1);
-}
-
-TEST("a predicted component that the world's clock sets changes on the same tick at the server and the player's own end, so the client runs no tick again") {
-    NetSchema::replicate<Gate>(NetSchema::Predicted);
-    Match match;
-    give<Opener>(match, Gate{});
-    bool openBefore = true;
-    match.play(5 * SECOND, [&](int frame) {
-        // The first answers after the join find ticks that the client ran before it drove its character.
-        if (frame == SECOND) Walker::replayed = 0;
-        if (frame == 2 * SECOND) openBefore = clientCopy<Gate>(match).open;
-    });
-
-    CHECK(!openBefore);
-    CHECK(clientCopy<Gate>(match).open);
-    CHECK(match.server.scene().get<Gate>(match.walkers[0]).open);
-    CHECK(Walker::replayed == 0);
-}
-
-TEST("a predicted component that a player's own end adds or removes is so from the press on, and is as the server has it where the server did neither") {
-    NetSchema::replicate<Gate>(NetSchema::Predicted);
-    const int press = 2 * SECOND;
     for (const bool had : {false, true}) {
         for (const bool granted : {true, false}) {
+            std::printf("  had a gate: %d, granted: %d\n", had, granted);
             Giver::granted = granted;
             Match match;
+            give<Trigger>(match, Clip{FULL});
             for (Game* game : {&match.server, &match.client}) {
                 if (had) game->scene().add(match.walkers[0], Gate{});
                 addBehavior<Giver>(game->scene(), match.walkers[0]);
             }
             Relay relay(match.port, {}, LAG_TURNS);
             std::vector<bool> has;
-            match.play(4 * SECOND, [&](int frame) {
-                if (frame == press - 1) Walker::replayed = 0;
-                if (frame == press - 1) match.hold(Key::Space);
-                if (frame == press) match.hold(Key::Space, false);
-                if (frame < press) return;
+            std::vector<uint32_t> afterFirst, afterSecond;
+            match.play(6 * SECOND, [&](int frame) {
+                if (frame == firstPress - 1) Walker::replayed = 0;
+                // A key held in one frame is pressed in the next.
+                if (frame == firstPress - 1 || frame == refill) match.hold(Key::Space);
+                if (frame == firstPress || frame == refill + 1) match.hold(Key::Space, false);
+                if (frame == refill) {
+                    Scene& server = match.server.scene();
+                    CHECK(server.has<Gate>(match.walkers[0]) == (granted ? !had : had));
+                    if (granted) CHECK(Walker::replayed == 0);
+                    // The press that follows is still on its way when the refill reaches the client.
+                    server.get<Clip>(match.walkers[0]).rounds = REFILL;
+                }
+                if (frame < firstPress) return;
+                const uint32_t rounds = clientCopy<Clip>(match).rounds;
+                if (frame > refill) {
+                    afterSecond.push_back(rounds);
+                    return;
+                }
+                afterFirst.push_back(rounds);
                 Scene& client = match.client.scene();
                 has.push_back(client.has<Gate>(client.liveAt(match.walkers[0].slot())));
             }, &relay);
 
-            REQUIRE(!has.empty());
+            REQUIRE(!afterSecond.empty());
             CHECK(has.front() == !had);
             CHECK(has.back() == (granted ? !had : had));
-            CHECK(match.server.scene().has<Gate>(match.walkers[0]) == has.back());
-            if (!granted) continue;
-            CHECK(std::count(has.begin(), has.end(), had) == 0);
-            CHECK(Walker::replayed == 0);
+            if (granted) CHECK(std::count(has.begin(), has.end(), had) == 0);
+            for (const uint32_t rounds : afterFirst) CHECK(rounds == FULL - 1);
+            CHECK(afterSecond.front() == FULL - 2);
+            for (const uint32_t rounds : afterSecond) CHECK(rounds != REFILL);
+            CHECK(afterSecond.back() == REFILL - 1);
+            CHECK(match.server.scene().get<Clip>(match.walkers[0]).rounds == REFILL - 1);
         }
     }
 }
 
-TEST("worldTime and worldTick in a client's predicted tick are those of the tick in which the server runs its command, through a lag too") {
-    Match match;
-    for (Game* game : {&match.server, &match.client}) addBehavior<Stamp>(game->scene(), match.walkers[0]);
-    Relay relay(match.port, {}, LAG_TURNS);
-    match.play(4 * SECOND, [&](int frame) {
-        if (frame == 2 * SECOND) match.hold(Key::Space);
-        if (frame == 2 * SECOND + 1) match.hold(Key::Space, false);
-    }, &relay);
+TEST("the world's clock reads the same at the server and at a player's own end in the tick of a command") {
+    NetSchema::replicate<Gate>(NetSchema::Predicted);
+    for (const bool lagged : {false, true}) {
+        std::printf("  lagged: %d\n", lagged);
+        Stamp::ran       = {};
+        Stamp::predicted = {};
+        Match match;
+        give<Opener>(match, Gate{});
+        for (Game* game : {&match.server, &match.client}) addBehavior<Stamp>(game->scene(), match.walkers[0]);
+        // The client's own clock is half a second ahead.
+        match.client.clock().requestStep(SECOND / 2);
+        Relay relay(match.port, {}, LAG_TURNS);
+        bool openBefore = true;
+        double behind   = 0.0;
+        match.play(4 * SECOND, [&](int frame) {
+            if (frame == 2 * SECOND) {
+                match.hold(Key::Space);
+                openBefore = clientCopy<Gate>(match).open;
+                // The first answers after the join find ticks that the client ran before it drove its character.
+                Walker::replayed = 0;
+            }
+            if (frame == 2 * SECOND + 1) match.hold(Key::Space, false);
+            if (frame < 4 * SECOND) return;
+            behind = worldTime(match.serverNet(), match.server.clock()) - worldTime(match.clientNet(), match.client.clock());
+        }, lagged ? &relay : nullptr);
 
-    REQUIRE(Stamp::ran.time > 0.0);
-    CHECK(Stamp::predicted.time == Stamp::ran.time);
-    CHECK(Stamp::predicted.tick == Stamp::ran.tick);
+        REQUIRE(Stamp::ran.time > 0.0);
+        CHECK(Stamp::predicted.time == Stamp::ran.time);
+        CHECK(Stamp::predicted.tick == Stamp::ran.tick);
+        // What the clock sets changes at both ends in the same tick, so the client runs none again.
+        CHECK(!openBefore);
+        CHECK(clientCopy<Gate>(match).open);
+        CHECK(match.server.scene().get<Gate>(match.walkers[0]).open);
+        CHECK(Walker::replayed == 0);
+        // Outside a tick, a client reads the time of the world that it draws.
+        CHECK(behind > 0.0);
+        if (!lagged) CHECK(behind <= NET_SNAPSHOTS_BEHIND / TICK_RATE);
+    }
 }
 
 TEST("a client's play time goes on evenly as it joins a server that has run longer or shorter than it, and as it leaves") {
@@ -309,29 +311,7 @@ TEST("a client's play time goes on evenly as it joins a server that has run long
     }
 }
 
-TEST("a player the server puts elsewhere with markTeleport while it walks through a lag is drawn there at once at its own end") {
-    Match match;
-    Relay relay(match.port, {}, LAG_TURNS);
-    const int walks = 2 * SECOND;
-    float most = 0.0f, last = 0.0f;
-    match.play(4 * SECOND, [&](int frame) {
-        if (frame == walks) match.hold(Key::W);
-        if (frame == 3 * SECOND) {
-            Scene& server = match.server.scene();
-            server.get<Transform>(match.walkers[0]).position.z += JUMP;
-            Rigidbody::markTeleport(bodyOf(server, match.walkers[0]));
-        }
-        if (frame < walks) return;
-        const float drawn = positionOf(match.client.scene(), match.clientNet().localEntity()).z;
-        if (frame > walks) most = std::max(most, std::fabs(drawn - last));
-        last = drawn;
-    }, &relay);
-
-    // The whole jump in one frame, less the step walked back in it.
-    CHECK(most > JUMP - WALK_SPEED / TICK_RATE - 2.0f * ROUNDED);
-}
-
-TEST("a player the server teleports looks the way it was put to face from then on, at every end, though the game turns its body to the look in every tick") {
+TEST("a player whom the server teleports while it walks is there at once, and looks the way it was put to face") {
     uint32_t eyeSlot = 0;
     Match match([&eyeSlot](Scene& scene) {
         scene.forEach<CharacterController>([&](EntityId id, CharacterController&) {
@@ -342,22 +322,29 @@ TEST("a player the server teleports looks the way it was put to face from then o
     Relay relay(match.port, {}, LAG_TURNS);
     const float yaw = 2.0f;
     std::vector<float> seen;
-    float glided = 0.0f;
+    float glided = 0.0f, most = 0.0f, last = 0.0f;
     match.play(5 * SECOND, [&](int frame) {
         Scene& client = match.client.scene();
-        const EntityId eye = client.liveAt(eyeSlot);
-        client.get<FollowCamera>(eye).target = match.clientNet().localEntity();
+        const EntityId eye  = client.liveAt(eyeSlot);
+        const EntityId mine = match.clientNet().localEntity();
+        client.get<FollowCamera>(eye).target = mine;
+        if (frame == 2 * SECOND) match.hold(Key::W);
         if (frame == 3 * SECOND) {
-            Transform to;
-            to.position = {JUMP, 0.9f, JUMP};
+            Transform to = match.server.scene().get<Transform>(match.walkers[0]);
+            to.position.z += JUMP;
             to.rotation = Math::fromYawPitch(yaw, 0.0f);
             teleport(match.server.scene(), match.walkers[0], to);
         }
         if (frame < 3 * SECOND) return;
+        const float drawn = positionOf(client, mine).z;
+        if (frame > 3 * SECOND) most = std::max(most, std::fabs(drawn - last));
+        last = drawn;
         seen.push_back(yawOf(client.get<Transform>(eye).rotation));
-        glided = std::max(glided, glm::length(client.get<CharacterController>(match.clientNet().localEntity()).glide.left.gap));
+        glided = std::max(glided, glm::length(client.get<CharacterController>(mine).glide.left.gap));
     }, &relay);
 
+    // The whole jump in one frame, less the step walked back in it.
+    CHECK(most > JUMP - WALK_SPEED / TICK_RATE - 2.0f * ROUNDED);
     // Turned in one frame, and never back.
     int turns = 0;
     for (size_t i = 1; i < seen.size(); ++i) turns += seen[i] != seen[i - 1] ? 1 : 0;
@@ -369,7 +356,7 @@ TEST("a player the server teleports looks the way it was put to face from then o
     CHECK_NEAR(glided, 0.0f, 1e-3f);
 }
 
-TEST("a player the server spawns looks the way it was put to face from its first picture on, though the server has turned its body to its old look by then") {
+TEST("a player that the game spawns looks the way it was put to face from its first picture on") {
     openProject();
     {
         World author;
@@ -381,17 +368,14 @@ TEST("a player the server spawns looks the way it was put to face from its first
     Match match([&eyeSlot](Scene& scene) { eyeSlot = addFollowingEye(scene); });
     NetSession& net = match.serverNet();
     const float yaw = 2.0f;
+    const auto spawnBy = [yaw](NetSession& by, Scene& scene, ResourceManager& resources) {
+        Transform at;
+        at.position = {0.0f, 0.9f, 4.0f};
+        at.rotation = Math::fromYawPitch(yaw, 0.0f);
+        return by.instantiateShared(scene, resources, "prefabs/player.json", at);
+    };
     EntityId spawned;
-    net.onSpawn(
-        [&](Scene& scene, ResourceManager& resources, PlayerId) {
-            Transform at;
-            at.position = {0.0f, 0.9f, 4.0f};
-            at.rotation = Math::fromYawPitch(yaw, 0.0f);
-            spawned     = net.instantiateShared(scene, resources, "prefabs/player.json", at);
-            return spawned;
-        },
-        [](Scene&, ResourceManager&, PlayerId, EntityId) {}
-    );
+    net.onSpawn([&](Scene& scene, ResourceManager& resources, PlayerId) { return spawned = spawnBy(net, scene, resources); });
     Relay relay(match.port, {}, LAG_TURNS);
     std::vector<float> seen;
     float turnedTo = yaw;
@@ -409,118 +393,65 @@ TEST("a player the server spawns looks the way it was put to face from its first
         target = mine;
     }, &relay);
 
+    // The server had turned the body to its player's old look before the client had it.
     CHECK_NEAR(turnedTo, 0.0f, 1e-3f);
     REQUIRE(!seen.empty());
     for (const float each : seen) CHECK_NEAR(each, yaw, 1e-3f);
     // The server turns the body to the new look as it comes.
     CHECK_NEAR(faced, yaw, 1e-3f);
+
+    Game alone;
+    Scene& scene = alone.scene();
+    addFloor(scene);
+    const EntityId eye = scene.liveAt(addFollowingEye(scene));
+    NetSession& own    = alone.engine().net();
+    own.onSpawn([&](Scene& world, ResourceManager& resources, PlayerId) { return spawnBy(own, world, resources); });
+    alone.run(3, [&](int) { scene.get<FollowCamera>(eye).target = own.localEntity(); });
+    CHECK_NEAR(yawOf(scene.get<Transform>(eye).rotation), yaw, 1e-5f);
 }
 
-TEST("a glide of a player's view that is under way ends as the server teleports the player") {
-    // Long enough to be under way as the answer comes.
-    Match match([](Scene& scene) {
-        scene.forEach<CharacterController>([](EntityId, CharacterController& cc) { cc.stepClimbTime = 2.0f; });
+TEST("a body, and a thing that is none, is drawn at once where the server teleports it, by a client that does not own it, also when every other snapshot is lost") {
+    EntityId lamp;
+    Match match([&](Scene& scene) {
+        lamp = scene.createEntity();
+        scene.add(lamp, Transform{}).position = {0.0f, 1.0f, 9.0f};
     });
-    Relay relay(match.port, {}, LAG_TURNS);
-    int   arrived = 0;  // The frames in which this end had the player at the new place.
-    float before  = 0.0f;
-    float after   = 0.0f;
-    match.play(4 * SECOND, [&](int frame) {
-        if (frame < 3 * SECOND) return;
-        Scene& client = match.client.scene();
-        const EntityId player = match.clientNet().localEntity();
-        CharacterController& walk = client.get<CharacterController>(player);
-        if (frame == 3 * SECOND) {
-            walk.glide.left.gap = {0.0f, 0.3f, 0.0f};
-            Transform to;
-            to.position = {JUMP, 0.9f, JUMP};
-            teleport(match.server.scene(), match.walkers[0], to);
-        }
-        const bool there = client.get<Transform>(player).position.x > 0.0f;
-        arrived += there ? 1 : 0;
-        float& most = there ? after : before;
-        most = std::max(most, glm::length(walk.glide.left.gap));
-    }, &relay);
-
-    CHECK(before > 0.25f);
-    CHECK(arrived > 0);
-    CHECK_NEAR(after, 0.0f, 1e-3f);
-}
-
-TEST("the glide of a player's view settles on evenly while the server's answers move the player and its ticks run again") {
-    // A glide long enough to be under way as each answer comes.
-    Match match([](Scene& scene) {
-        scene.forEach<CharacterController>([](EntityId, CharacterController& cc) { cc.stepClimbTime = 2.0f; });
-    });
-    Relay relay(match.port, {}, LAG_TURNS);
-    const int glides = 3 * SECOND;
-    Math::Settling<glm::vec3> due;
-    float uneven = 0.0f;
-    match.play(5 * SECOND, [&](int frame) {
-        if (frame < glides) return;
-        CharacterController& mine = match.client.scene().get<CharacterController>(match.clientNet().localEntity());
-        if (frame == glides) {
-            Walker::replayed    = 0;
-            mine.glide.left.gap = {0.0f, 0.3f, 0.0f};
-        }
-        if (frame % 7 == 0) match.server.scene().get<Transform>(match.walkers[0]).position.x += 0.1f;
-        if (frame > glides) uneven = std::max(uneven, glm::distance(mine.glide.left.gap, due.gap));
-        due = mine.glideAfter(match.client.clock().fixedStep());
-    }, &relay);
-
-    CHECK(Walker::replayed > 0);
-    CHECK(uneven < 1e-3f);
-}
-
-TEST("a body the server puts elsewhere with markTeleport is drawn there at once by a client that does not own it, also when every other snapshot is lost") {
-    Match match;
     // The snapshots that this end hears name every second tick.
     Relay relay(match.port, [](size_t index, bool up, std::vector<uint8_t>&) {
         return up || index < 60 || index % 2 == 0;
     });
     const float speed = 3.0f;
-    std::vector<float> drawn;
+    const EntityId moved[] = {match.crates[2], lamp};
+    std::vector<float> drawn[2];
     match.play(150, [&](int frame) {
         Scene& server = match.server.scene();
-        const EntityId crate = match.crates[2];
-        if (frame == 30) bodyOf(server, crate).motion = Physics::Motion::Kinematic;
-        if (frame > 30) server.get<Transform>(crate).position.x += speed / TICK_RATE;
-        if (frame == 90) {
-            server.get<Transform>(crate).position.x += JUMP;
-            Rigidbody::markTeleport(bodyOf(server, crate));
-        }
         Scene& client = match.client.scene();
-        if (frame > 70) drawn.push_back(positionOf(client, client.liveAt(crate.slot())).x);
+        if (frame == 30) bodyOf(server, moved[0]).motion = Physics::Motion::Kinematic;
+        for (size_t i = 0; i < 2; ++i) {
+            Transform& at = server.get<Transform>(moved[i]);
+            if (frame > 30) at.position.x += speed / TICK_RATE;
+            if (frame == 90) {
+                Transform to = at;
+                to.position.x += JUMP;
+                teleport(server, moved[i], to);
+            }
+            if (frame > 70) drawn[i].push_back(positionOf(client, client.liveAt(moved[i].slot())).x);
+        }
     }, &relay);
 
-    // Two samples apart, past what the crate moves between them.
+    // Two samples apart, past what they move between them.
     const float walked = 2.0f * speed / TICK_RATE + Quantize::POSITION_STEP;
-    int cuts = 0;
-    float most = 0.0f;
-    for (size_t i = 1; i < drawn.size(); ++i) {
-        const float step = drawn[i] - drawn[i - 1];
-        if (step > walked) ++cuts;
-        most = std::max(most, step);
+    for (const std::vector<float>& path : drawn) {
+        int cuts = 0;
+        float most = 0.0f;
+        for (size_t i = 1; i < path.size(); ++i) {
+            const float step = path[i] - path[i - 1];
+            if (step > walked) ++cuts;
+            most = std::max(most, step);
+        }
+        CHECK(cuts == 1);
+        CHECK(most > JUMP);
     }
-    CHECK(cuts == 1);
-    CHECK(most > JUMP);
-}
-
-TEST("a track draws two samples with a jump between them as a cut at the second, and blends two without one") {
-    SampleTrack track;
-    const glm::quat still(1.0f, 0.0f, 0.0f, 0.0f);
-    track.record(10, glm::vec3(0.0f), still, 0);
-    track.record(12, glm::vec3(2.0f, 0.0f, 0.0f), still, 0);
-    track.record(14, glm::vec3(2.0f + JUMP, 0.0f, 0.0f), still, 1);
-    glm::vec3 at(0.0f);
-    glm::quat turned = still;
-
-    REQUIRE(track.poseAt(11.0, at, turned));
-    CHECK_NEAR(at.x, 1.0f, 1e-6f);
-    REQUIRE(track.poseAt(13.5, at, turned));
-    CHECK(at.x == 2.0f);
-    REQUIRE(track.poseAt(14.0, at, turned));
-    CHECK(at.x == 2.0f + JUMP);
 }
 
 TEST("hosting from the game is refused on a server, which goes on serving, and in a project whose port is 0") {

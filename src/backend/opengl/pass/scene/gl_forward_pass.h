@@ -8,16 +8,24 @@
 namespace Vkm::Engine {
 
 /**
- * @brief The lit forward draw of the scene: the opaque bucket against the prepass's depth, the alpha-masked bucket priming its own, then the transparent bucket back to front.
+ * @brief The lit forward draw of the scene's buckets, in two passes, as what lies behind a see-through surface is drawn between them.
  */
 class GLForwardPass : public GLPass {
     public:
+        /// Which buckets a pass draws.
+        enum class Buckets {
+            Solid,        ///< The opaque bucket against the prepass's depth, then the alpha-masked one priming its own.
+            Transparent,  ///< What can be seen through, back to front.
+        };
+
+    public:
         /**
-         * @brief Draws with @p programs, which it borrows.
+         * @brief Draws @p buckets with @p programs, which it borrows.
          *
+         * @param buckets  What it draws.
          * @param programs The backend's forward programs; outlive this.
          */
-        explicit GLForwardPass(GLForwardPrograms& programs);
+        GLForwardPass(Buckets buckets, GLForwardPrograms& programs);
         ~GLForwardPass() override;
 
         GLForwardPass(const GLForwardPass& other) = delete;
@@ -48,6 +56,7 @@ class GLForwardPass : public GLPass {
         void drawWireframe(GLFrameContext& ctx, LitInputs lit);
 
     private:
+        const Buckets      m_buckets;
         GLForwardPrograms& m_programs;
         GLInstanceBatcher  m_batcher;
 };

@@ -19,17 +19,17 @@ RenderSystem::update(FrameContext)
   |-- DebugDraw::collect          the frame's debug lines
   |-- RenderView::build(...)      borrow the frame's products; gather lights, probes, decals, particles, waves
   |-- backend.render(view, resources)              // GLBackend
-        |-- onWorldReplaced   drop every cache of a replaced world or asset graph
+        |-- onWorldReplaced   drop every cache of a replaced world
         |-- GLAssetMirror::sync      upload what the frame draws; the rest is owed to the assets' lane
         |-- the images' lane: the pictures that the splash and the loading screen draw
         |-- the programs' lane: those built at startup checked as the driver is done with them, the one step that also runs where the view has no pixels
         |-- Compiling: the chrome alone, and the frame ends there
         |-- the assets' lane (FrameWork::run): the uploads ahead of need, before the draws that read them
-        |-- GLSky::follow     a bake of the sky's light begun where one is owed
+        |-- GLSky::followClouds, GLSky::follow     a new dome of clouds and a bake of the sky's light begun where one is owed, and the light shown faded to a bake that is done
         |-- GLBackend::advance   a world behind the loading screen brought on to its next stage, here and after each lane below
         |-- the frame's kind (kindOf): Hidden, World, or Blank where no camera is active
         |-- World (GLBackend::drawWorld): the objects sent up, shadow plan, opaque batch, the passes in order, the chrome last
-        |-- the backend's lane: the sky's bake, the stand-ins, then what a covered world goes up by and its warming
+        |-- the backend's lane: the clouds, the sky's bake, the stand-ins, then what a covered world goes up by and its warming
         |-- the bakes (GLBackend::runBakes): once the world is warmed or in play, what the volume, the lightmaps and the probes begin, then their lane
         |-- Hidden (behind the loading screen, under the splash until its last fade, or while the stand-ins are owed): the chrome over what the lanes drew
         |-- Blank: the game's UI over black, and the chrome over it
@@ -63,20 +63,23 @@ RenderSystem::update(FrameContext)
 | 8 | FogCompute | Compute: the froxel fog volume ([Fog](#fog)) |
 | 9 | Atmosphere | Compute, procedural sky only: sky-view table and aerial perspective |
 | 10 | Skybox | The background, before geometry so transparents blend over it |
-| 11 | Forward | The PBR programs: opaque, alpha-mask, then transparents, farthest first by the middle of each one's box; each surface with its decals laid; the reflection inputs |
-| 12 | Outline | The rims an `Outline` asks for: a multi-draw a run of rims that share a program, a winding and a page |
-| 13 | ResolveColor | MSAA only: color, reflection inputs and depth |
-| 14 | Particles | Cards and strips, depth-tested, soft against the scene |
-| 15 | Reflections | Screen-space reflections over the probe or sky's |
-| 16 | Exposure | Compute, `autoExposure` only: a histogram of the lit scene |
-| 17 | Bloom | Compute: bright-pass and mip chain |
-| 18 | Composite | Bloom, exposure, tonemap, sRGB and the grade, or the host's debug view |
-| 19 | Upscale | A scene smaller than the window, upscaled and sharpened |
-| 20 | Grid | The editor's grid and axes |
-| 21 | DebugLines | The debug lines over the tonemapped frame |
-| 22 | UI | The screen-space UI |
-| 23 | Splash | The startup logo over black |
-| 24 | Loading | The loading screen, in the host's viewport |
+| 11 | Forward | The PBR programs: opaque, then alpha-mask; each surface with its decals laid; the reflection inputs |
+| 12 | UnderGlass | With particles behind a see-through surface only: the depth of the nearest one at each pixel, and the particles farther than it |
+| 13 | Transparent | The PBR programs: what can be seen through, farthest first by the middle of each one's box |
+| 14 | Outline | The rims an `Outline` asks for: a multi-draw a run of rims that share a program, a winding and a page |
+| 15 | ResolveColor | MSAA only: color, reflection inputs and depth |
+| 16 | Particles | Cards and strips, depth-tested, soft against the scene: all of them, or what UnderGlass left |
+| 17 | Weather | The deep snow and its tracks for the next frame; then the drops and the flakes round the eye, and the splashes ([rain and snow](../weather/inside.md#the-rain-and-the-snow)) |
+| 18 | Reflections | Screen-space reflections over the probe or sky's |
+| 19 | Exposure | Compute, `autoExposure` only: a histogram of the lit scene |
+| 20 | Bloom | Compute: bright-pass and mip chain |
+| 21 | Composite | Bloom, exposure, tonemap, sRGB and the grade, or the host's debug view |
+| 22 | Upscale | A scene smaller than the window, upscaled and sharpened |
+| 23 | Grid | The editor's grid and axes |
+| 24 | DebugLines | The debug lines over the tonemapped frame |
+| 25 | UI | The screen-space UI |
+| 26 | Splash | The startup logo over black |
+| 27 | Loading | The loading screen, in the host's viewport |
 
 **The forward programs.** One fragment file, `shaders/opengl/scene/forward/pbr`, is built from modules by their job: `shading.glsl`, `lobes.glsl`, `direct_light.glsl`, `environment_light.glsl` and `output.glsl`. `GLForwardPrograms` builds a fixed set of variants of it. Within one variant, the material switches features at run time.
 
@@ -109,7 +112,9 @@ The cull decides what fades ([What a frame draws](visibility.md#the-cull)). Only
 
 ## Fog
 
-`GLFogPass` fills a froxel volume over the camera's frustum. It scatters every clustered light through its own shadow, and the light of the environment. A lamp's light is integrated along the part of the view ray that each froxel holds, a spot's along what its cone holds of that part, so a glow does not flash where a froxel's center meets the lamp. The sun's shadow is read at several places along that part, so a thin shaft of sunlight does not blink as the eye moves.
+`GLFogPass` fills a froxel volume over the camera's frustum with [what the weather has in the air](../weather/inside.md#the-air), out to where the thinnest fog hides nearly everything. It scatters every clustered light through its own shadow, and the light of the environment. A lamp's light is integrated along the part of the view ray that each froxel holds, a spot's along what its cone holds of that part, so a glow does not flash where a froxel's center meets the lamp. The sun's shadow is read at several places along that part, so a thin shaft of sunlight does not blink as the eye moves.
+
+**The volume holds its slices twice:** of all the air, and of the fog alone that lies under a roof too. A froxel far off is meters deep, so the one that holds a ceiling holds some of the air over the roof as well. So a surface under a cover takes all of the air only as far as the way to it lies open, and from there on what lies indoors (`coveredWay` in `shaders/opengl/include/open_sky.glsl`, `localFogUnder` in `fog.glsl`). The air from outside reaches a meter in under every cover, so a wall stands in it under its own eaves.
 
 **No pass fogs the finished frame.** Everything drawn through the medium fogs itself, at its own depth, through `shaders/opengl/include/fog.glsl`. The lit programs take the fog from the forward pass and `LitInputs`, and the other passes through `bindFog`. A pass over the frame could only fog by the opaque surface behind, so a muzzle flash in thick fog would vanish. A new program that draws into the scene must take the fog too. The outline is the one that does not, as its color is fixed ([Outlines](using.md#outlines)).
 
@@ -124,11 +129,11 @@ The sky's light, the irradiance volume, the reflection probes and the lightmaps 
 
 So the sky's steps run before the captures'. A sun that moves is followed as far as the budget goes: a bake that has painted its sky goes on to its end, and the next one starts from the sky as it is then.
 
-The other three are captures of the world: of their region, lit by the lights that reach it, and by the sun past what shades it. They follow the fixed world alone. The lightmaps hold nothing else, while the volume and the probes also picture what may move, as it stands when they are captured. The fixed world is digested by parts (`GLFixedWorld`): the objects, each worked out again only when it changes, and the materials and meshes they are drawn with, each once. So a material that changes in every frame costs a look at those alone. The volume and the probes read all that a material draws. The lightmaps and the captures' sun read only what cuts a shadow. What each one bakes is in [Inside the lighting](lighting-inside.md).
+The other three are captures of the world: of their region, lit by the lights that reach it, and by the sun past what shades it. They hold the fixed world alone, but for water, which the volume and the probes picture as it lies without waves (`ObjectDraw::inCaptures`). The fixed world is digested by parts (`GLFixedWorld`): the objects, each worked out again only when it changes, and the materials and meshes they are drawn with, each once. So a material that changes in every frame costs a look at those alone. The volume and the probes read all that a material draws, and the color of each object. The lightmaps and the captures' sun read only what cuts a shadow. What each one bakes is in [Inside the lighting](lighting-inside.md).
 
 **In play a capture follows what it is made from.** A capture never made before is made as soon as the assets of its region and of what shades it are up (`GLFixedWorld::isUp`, `isShadeUp`), whatever other assets still wait. It is made again once what it is made from has rested for `CAPTURE_REST` (`CaptureSettle`), so a dragged mesh bakes once it is let go. A region whose look never rests, such as one with a material animated in every frame, has its first bake and no other until it rests. A volume or a probe whose light changed is lit again even then, once what shades it has rested, where that is the change. A bake under way goes on to its end, whatever changed since it began, but for a probe's (`GLProbeManager::endStaleBake`). That ends when its probe loses its layer or the probes' resolution changes, when the volume that lights it is baked again during a bake the probe needed, or when a probe is owed a bake during a refresh. Nothing waits for a bake in play, and a frame with no camera takes no piece of one.
 
-**Behind the loading screen each capture is baked once**, in the stage that waits for it, from the world as the stage found it. It does not wait for anything to rest, as what moves in a world's first frames has moved by then. A probe is captured after the volume that lights it. What changes after the stage opened is followed in play. A world with the same fixed world as the one it replaces, as after a restart, keeps that one's bakes (`GLBackend::onWorldReplaced`).
+**Behind the loading screen each capture is baked once**, in the stage that waits for it, from the world as the stage found it. It does not wait for anything to rest: a world played alone stands still by then ([The fixed step](../core/frame.md#the-fixed-step)). A probe is captured after the volume that lights it. What changes after the stage opened is followed in play. A world with the same fixed world as the one it replaces, as after a restart, keeps that one's bakes (`GLBackend::onWorldReplaced`).
 
 `RenderBackend::readiness()` counts the units of the work under way: the startup programs, the uploads, the sky's bake, the stand-ins' items and every capture's steps. A covered world's objects and places and the warming's objects are counted by its stages ([Arrival](arrival.md)).
 
@@ -144,7 +149,7 @@ The GPU tests (`tests/render/opengl/shaders.cpp`) fail on each of these:
 - a draw that reads the unit of the env cube, the fog, the irradiance volume or the decal arrays with nothing there, while the switch it reads it under is on, the draws of particles among them;
 - a program that still reads the unit when it is built again with that switch held off.
 
-Every instanced draw of meshes has one shape: the attributes of each vertex, and one uint for each instance that names the object in the frame's storage buffers, read through `instanceObject()` (`shaders/opengl/include/instancing.glsl`). The Camera block (`shaders/opengl/include/camera.glsl`, `CameraUBO` in `gl_camera.h`) carries every fact about the eye.
+Every instanced draw of meshes has one shape: the attributes of each vertex, and one uint for each instance that names the object in the frame's storage buffers, read through `instanceObject()` (`shaders/opengl/include/instancing.glsl`). What may differ between the objects of one draw is read by that uint, as an object's color is (`objectColor()`), so it splits no draw. The Camera block (`shaders/opengl/include/camera.glsl`, `CameraUBO` in `gl_camera.h`) carries every fact about the eye.
 
 A draw that makes its own vertices, such as a water grid's, draws through `GLRestVertices` (`gl_mesh_pool.h`) when its program also draws meshes, so the driver builds that program for one vertex input and not two.
 

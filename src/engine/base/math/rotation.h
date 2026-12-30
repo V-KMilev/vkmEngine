@@ -68,6 +68,25 @@ inline glm::quat worldRotationOf(const glm::mat4& worldMatrix) {
     return glm::normalize(glm::quat_cast(basis));
 }
 
+/// @p rotation as a mirroring parent shows it, and back again: the mirror is on the X axis, as in worldRotationOf().
+inline glm::quat mirroredBy(const glm::mat4& parentWorld, const glm::quat& rotation) {
+    if (glm::determinant(glm::mat3(parentWorld)) >= 0.0f) return rotation;
+    return glm::quat(rotation.w, rotation.x, -rotation.y, -rotation.z);
+}
+
+/**
+ * @brief The rotation in the world of what is turned by @p local under a parent: the parent's, and then its own, with the scale of neither.
+ *
+ * The rotation in the product of their matrices is another under a parent stretched on one axis, and a body that spins would not turn evenly in it.
+ *
+ * @param parentWorld The parent's model matrix; identity with no parent.
+ * @param local       The rotation in the parent's space.
+ * @return The rotation, normalized.
+ */
+inline glm::quat worldRotationUnder(const glm::mat4& parentWorld, const glm::quat& local) {
+    return glm::normalize(worldRotationOf(parentWorld) * mirroredBy(parentWorld, local));
+}
+
 /**
  * @brief The rotation that faces @p direction, held upright by @p up.
  *

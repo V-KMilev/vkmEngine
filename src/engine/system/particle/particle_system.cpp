@@ -18,6 +18,7 @@
 
 #include "core/clock.h"
 #include "core/frame/hidden_set.h"
+#include "core/frame/weather/weather_data.h"
 #include "core/host_chrome.h"
 #include "base/math/random.h"
 #include "base/math/rotation.h"
@@ -126,8 +127,6 @@ static_assert(
     "a particle set off a surface leaves it, anywhere a body may be"
 );
 
-constexpr float MAX_PREVIEW_STEP = 0.1f;  ///< The longest step of a preview, in seconds.
-
 float rateOf(float rate) { return std::isfinite(rate) ? std::max(rate, 0.0f) : 0.0f; }
 
 constexpr float SWIRL_REACH = 1.5f;  ///< The largest value that swirlAt() gives on any axis.
@@ -154,16 +153,10 @@ glm::vec3 swirlAt(const glm::vec3& position, const std::array<float, 6>& phase) 
     };
 }
 
-float previewSeconds(const FrameContext& ctx) {
-    if (ctx.chrome.effectPreview.paused) return 0.0f;
-    return std::min(ctx.clock.deltaTime() * ctx.clock.hostScale(), MAX_PREVIEW_STEP);
-}
-
-bool isPreviewed(const Scene& scene, const HostChrome::EffectPreview& preview, EntityId id) {
-    if (preview.all) return true;
+bool isUnder(const Scene& scene, const std::vector<EntityId>& roots, EntityId id) {
     bool under = false;
     HierarchyOperations::forSelfAndAncestors(scene, id, [&](EntityId at) {
-        under = std::find(preview.roots.begin(), preview.roots.end(), at) != preview.roots.end();
+        under = std::find(roots.begin(), roots.end(), at) != roots.end();
         return !under;
     });
     return under;
@@ -190,8 +183,21 @@ void advanceTrail(Particle& p, glm::vec3* trail, const glm::vec3& from, float ev
     p.trailCount = std::min(p.trailCount + 1, POINTS);
 }
 
-Math::AABB travelBounds(const ParticleEmitter& emitter, const LiveParticles::Pool& pool, float dt) {
-    glm::vec3  fastest(0.0f);
+// How fast the air moves round the emitter. Its particles share it, as few drift far apart.
+glm::vec3 airAt(const Scene& scene, const ParticleEmitter& emitter, const glm::vec3& here) {
+    const WeatherData* weather = scene.findState<WeatherData>();
+    if (!weather || !weather->wind.blows()) return glm::vec3(0.0f);
+    const glm::vec2 wind = emitter.wind * weather->wind.at({here.x, here.z});
+    return {wind.x, 0.0f, wind.y};
+}
+
+Math::AABB travelBounds(
+    const ParticleEmitter& emitter,
+    const glm::vec3& air,
+    const LiveParticles::Pool& pool,
+    float dt
+) {
+    glm::vec3 fastest = glm::abs(air);
     Math::AABB around{pool.particles.front().position, pool.particles.front().position};
     for (const Particle& p : pool.particles) {
         around.expand(p.position);
@@ -229,6 +235,12 @@ void bounce(
     if (counts) p.age += std::max(emitter.lifeLostOnHit, 0.0f) * p.lifetime;
 }
 
+void carry(LiveParticles::Pool& pool, const glm::vec3& way) {
+    if (way == glm::vec3(0.0f)) return;
+    for (Particle& particle : pool.particles) particle.position += way;
+    for (glm::vec3& point : pool.trails)      point += way;
+}
+
 void dropParticles(LiveParticles::Pool& pool) {
     pool.particles.clear();
     pool.trails.clear();
@@ -250,16 +262,17 @@ void ParticleSystem::update(FrameContext& ctx) {
     }
 
     const HostChrome::EffectPreview& preview = ctx.chrome.effectPreview;
-    const bool previewing = ctx.clock.simDelta() <= 0.0f && ctx.chrome.authoring && preview.playing;
+    const std::optional<float> previewed = ctx.chrome.previewSeconds(ctx.clock);
+    const bool previewing = previewed.has_value();
     if (previewing != m_previewing || (previewing && preview.restarts != m_previewRestarts)) {
         restart();
         m_previewing      = previewing;
         m_previewRestarts = preview.restarts;
     }
-    const float dt = previewing ? previewSeconds(ctx) : ctx.clock.simDelta();
+    const float dt = previewed.value_or(ctx.clock.simDelta());
     if (dt <= 0.0f) {
         for (auto& [slot, pool] : m_live.pools) {
-            // A move while nothing is simulated counts neither for ratePerMeter nor for inheritVelocity.
+            // A move while nothing is simulated is no travel of the emitter's.
             pool.placed = false;
             if (isHidden(ctx.hidden, pool.emitter)) dropParticles(pool);
         }
@@ -272,7 +285,8 @@ void ParticleSystem::update(FrameContext& ctx) {
     m_running.clear();
     scene.forEach<ParticleEmitter, Transform>(
         [&](EntityId id, ParticleEmitter& emitter, const Transform& transform) {
-            if (previewing && !isPreviewed(scene, preview, id)) return;
+            const bool chosen = previewing && isUnder(scene, preview.roots, id);
+            if (previewing && !preview.all && !chosen) return;
             LiveParticles::Pool& pool = m_live.pools[id.slot()];
             if (pool.emitter != id) {
                 pool         = LiveParticles::Pool{};
@@ -280,7 +294,7 @@ void ParticleSystem::update(FrameContext& ctx) {
                 pool.rng.seed(SEED, (static_cast<uint64_t>(id.generation()) << 32) | id.slot());
             }
             pool.seen = m_step;
-            m_running.push_back({id, &emitter, &transform, &pool, false});
+            m_running.push_back({id, &emitter, &transform, &pool, chosen, false});
         }
     );
     if (m_struck.size() < m_running.size()) m_struck.resize(m_running.size());
@@ -326,18 +340,19 @@ void ParticleSystem::runEmitter(FrameContext& ctx, Running& run, QueryParts& str
     const glm::vec3 from  = pool.placed ? pool.lastOrigin : here;
     const Origin    origin{here, rotationOf(model), moved / dt * emitter.inheritVelocity};
 
+    carry(pool, moved * emitter.follow);
     if (m_unseen) pool.lasts -= dt;
-    else          step(ctx, id, emitter, pool, struck, dt);
+    else          step(ctx, id, emitter, airAt(ctx.scene, emitter, here), pool, struck, dt);
     pool.lastOrigin = here;
     pool.placed     = true;
-    bool fits = fireBurst(pool, emitter, origin);
+    bool fits = fireBurst(run, origin);
 
     // Each starts where the emitter was when the particle was due, with the age it has by now. What does not fit is dropped.
     const uint32_t due = emitter.emitting ? dueSpawns(pool, emitter, glm::length(moved), dt) : 0u;
     for (uint32_t i = 0; fits && i < due; ++i) {
         const float share = (static_cast<float>(i) + 1.0f) / static_cast<float>(due);
         Origin along = origin;
-        along.position = glm::mix(from, here, share);
+        along.position = glm::mix(from, here, share + (1.0f - share) * emitter.follow);
         fits           = spawn(pool, emitter, along, (1.0f - share) * dt);
     }
     if (!fits && !std::exchange(pool.toldFull, true)) {
@@ -355,6 +370,7 @@ void ParticleSystem::step(
     FrameContext& ctx,
     EntityId id,
     const ParticleEmitter& emitter,
+    const glm::vec3& air,
     LiveParticles::Pool& pool,
     QueryParts& struck,
     float dt
@@ -367,7 +383,7 @@ void ParticleSystem::step(
     if (emitter.collide && !pool.particles.empty()) {
         QueryFilter filter;
         filter.ignore = id;
-        struck.gather(ctx.scene, filter, travelBounds(emitter, pool, dt));
+        struck.gather(ctx.scene, filter, travelBounds(emitter, air, pool, dt));
     }
 
     // The emitter was just switched to trails.
@@ -386,7 +402,7 @@ void ParticleSystem::step(
         if (emitter.turbulence > 0.0f) {
             acceleration += emitter.turbulence * swirlAt(p.position / scale, swirl);
         }
-        p.velocity = (p.velocity + acceleration * dt) * damping;
+        p.velocity = air + (p.velocity + acceleration * dt - air) * damping;
 
         const glm::vec3 from = p.position;
         p.position += p.velocity * dt;
@@ -408,14 +424,12 @@ void ParticleSystem::step(
     pool.trails.resize(trails ? alive * POINTS : 0);
 }
 
-bool ParticleSystem::fireBurst(
-    LiveParticles::Pool& pool,
-    ParticleEmitter& emitter,
-    const Origin& origin
-) const {
+bool ParticleSystem::fireBurst(const Running& run, const Origin& origin) const {
+    ParticleEmitter& emitter  = *run.emitter;
+    LiveParticles::Pool& pool = *run.pool;
     if (m_previewing) {
         // Noted in the pool, because a preview changes nothing in the scene.
-        if (std::exchange(pool.previewFired, true)) return true;
+        if (!run.chosen || std::exchange(pool.previewFired, true)) return true;
     } else {
         if (emitter.burstOnStart && !emitter.started) {
             emitter.started  = true;

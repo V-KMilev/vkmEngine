@@ -45,8 +45,14 @@ float apartFrom(const glm::vec3& eye, const ProbeData& probe) {
 } // namespace
 
 // The arrays are bound before any probe is, and the first update() with a probe asks for its size.
-GLProbeManager::GLProbeManager(GLSceneCapture& capture, GLCubeConvolver& convolver, const GLIBL& ibl, GLSpentTextures& spent)
-    : m_baker(capture, convolver)
+GLProbeManager::GLProbeManager(
+    GLSceneCapture& capture,
+    GLCaptureShadow& shadow,
+    GLCubeConvolver& convolver,
+    const GLIBL& ibl,
+    GLSpentTextures& spent
+)
+    : m_baker(capture, shadow, convolver)
     , m_array(SMALLEST, spent)
     , m_ibl(ibl) {}
 
@@ -124,7 +130,7 @@ int GLProbeManager::bind(const RenderView& view) {
     m_active.clear();
     for (size_t i = 0; i < view.lists.probes.size(); ++i) {
         const int layer = m_layerOf[i];
-        if (layer < 0 || !m_state[static_cast<size_t>(layer)].baked) continue;
+        if (layer < 0 || !m_state[static_cast<size_t>(layer)].bakedFrom) continue;
         m_active.push_back(static_cast<uint32_t>(i));
     }
     const auto volume = [&](uint32_t i) {
@@ -176,8 +182,9 @@ void GLProbeManager::update(
     assignLayers(view);
     const size_t n = layered(view);
     seeSources(frame, n, ambient);
-    m_volume     = volume;
-    m_volumeBake = volume ? volume->bakeId() : 0;
+    m_volume      = volume;
+    m_volumeBake  = volume ? volume->bakeId() : 0;
+    m_volumeLight = ambient.volumeLight;
     judge(frame.covered);
     endStaleBake(frame, n);
     if (!m_baker.baking()) beginNext(frame, n);
@@ -200,7 +207,7 @@ std::optional<FrameJob::Piece> GLProbeManager::next(const GLBakeFrame&) const {
     if (m_baker.baking()) return m_baker.nextPiece();
     const std::optional<GLProbeArray::Step> step = m_array.nextStep();
     if (!step) return std::nullopt;
-    return FrameJob::Piece{step->copies ? COPY_METER : MAKE_METER, step->bytes, true};
+    return FrameJob::Piece{step->copies ? COPY_METER : GLProbeBaker::MAKE_METER, step->bytes, true};
 }
 
 uint64_t GLProbeManager::run(const GLBakeFrame& frame, uint64_t most) {
@@ -232,7 +239,7 @@ void GLProbeManager::request(const GLProbeArray::Shape& shape) {
     if (shape == asked) return;
     m_array.request(shape);
     if (shape.resolution == asked.resolution) return;
-    for (BakeState& st : m_state) st.baked = false;
+    for (BakeState& st : m_state) st.bakedFrom.reset();
     m_baker.end();
 }
 
@@ -248,18 +255,17 @@ void GLProbeManager::seeSources(const GLBakeFrame& frame, size_t n, const Captur
         const uint64_t fixed = frame.fixed.digest(captureRegion(placed.bounds()), GLFixedWorld::Reads::Looks);
         st.seen.see({placed, fixed}, frame.view.frameSeconds);
         // Where it was captured, so one that is carried is not refreshed for what it passes.
-        st.light.follow(frame, ambient, (st.baked ? st.bakedFrom.placed : placed).bounds());
+        st.light.follow(frame, ambient, (st.bakedFrom ? st.bakedFrom->placed : placed).bounds());
     }
 }
 
 size_t GLProbeManager::firstDue(const GLBakeFrame& frame, size_t n) const {
-    const glm::vec3 sun = shadingSun(frame.view.lists.lights);
     for (const uint32_t i : m_nearest) {
         if (i >= n || m_layerOf[i] < 0 || !m_state[static_cast<size_t>(m_layerOf[i])].owed) continue;
         // Behind the loading screen all that went up is up, and what comes since is play's.
         if (frame.covered) return i;
         const Math::AABB box = m_state[static_cast<size_t>(m_layerOf[i])].seen.last().placed.bounds();
-        if (frame.fixed.isUp(captureRegion(box)) && frame.fixed.isShadeUp(box, sun)) return i;
+        if (frame.fixed.isUp(captureRegion(box)) && isShadeUp(frame, box)) return i;
     }
     return n;
 }
@@ -279,7 +285,6 @@ void GLProbeManager::endStaleBake(const GLBakeFrame& frame, size_t n) {
 
 void GLProbeManager::recordBake() {
     BakeState& baked = m_state[static_cast<size_t>(m_baker.layer())];
-    baked.baked      = true;
     baked.bakedFrom  = m_job.from;
     baked.volumeBake = m_job.volumeBake;
     baked.light.setLitBy(m_job.lighting);
@@ -311,8 +316,8 @@ size_t GLProbeManager::firstStale(const RenderView& view, size_t n) const {
         if (layer < 0) continue;
         const ProbeData& pd = view.lists.probes[i];
         const BakeState& st = m_state[static_cast<size_t>(layer)];
-        const bool inPlace  = st.bakedFrom.placed == Placement{pd.position, pd.halfExtents};
-        if (!st.baked || st.light.isCurrent() || !inPlace) continue;
+        const bool inPlace  = st.bakedFrom && st.bakedFrom->placed == Placement{pd.position, pd.halfExtents};
+        if (!inPlace || st.light.isCurrent()) continue;
         const double waited = m_seconds - st.captured;
         if (waited < CAPTURE_REST) continue;
         const double score = waited / (1.0 + apartFrom(view.camera.position, pd));
@@ -339,12 +344,15 @@ bool GLProbeManager::beginNext(const GLBakeFrame& frame, size_t n) {
     m_job.volumeBake = m_volumeBake;
     m_job.lighting   = lightOver(frame, st.light.now().ambient, m_job.from.placed.bounds());
     m_array.ensureCapture();
-    m_baker.begin(m_array, m_layerOf[probe], pd);
+    m_baker.begin(frame, m_array, m_layerOf[probe], pd);
     return true;
 }
 
 void GLProbeManager::invalidate() {
-    for (BakeState& st : m_state) st.baked = st.owed = false;
+    for (BakeState& st : m_state) {
+        st.bakedFrom.reset();
+        st.owed = false;
+    }
     m_baker.end();
     m_due = ArrivalDue::None;
 }
@@ -373,7 +381,8 @@ RenderReadiness GLProbeManager::progress() const {
     return progress;
 }
 
-bool GLProbeManager::resting() const {
+bool GLProbeManager::resting(uint32_t volumeLight) const {
+    if (volumeLight != m_volumeLight) return false;
     if (m_baker.baking() || m_array.nextStep() || m_waiting > 0) return false;
     for (const BakeState& st : m_state) {
         if (st.owned && (!isCurrent(st) || !st.light.isResting())) return false;
@@ -382,13 +391,11 @@ bool GLProbeManager::resting() const {
 }
 
 bool GLProbeManager::isCurrent(const BakeState& st) const {
-    return st.baked && st.volumeBake == m_volumeBake
-        && st.seen.last() == st.bakedFrom && st.light.isCurrent();
+    return st.bakedFrom == st.seen.last() && st.volumeBake == m_volumeBake && st.light.isCurrent();
 }
 
 bool GLProbeManager::outdated(const BakeState& st) const {
-    const bool changed = st.seen.last() != st.bakedFrom;
-    return !st.baked || st.volumeBake != m_volumeBake || (changed && st.seen.settled());
+    return st.volumeBake != m_volumeBake || st.seen.isDue(st.bakedFrom);
 }
 
 } // namespace Vkm::Engine

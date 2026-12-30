@@ -12,6 +12,11 @@
 #include <utility>
 #include <vector>
 
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
+
+#include "base/reflect/field_info.h"
+
 namespace Vkm::Engine::Reflect {
 
 /**
@@ -22,6 +27,14 @@ namespace Vkm::Engine::Reflect {
 template<typename T>
 inline constexpr bool DEPENDENT_FALSE = false;
 
+/// Whether @p name ends in "color", in any case, so that a vector of that name is edited as one.
+constexpr bool namesAColor(std::string_view name) {
+    constexpr std::string_view COLOR = "color";
+    if (name.size() < COLOR.size()) return false;
+    const std::string_view tail = name.substr(name.size() - COLOR.size());
+    return (tail[0] == 'c' || tail[0] == 'C') && tail.substr(1) == COLOR.substr(1);
+}
+
 /**
  * @brief One reflected field: its name, the pointer to the member, and what the inspector shows for it.
  */
@@ -29,14 +42,32 @@ template<typename T, typename M>
 struct Field {
     std::string_view name;
     M T::*           ptr;
-    float            min = 0.0f;     ///< The editor keeps an edit of the field, dragged or typed, and what it reads from its own settings files between min and max. When the two are equal, there are no limits.
+    float            min = 0.0f;     ///< The editor keeps an edit of the field, dragged or typed, between min and max, and so does clampToRanges(). When the two are equal, there are no limits.
     float            max = 0.0f;
     const char*      tip = nullptr;  ///< The text that explains the field, shown as its tooltip.
+    bool             color = namesAColor(name);  ///< Three or four numbers that are edited as a color.
 };
 
 /// Lets `Field{"position", &Transform::position}` work out T and M.
 template<typename T, typename M>
 Field(const char*, M T::*, float = 0.0f, float = 0.0f, const char* = nullptr) -> Field<T, M>;
+
+/// What the inspector shows for @p field.
+template<typename T, typename M>
+constexpr FieldInfo infoOf(const Field<T, M>& field) {
+    // From a string literal in VKM_F, so data() ends with a zero.
+    return {field.name.data(), field.tip, field.min, field.max, field.color};
+}
+
+template<typename M>             inline constexpr bool HOLDS_COLORS                    = std::is_same_v<M, glm::vec3> || std::is_same_v<M, glm::vec4>;
+template<typename E, typename A> inline constexpr bool HOLDS_COLORS<std::vector<E, A>> = HOLDS_COLORS<E>;
+
+/// The Field of a VKM_F_COLOR row.
+template<typename T, typename M>
+constexpr Field<T, M> colorRow(const char* name, M T::* ptr, const char* tip) {
+    static_assert(HOLDS_COLORS<M>, "VKM_F_COLOR is for a glm::vec3, a glm::vec4 or a list of them");
+    return {name, ptr, 0.0f, 0.0f, tip, true};
+}
 
 /**
  * @brief The first argument of a reflect block's list of fields, so that each VKM_F can start with a comma.
@@ -140,8 +171,54 @@ bool same(const V& a, const V& b) {
 /// Copy every reflected field of @p from into @p into, whose other fields stay as they are.
 template<typename T>
 void copyFields(T& into, const T& from) {
-    const auto copy = [&](const auto&... field) { ((into.*(field.ptr) = from.*(field.ptr)), ...); };
+    const auto copyOne = [](auto& to, const auto& value) {
+        if constexpr (std::is_array_v<std::remove_reference_t<decltype(to)>>) std::copy(std::begin(value), std::end(value), std::begin(to));
+        else                                                                  to = value;
+    };
+    const auto copy = [&](const auto&... field) { (copyOne(into.*(field.ptr), from.*(field.ptr)), ...); };
     std::apply(copy, Traits<T>::fields());
+}
+
+/// Whether T is a vector or a matrix of glm, which has a length of its own.
+template<typename T, typename = void>
+inline constexpr bool IS_MATH_VECTOR = false;
+
+template<typename T>
+inline constexpr bool IS_MATH_VECTOR<T, std::void_t<decltype(T::length())>> = true;
+
+template<typename T>
+void clampToRanges(T& value);
+
+/// Bring every number of one field, @p member, between @p lo and @p hi, unless these are equal, and a struct in it into its own ranges.
+template<typename M>
+void clampField(M& member, float lo, float hi) {
+    if constexpr (IS_REFLECTED<M>) {
+        clampToRanges(member);
+    } else if constexpr (IsVector<M>::value) {
+        for (auto& element : member) clampField(element, lo, hi);
+    } else if constexpr (IS_MATH_VECTOR<M>) {
+        for (int i = 0; i < M::length(); ++i) clampField(member[i], lo, hi);
+    } else if constexpr (std::is_arithmetic_v<M> && !std::is_same_v<M, bool>) {
+        if (lo < hi) member = static_cast<M>(std::clamp(static_cast<float>(member), lo, hi));
+    }
+}
+
+/// Bring every number that @p value holds between its field's min and max, at any depth of structs and lists.
+template<typename T>
+void clampToRanges(T& value) {
+    const auto all = [&](const auto&... field) { (clampField(value.*(field.ptr), field.min, field.max), ...); };
+    std::apply(all, Traits<T>::fields());
+}
+
+/// Do as clampToRanges() with those fields of @p value alone that differ from @p was, so what was past its range before stays so.
+template<typename T>
+void clampChanges(T& value, const T& was) {
+    const auto clampOne = [](auto& member, const auto& before, float lo, float hi) {
+        if constexpr (IS_REFLECTED<std::decay_t<decltype(member)>>) clampChanges(member, before);
+        else if (!same(member, before))                             clampField(member, lo, hi);
+    };
+    const auto all = [&](const auto&... field) { (clampOne(value.*(field.ptr), was.*(field.ptr), field.min, field.max), ...); };
+    std::apply(all, Traits<T>::fields());
 }
 
 } // namespace Vkm::Engine::Reflect
@@ -155,7 +232,7 @@ void copyFields(T& into, const T& from) {
  *       VKM_F(position)
  *   VKM_REFLECT_END()
  *
- * Each row is VKM_F(name), VKM_F(name, "tip") or VKM_F(name, min, max, "tip"). No commas go between the rows.
+ * Each row is VKM_F(name), VKM_F(name, "tip") or VKM_F(name, min, max, "tip"). VKM_F_COLOR(name) and VKM_F_COLOR(name, "tip") are for a color whose name does not end in "color": a glm::vec3, a glm::vec4 or a list of them. No commas go between the rows.
  */
 #define VKM_REFLECT_BEGIN(Type) VKM_REFLECT_TRAITS(Type, )
 
@@ -187,6 +264,12 @@ void copyFields(T& into, const T& from) {
 #define VKM_F_TIP(name, tip) VKM_F_RANGE(name, 0.0f, 0.0f, tip)
 #define VKM_F_RANGE(name, min, max, tip) \
     , ::Vkm::Engine::Reflect::Field{#name, &VkmReflected::name, min, max, tip}
+
+#define VKM_F_COLOR(...) VKM_F_COLOR_PICK(__VA_ARGS__, VKM_F_COLOR_TIP, VKM_F_COLOR_NAME, )(__VA_ARGS__)
+#define VKM_F_COLOR_PICK(a, b, chosen, ...) chosen
+#define VKM_F_COLOR_NAME(name) VKM_F_COLOR_TIP(name, nullptr)
+#define VKM_F_COLOR_TIP(name, tip) \
+    , ::Vkm::Engine::Reflect::colorRow(#name, &VkmReflected::name, tip)
 
 #define VKM_REFLECT_END()                                                              \
             );                                                                         \

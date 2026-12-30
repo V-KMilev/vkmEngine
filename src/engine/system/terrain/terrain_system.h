@@ -13,7 +13,6 @@
 
 #include "core/frame/terrain_frame.h"
 #include "core/frame_job.h"
-#include "core/member_job.h"
 #include "core/system.h"
 #include "ecs/entity.h"
 #include "resource/asset/material_asset.h"
@@ -339,9 +338,9 @@ class TerrainSystem : public System {
         Asked demandOf(const Made& made, const Tile& tile) const;
 
         /**
-         * @brief Sets the share of its ask every square grows (TerrainPlants::shareOf).
+         * @brief Sets the share of its ask every square grows (TerrainPlants::shareOf), and has the plants' space made for what they ask together.
          *
-         * When it changes, every tile is looked at again.
+         * When the share changes, every tile is looked at again.
          */
         void reshare();
 
@@ -363,7 +362,7 @@ class TerrainSystem : public System {
         /// Makes a page of the plants' space.
         uint64_t makePage(uint64_t most);
 
-        /// The chunks job's next piece: its oldest task to publish, else a due chunk to begin while it has room (taskRoom).
+        /// The chunks job's next piece: its oldest task to publish, else a due chunk to begin while it has room (hasRoom).
         std::optional<FrameJob::Piece> nextChunk();
 
         /// Publishes the oldest chunk made, or begins the next due chunk, as nextChunk() named.
@@ -376,15 +375,14 @@ class TerrainSystem : public System {
         uint64_t runTile(uint64_t most);
 
         /**
-         * @brief The tasks each job may have unpublished at once: the pool's workers, at least one.
+         * @brief Whether a job may begin another task beside those of @p tasks that are unpublished.
          *
-         * Each job has its own room, so one never holds back the other.
+         * In play it has room for a task on each of the pool's workers, at least one. Under the cover it has room for all of them, so that no worker stands still until the next frame. Each job has its own room, so one never holds back the other.
          */
-        static size_t taskRoom();
+        bool hasRoom(const Tasks& tasks) const;
 
     private:
         std::map<uint32_t, Made>  m_made;                   ///< By terrain entity slot.
-        uint64_t                  m_epoch       = 0;        ///< The asset graph m_made's handles are in.
         TerrainFrame              m_frame;
         TerrainPlantSpace         m_space{m_frame};
         uint64_t                  m_grounds     = 0;        ///< Grounds begun: the last Ground::serial given.
@@ -395,14 +393,12 @@ class TerrainSystem : public System {
         uint64_t                  m_meshesLeft  = 0;        ///< ResourceManager::revision of the meshes after this system's last frame.
         uint64_t                  m_meshesMoved = 0;        ///< The meshes' revision when anything else last changed one. The plant layers are read again when it moves.
         bool                      m_planted     = false;    ///< A terrain has a plant layer this frame.
+        bool                      m_covered     = false;    ///< Whether the cover hides this frame (FrameWork::covered).
         ResourceManager*          m_resources   = nullptr;  ///< The frame's, while its lane runs.
 
         Tasks                     m_chunkTasks;  ///< The chunks job's.
         Tasks                     m_tileTasks;   ///< The tiles job's.
 
-        MemberJob<TerrainSystem>  m_pages{*this, &TerrainSystem::nextPage, &TerrainSystem::makePage};
-        MemberJob<TerrainSystem>  m_chunks{*this, &TerrainSystem::nextChunk, &TerrainSystem::runChunk};
-        MemberJob<TerrainSystem>  m_tiles{*this, &TerrainSystem::nextTile, &TerrainSystem::runTile};
         FrameLane                 m_lane;  ///< Runs the pages, the chunks, then the tiles.
 };
 

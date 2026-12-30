@@ -1,36 +1,42 @@
 #pragma once
 
+#include <cstdint>
 #include <initializer_list>
+#include <map>
 #include <set>
 #include <string>
+#include <utility>
 
 #include <nlohmann/json_fwd.hpp>
 
 namespace Vkm::Engine::SceneSerializer {
 
-/// The keys of one file that a load does not read, each once, for the warnings.
+/// The keys and the names of one file that a load does not read, each once, for the warnings.
 struct UnreadKeys {
     std::set<std::string> blocks;      ///< Top-level keys that the format does not have.
     std::set<std::string> components;  ///< Keys of no component.
     std::set<std::string> behaviors;   ///< Types of behaviors that the loaded module does not have.
     std::set<std::string> fields;      ///< Keys inside a component that a save never writes, as "Key.field".
+
+    std::map<std::pair<std::string, std::string>, uint32_t> names;  ///< Names that an enum of a component does not have, each after its "Key.field", with the number in the file of the first entity that holds it.
 };
 
 /**
- * @brief What this build saves for a component at its defaults, with one element in every list.
+ * @brief Every key that this build can save for a component (ComponentSerializer::shape).
  *
  * @param component The component's key in a scene file.
- * @return The component's block, with every key that a save can write, or null when the key is of no component.
+ * @return The component's shape, or null when the key is of no component.
  */
 const nlohmann::json* componentShape(const std::string& component);
 
 /**
- * @brief Add the keys in the components of one entity that a load does not read.
+ * @brief Add the keys and the names in the components of one entity that a load does not read.
  *
  * @param components As saveComponents() filled it. Any other JSON adds nothing.
- * @param unread     Receives the keys.
+ * @param entity     The entity's number in the file.
+ * @param unread     Receives the keys and the names.
  */
-void collectUnread(const nlohmann::json& components, UnreadKeys& unread);
+void collectUnread(const nlohmann::json& components, uint32_t entity, UnreadKeys& unread);
 
 /**
  * @brief Add the keys in a block of scene settings that a save never writes, as "<name>.field".
@@ -58,9 +64,9 @@ void collectUnreadBlocks(
 );
 
 /**
- * @brief Log one warning for each key, and one error for each missing behavior.
+ * @brief Log one warning for each key and name, and one error for each missing behavior.
  *
- * @param unread The unread keys of one file, or of the running scene.
+ * @param unread What one file, or the running scene, has that is not read.
  * @param source The name of the file, for the warnings.
  */
 void warnUnread(const UnreadKeys& unread, const char* source);

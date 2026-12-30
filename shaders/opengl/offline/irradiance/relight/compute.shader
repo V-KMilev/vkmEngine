@@ -1,4 +1,4 @@
-/** Irradiance volume: lights what each probe sees and projects it to SH L1, stored raw (sampleIrradianceVolume convolves it). A workgroup per probe reads its tile of the surfel atlas (shaders/opengl/offline/irradiance/surfel.glsl) and lights each surface as the forward pass would, diffuse only, by the previous gather's grid inside the box and by the sky outside. A lamp lights what the texel covers of a surface by the mean over it; all other light is taken at the middle. A probe that sees backs on more than BACKFACE_LIMIT of its sphere is inside a wall, and is marked for the fill in sh0's alpha and in VerdictBlock. */
+/** Irradiance volume: lights what each probe sees and projects it to SH L1, stored raw (irradianceOf convolves it). A workgroup per probe reads its tile of the surfel atlas (shaders/opengl/offline/irradiance/surfel.glsl) and lights each surface as the forward pass would, diffuse only, by the previous gather's grid inside the box and by the sky outside. A lamp lights what the texel covers of a surface by the mean over it; all other light is taken at the middle. A probe that sees backs on more than BACKFACE_LIMIT of its sphere is inside a wall, and is marked for the fill in sh0's alpha and in VerdictBlock. The first gather also finds the walls around each probe (findWalls, judgeWalls). */
 
 layout(local_size_x = 256) in;
 
@@ -17,9 +17,9 @@ layout(std430, binding = SSBO_RELIGHT_LIGHTS) readonly buffer RelightLightBlock 
     uint data[];
 } u_relightLights;
 
-/// Each probe's verdict, by its index, for the bake to read back.
+/// Each probe's verdict, by its index, for the bake to read back: whether it is trusted, then its sight along X, Y and Z, ahead and behind (ProbeSight).
 layout(std430, binding = SSBO_IRRADIANCE_VERDICT) writeonly buffer VerdictBlock {
-    uint verdicts[];
+    uvec4 verdicts[];
 } u_verdicts;
 
 layout(binding = 0, rgba16f) uniform writeonly image3D u_sh0;
@@ -93,7 +93,7 @@ float coneShare(Light light, float solid, float cosOff) {
     return min(cone / max(seen, 1e-12), 1.0) * (1.0 - smoothstep(large - small, large + small + 1e-4, apart));
 }
 
-/// Irradiance on @p s from light @p i. A lamp's inverse square, cosine and cone are the mean over @p s. Its reach and the shadowed sun's map are read at the middle.
+/// Irradiance on @p s from light @p i. A lamp's inverse square, cosine and cone are the mean over @p s. Its reach and every shadow are read at the middle, in one compare, as @p s is far wider than a shadow's texels.
 vec3 lightIrradiance(uint i, Patch s) {
     Light light = u_lights.lights[i];
     int   type  = int(light.position.w);
@@ -102,7 +102,7 @@ vec3 lightIrradiance(uint i, Patch s) {
     if (type == LIGHT_DIRECTIONAL) {
         const float ndotl = dot(s.normal, -light.direction.xyz);
         if (ndotl <= 0.0) return vec3(0.0);
-        if (int(light.spot.w) >= 0) color *= sample2DSlot(u_shadow.csmBase, s.middle, s.normal, ndotl, true);
+        if (int(light.spot.w) >= 0) color *= sample2DSlot(u_shadow.csmBase, s.middle, s.normal, ndotl, false);
         return color * ndotl;
     }
 
@@ -113,58 +113,51 @@ vec3 lightIrradiance(uint i, Patch s) {
     const float solid = solidAngle(s, light.position.xyz);
     const float area  = 2.0 * length(cross(s.rising, s.falling));
     if (type == LIGHT_SPOT) atten *= coneShare(light, solid, dot(light.direction.xyz, -toLamp) / max(dist, 1e-4));
+    if (int(light.spot.w) >= 0) atten *= sampleCube(light, s.middle, s.normal, dot(s.normal, toLamp) / max(dist, 1e-4), false);
     return color * atten * solid / max(area, 1e-12);
 }
 
-/// Irradiance on @p s from the @p count lights listed from @p first.
-vec3 listIrradiance(uint first, uint count, Patch s) {
-    vec3 E = vec3(0.0);
-    for (uint k = 0u; k < count; ++k) E += lightIrradiance(u_relightLights.data[first + k], s);
-    return E;
-}
-
-/// Irradiance on @p s from every light that reaches its middle.
+/// Irradiance on @p s from every light that reaches its middle: the directional ones, and those of its cell or, out of the box, all that reach out of it. The two lists take one loop, as the driver's compiler copies a light's whole math into each.
 vec3 directIrradiance(Patch s) {
-    const uint suns    = uint(RELIGHT_DIRECTIONAL_HEAD);
-    const uint outside = uint(RELIGHT_OUTSIDE_HEAD);
-    vec3 E = listIrradiance(u_relightLights.data[suns + 1u], u_relightLights.data[suns], s);
-    if (irradianceVolumeWeight(s.middle) <= 0.0) {
-        return E + listIrradiance(u_relightLights.data[outside + 1u], u_relightLights.data[outside], s);
+    uint head = uint(RELIGHT_OUTSIDE_HEAD);
+    if (irradianceVolumeWeight(s.middle) > 0.0) {
+        const ivec3 grid = imageSize(u_sh0);
+        const ivec3 cell = clamp(ivec3((s.middle - u_ivMin) / u_ivSize * vec3(grid)), ivec3(0), grid - 1);
+        head = uint(RELIGHT_CELL_HEADS) + 2u * uint(cell.x + grid.x * (cell.y + grid.y * cell.z));
     }
-    const ivec3 grid = imageSize(u_sh0);
-    const ivec3 cell = clamp(ivec3((s.middle - u_ivMin) / u_ivSize * vec3(grid)), ivec3(0), grid - 1);
-    const uint  head = uint(RELIGHT_CELL_HEADS) + 2u * uint(cell.x + grid.x * (cell.y + grid.y * cell.z));
-    return E + listIrradiance(u_relightLights.data[head + 1u], u_relightLights.data[head], s);
+    const uint suns  = u_relightLights.data[RELIGHT_DIRECTIONAL_HEAD];
+    const uint count = suns + u_relightLights.data[head];
+    vec3 E = vec3(0.0);
+    for (uint k = 0u; k < count; ++k) {
+        const uint at = k < suns ? u_relightLights.data[RELIGHT_DIRECTIONAL_HEAD + 1] + k : u_relightLights.data[head + 1u] + k - suns;
+        E += lightIrradiance(u_relightLights.data[at], s);
+    }
+    return E;
 }
 
 /// The environment's irradiance over PI at @p p around @p n: the previous gather's grid inside the box, judged where the forward pass reads it, else the sky's. On the first gather the box gives none.
 vec3 indirectIrradiance(vec3 p, vec3 n) {
     if (u_hasIrradianceVolume == 1) {
-        const vec3 lookup = irradianceVolumeLookup(p, n);
-        if (irradianceVolumeWeight(lookup) > 0.0) return irradianceVolumeAt(lookup, n);
+        const VolumeLight volume = volumeLightAt(p, n);
+        if (volume.weight > 0.0) return irradianceOf(volume, n);
     } else if (irradianceVolumeWeight(p) > 0.0) {
         return vec3(0.0);
     }
-    return u_hasIBL == 1 ? textureLod(u_irradiance, n, 0.0).rgb : vec3(FLAT_AMBIENT);
+    return u_iblIntensity * (u_hasIBL == 1 ? textureLod(u_irradiance, n, 0.0).rgb : vec3(FLAT_AMBIENT));
 }
 
-/// The radiance that the probe at @p probe sees along @p dir, through @p face, from @p texel, and whether it sees a back.
-vec3 radiance(uvec4 texel, vec3 probe, vec3 dir, int face, out bool back) {
-    back = false;
-    if (surfelIsSky(texel)) {
-        if (u_hasIBL == 1) {
-            // At the level whose texel is a surfel's, as level 0 would point-sample a sun that a surfel covers many texels of.
-            const float level = log2(float(textureSize(u_envCube, 0).x) / float(u_faceSize));
-            return textureLod(u_envCube, dir, max(level, 0.0)).rgb;
-        }
-        return vec3(0.0);
-    }
+/// The radiance that the sky gives a probe along @p dir.
+vec3 skyRadiance(vec3 dir) {
+    if (u_hasIBL == 0) return vec3(0.0);
+    // At the level whose texel is a surfel's, as level 0 would point-sample a sun that a surfel covers many texels of.
+    const float level = log2(float(textureSize(u_envCube, 0).x) / float(u_faceSize));
+    return textureLod(u_envCube, dir, max(level, 0.0)).rgb * u_iblIntensity;
+}
 
-    Surfel s = unpackSurfel(texel);
-    if (s.distance < 0.0) {
-        back = true;
-        return vec3(0.0);
-    }
+/// The radiance that the probe at @p probe sees along @p dir, through @p face, from @p s.
+vec3 radiance(Surfel s, vec3 probe, vec3 dir, int face) {
+    if (s.distance <  0.0) return s.emission;
+    if (s.distance == 0.0) return s.emission + skyRadiance(dir);
     Patch seen = patchAlong(probe, dir, face, s.distance, s.normal);
     vec3  E    = directIrradiance(seen) / PI + indirectIrradiance(seen.middle, s.normal) * s.ao;
     return s.emission + s.bounce * E;
@@ -176,6 +169,82 @@ shared vec3 s_sh2[GROUP];
 shared vec3 s_sh3[GROUP];
 shared vec2 s_back[GROUP];  // x the solid angle facing away, y the solid angle read.
 
+const float ROUNDING    = 1.0 / 255.0;  ///< How far behind a neighbor a wall still counts as at it, a step of what probeWalls gives: one that the neighbor lies on may fall on either side of it.
+const float SHARE_STEPS = 1048576.0;    ///< The steps of a share in s_held and s_open.
+
+// Toward each neighbor, ahead along X, Y and Z and then behind: the farthest wall that a ray ends on, as the bits of its place on the way there, 0 for none. Then how much of the way's width at that wall is held back, and how much is open.
+shared uint s_wall[6];
+shared uint s_held[6];
+shared uint s_open[6];
+
+/// How a ray along @p dir passes the ways to the probe's neighbors, @p cellLen away: how far it comes along each per meter.
+vec3 alongWays(vec3 dir, vec3 cellLen) {
+    return max(abs(dir) / cellLen, vec3(1e-6));
+}
+
+/// Where on each way such a ray leaves it, half a cell beside it.
+vec3 leavesWays(vec3 along) {
+    const vec3 beside = 0.5 / along;
+    return along * min(beside.yzx, beside.zxy);
+}
+
+/// Whether @p s, which a ray ended on, is a wall across an axis. A floor that a level ray comes down on is none, and the back of a surface has no normal.
+bool isWall(Surfel s, int axis) {
+    return s.distance > 0.0 && abs(s.normal[axis]) > 0.5;
+}
+
+/// Counts a ray's end among the walls on the ways that it is still beside.
+void findWalls(Surfel s, vec3 dir, vec3 cellLen) {
+    const vec3 along  = alongWays(dir, cellLen);
+    const vec3 leaves = leavesWays(along);
+    for (int axis = 0; axis < 3; ++axis) {
+        const int   side  = dir[axis] > 0.0 ? axis : axis + 3;
+        const float place = s.distance * along[axis];
+        if (isWall(s, axis) && place <= min(leaves[axis], 1.0 + ROUNDING)) atomicMax(s_wall[side], floatBitsToUint(place));
+    }
+}
+
+/// Counts the part of each way's width that a ray of @p solidAngle stands for, at the wall found there, as held back or as open.
+void judgeWalls(Surfel s, vec3 dir, float solidAngle, vec3 cellLen) {
+    if (s.distance < 0.0) return;
+    const vec3 along  = alongWays(dir, cellLen);
+    const vec3 leaves = leavesWays(along);
+    for (int axis = 0; axis < 3; ++axis) {
+        const int   side = dir[axis] > 0.0 ? axis : axis + 3;
+        const float wall = uintBitsToFloat(s_wall[side]);
+        if (wall == 0.0 || leaves[axis] < wall) continue;
+        const uint part = uint(SHARE_STEPS * solidAngle * wall * wall / (along[axis] * along[axis] * along[axis] * cellLen.x * cellLen.y * cellLen.z));
+        if (s.distance == 0.0 || s.distance * along[axis] > wall) atomicAdd(s_open[side], part);
+        else if (isWall(s, axis))                                 atomicAdd(s_held[side], part);
+    }
+}
+
+/// What the probe sees toward the neighbor at @p side: where the farthest wall stands, as a share of the way, and how much of the way is held back.
+vec2 sight(int side) {
+    const float held = float(s_held[side]);
+    return vec2(uintBitsToFloat(s_wall[side]), held / max(held + float(s_open[side]), 1.0));
+}
+
+/// The ray through texel @p t of a probe's tile, and in w the solid angle that it stands for.
+vec4 rayOf(int t) {
+    const int   size = u_faceSize;
+    const float step = 2.0 / float(size);
+    const float x0   = -1.0 + step * float(t % size);
+    const float y0   = -1.0 + step * float((t / size) % size);
+    const float x1   = x0 + step;
+    const float y1   = y0 + step;
+    // The texel's solid angle, exactly: four corner areas.
+    const float solidAngle = cornerArea(x0, y0) - cornerArea(x0, y1) - cornerArea(x1, y0) + cornerArea(x1, y1);
+    return vec4(normalize(u_faceToWorld[t / (size * size)] * vec3(x0 + 0.5 * step, y0 + 0.5 * step, -1.0)), solidAngle);
+}
+
+/// What that ray of @p probe ends on.
+Surfel surfelOf(int probe, int t) {
+    const int   size = u_faceSize;
+    const ivec2 tile = ivec2((probe % u_tilesPerRow) * 6 * size, (probe / u_tilesPerRow) * size);
+    return unpackSurfel(texelFetch(u_surfels, tile + ivec2(t / (size * size) * size + t % size, (t / size) % size), 0));
+}
+
 void main() {
     const uint  tid   = gl_LocalInvocationID.x;
     const int   probe = int(gl_WorkGroupID.x);
@@ -184,9 +253,13 @@ void main() {
     // At its cell's center, as GLIrradianceBaker places it (probePosition).
     const vec3  at    = u_ivMin + u_ivSize * (vec3(cell) + 0.5) / vec3(grid);
 
-    const int   size   = u_faceSize;
-    const float step   = 2.0 / float(size);
-    const ivec2 tile   = ivec2((probe % u_tilesPerRow) * 6 * size, (probe / u_tilesPerRow) * size);
+    const bool first = u_hasIrradianceVolume == 0;
+    if (tid < 6u) {
+        s_wall[tid] = 0u;
+        s_held[tid] = 0u;
+        s_open[tid] = 0u;
+    }
+    barrier();
 
     vec3 sh0  = vec3(0.0);
     vec3 sh1  = vec3(0.0);
@@ -194,26 +267,27 @@ void main() {
     vec3 sh3  = vec3(0.0);
     vec2 back = vec2(0.0);
 
-    for (int t = int(tid); t < 6 * size * size; t += int(GROUP)) {
-        const int   face = t / (size * size);
-        const int   i    = t % size;
-        const int   j    = (t / size) % size;
-        const float x0   = -1.0 + step * float(i);
-        const float y0   = -1.0 + step * float(j);
-        const float x1   = x0 + step;
-        const float y1   = y0 + step;
-        // The texel's solid angle, exactly: four corner areas.
-        float w = cornerArea(x0, y0) - cornerArea(x0, y1) - cornerArea(x1, y0) + cornerArea(x1, y1);
-        vec3  d = normalize(u_faceToWorld[face] * vec3(x0 + 0.5 * step, y0 + 0.5 * step, -1.0));
-
-        bool  isBack;
-        uvec4 texel = texelFetch(u_surfels, tile + ivec2(face * size + i, j), 0);
-        vec3  L     = radiance(texel, at, d, face, isBack);
+    const vec3 cellLen = u_ivSize / vec3(grid);
+    const int  texels  = 6 * u_faceSize * u_faceSize;
+    for (int t = int(tid); t < texels; t += int(GROUP)) {
+        const vec4   ray = rayOf(t);
+        const vec3   d   = ray.xyz;
+        const float  w   = ray.w;
+        const Surfel s   = surfelOf(probe, t);
+        const vec3   L   = radiance(s, at, d, t / (u_faceSize * u_faceSize));
         sh0  += L * (SH_Y0 * w);
         sh1  += L * (SH_Y1 * d.y * w);
         sh2  += L * (SH_Y1 * d.z * w);
         sh3  += L * (SH_Y1 * d.x * w);
-        back += vec2(isBack ? w : 0.0, w);
+        back += vec2(s.distance < 0.0 ? w : 0.0, w);
+        if (first) findWalls(s, d, cellLen);
+    }
+    if (first) {
+        barrier();
+        for (int t = int(tid); t < texels; t += int(GROUP)) {
+            const vec4 ray = rayOf(t);
+            judgeWalls(surfelOf(probe, t), ray.xyz, ray.w, cellLen);
+        }
     }
 
     s_sh0[tid]  = sh0;
@@ -236,8 +310,15 @@ void main() {
 
     float trusted = (s_back[0].x / s_back[0].y) < BACKFACE_LIMIT ? 1.0 : 0.0;
     imageStore(u_sh0, cell, vec4(s_sh0[0], trusted));
-    u_verdicts.verdicts[probe] = uint(trusted);
     imageStore(u_sh1, cell, vec4(s_sh1[0], 1.0));
     imageStore(u_sh2, cell, vec4(s_sh2[0], 1.0));
     imageStore(u_sh3, cell, vec4(s_sh3[0], 1.0));
+    if (!first) return;
+
+    u_verdicts.verdicts[probe] = uvec4(
+        uint(trusted),
+        packUnorm4x8(vec4(sight(0), sight(3))),
+        packUnorm4x8(vec4(sight(1), sight(4))),
+        packUnorm4x8(vec4(sight(2), sight(5)))
+    );
 }

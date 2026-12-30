@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/logo/vkm_engine_logo_mono.png">
-  <img src="assets/logo/vkm_engine_logo.png" alt="vkmEngine" width="300">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/engine/logo/vkm_engine_logo_mono.png">
+  <img src="tools/logo/vkm_engine_logo.png" alt="vkmEngine" width="300">
 </picture>
 
 <h3>Build games, not engines.</h3>
@@ -123,7 +123,7 @@ Every feature, area by area: [Features](docs/features.md). Under the engine are 
 <td width="33%" valign="top">
 
 **Rendering**<br>
-<sub>Forward+ clustered lighting, cascaded, spot and cube shadows, lightmaps for fixed lights, a procedural sky, an irradiance volume and reflection probes, screen-space reflections, GTAO, volumetric fog, a spectral sea, lakes and rivers, terrain, decals, particles, bloom, color grading, and a render scale enlarged along edges and sharpened.</sub>
+<sub>Forward+ clustered lighting, cascaded, spot and cube shadows, lightmaps for fixed lights, a procedural sky, weather with clouds, volumetric fog, rain, snow and storms, an irradiance volume and reflection probes, screen-space reflections, GTAO, a spectral sea, lakes and rivers, terrain, decals, particles, bloom, color grading, and a render scale enlarged along edges and sharpened.</sub>
 </td>
 <td width="33%" valign="top">
 
@@ -184,7 +184,7 @@ curl -fsSL https://github.com/V-KMilev/vkmEngine/releases/latest/download/instal
 irm https://github.com/V-KMilev/vkmEngine/releases/latest/download/install.ps1 | iex
 ```
 
-You need no administrator and no compiler, but on Linux you need the C library's headers ([what you need](docs/getting-started.md#what-you-need)). The installer checks the download against the release's `SHA256SUMS` before it unpacks anything, and your first build fetches the compiler that the engine was built with. Then open **vkmEngine** from your app menu, or:
+You need no administrator and no compiler. On Linux you need a system no older than Ubuntu 22.04, Debian 12 or Fedora 36, and the C library's headers ([what you need](docs/getting-started.md#what-you-need)). The installer checks the download against the release's `SHA256SUMS` before it unpacks anything, and your first build fetches the compiler that the engine was built with. Then open **vkmEngine** from your app menu, or:
 
 ```bash
 vkm new mygame                   # or: vkm new town -t light_the_town, a copy of an example

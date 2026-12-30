@@ -10,6 +10,7 @@
 
 #include "vkm_platform/window/window.h"
 
+#include "core/player_settings.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/engine_assets.h"
 #include "io/project/project.h"
@@ -33,6 +34,24 @@ inline Engine::DecodedImage windowIcon(const Engine::Project& project) {
         if (own.isValid()) return own;
     }
     return Engine::decodeIcon(Engine::AssetFolder::engine().resolve(Engine::ENGINE_ICON).string());
+}
+
+/**
+ * @brief How the window of a game opens: as its player left it, and until they choose, filling the monitor once the game is packaged and in a window while it is made.
+ *
+ * Call it once the player's settings are read.
+ *
+ * @param player   The player's settings. They keep what holds until the player chooses (PlayerStore::setHostWindow).
+ * @param packaged Whether the game is a packaged one (Roots::isPackagedGame).
+ * @param windowed Whether it opens in a window whatever the player chose, as `--windowed` and a bench ask.
+ */
+inline Engine::WindowChoices gameWindow(Engine::PlayerStore& player, bool packaged, bool windowed) {
+    using Platform::WindowMode;
+    // One that is being made does not take the whole screen from whoever starts it.
+    player.setHostWindow({packaged && !windowed ? WindowMode::Fullscreen : WindowMode::Windowed, true, 0});
+    Engine::WindowChoices window = player.window();
+    if (windowed) window.mode = WindowMode::Windowed;
+    return window;
 }
 
 /**

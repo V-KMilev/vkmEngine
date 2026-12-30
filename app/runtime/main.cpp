@@ -88,13 +88,6 @@ std::optional<Args> readArgs(int argc, char** argv) {
     return args;
 }
 
-// How the window shows the game until its player chooses.
-Vkm::Engine::WindowChoices hostWindow(const Args& args) {
-    using Vkm::Platform::WindowMode;
-    const bool windowed = args.windowed || !args.bench.empty();
-    return {windowed ? WindowMode::Windowed : WindowMode::Fullscreen, true, 0};
-}
-
 // The network is set up also when the command line joins no game, because the game can join or host one from its own menu (NetSession::connect, NetSession::host).
 bool joinGame(Vkm::App::Host& host, const Args& args) {
     Vkm::Engine::NetSession& net = host.engine().net();
@@ -118,14 +111,14 @@ int play(int argc, char** argv, Vkm::App::Host& host) {
 
     const Vkm::Engine::Project& project = host.project();
     Vkm::Engine::Engine& engine = host.engine();
-    engine.player().setHostWindow(hostWindow(*args));
     // A bench times the game as it ships, whoever runs it.
     if (!benched) {
-        engine.player().persistIn(Vkm::Engine::Roots::playerFile(project.name, "settings.json"));
-        engine.input().persistBindingsIn(Vkm::Engine::Roots::playerFile(project.name, "controls.json"));
+        const std::string& folder = project.playerFolderOrName();
+        engine.player().persistIn(Vkm::Engine::Roots::playerFile(folder, "settings.json"));
+        engine.input().persistBindingsIn(Vkm::Engine::Roots::playerFile(folder, "controls.json"));
     }
-    Vkm::Engine::WindowChoices window = engine.player().window();
-    if (args->windowed) window.mode = Vkm::Platform::WindowMode::Windowed;
+    const bool packaged = Vkm::Engine::Roots::isPackagedGame();
+    const Vkm::Engine::WindowChoices window = Vkm::App::gameWindow(engine.player(), packaged, args->windowed || benched);
     // The right mode from the start, so that the desktop does not switch while the game shows.
     Vkm::App::openWindow(
         engine,

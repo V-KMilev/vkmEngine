@@ -8,7 +8,6 @@
 
 #include "base/container/paged_array.h"
 #include "core/frame_job.h"
-#include "core/member_job.h"
 #include "core/system.h"
 #include "core/frame/visibility.h"
 
@@ -48,6 +47,7 @@ class VisibilitySystem : public System {
             Caster,           ///< A shadow caster that is not fixed: the second run, and `viewmodelCasters`.
             EyeBody,          ///< The same, but unseen by the eye: the second run alone.
             FixedCaster,      ///< A fixed shadow caster: the first run.
+            SwayingCaster,    ///< The same, but one a wind bends: `swaying` as well while a wind blows.
             Viewmodel,        ///< Part of a viewmodel, casting no shadow: `viewmodels` once the camera sees it.
             ViewmodelCaster,  ///< The same, but casting one: `viewmodelCasters` as well.
         };
@@ -59,7 +59,7 @@ class VisibilitySystem : public System {
          */
         enum class Change : uint8_t {
             None,
-            Moved,   ///< Only its matrix, its box or its bones.
+            Moved,   ///< Only its matrix, its box, its bones or its color.
             Remade,  ///< What it draws, its key or its listing, or a fixed one's level of detail alone. RenderObjects::remade lists it.
             Fixed,   ///< A fixed object, in anything else. RenderObjects::remade lists it, and RenderObjects::fixedSerial moves on.
         };
@@ -87,14 +87,12 @@ class VisibilitySystem : public System {
 
         /// What a fixed mesh's cached columns were worked out from, beyond the columns.
         struct MeshFacts {
-            bool notTheEye  = false;  ///< Seen by all but the eye, in a frame seen through the eye: never visible.
-            bool picksLevel = false;  ///< Its LOD picks its mesh each frame.
-            bool hasWorld   = false;  ///< Its matrix comes from its WorldTransform.
-            bool water      = false;  ///< Drawn as water. Its draw names the Water by its index.
+            bool notTheEye = false;  ///< Seen by all but the eye, in a frame seen through the eye: never visible.
+            bool hasWorld  = false;  ///< Its matrix comes from its WorldTransform.
+            bool water     = false;  ///< Drawn as water. Its draw names the Water by its index.
 
             bool operator==(const MeshFacts& other) const {
-                return notTheEye == other.notTheEye && picksLevel == other.picksLevel
-                    && hasWorld == other.hasWorld && water == other.water;
+                return notTheEye == other.notTheEye && hasWorld == other.hasWorld && water == other.water;
             }
 
         };
@@ -102,17 +100,16 @@ class VisibilitySystem : public System {
         /**
          * @brief What every object's columns depend on beyond its own components.
          *
-         * While both epochs hold, last frame's columns compare index by index. While all of it holds, fixed meshes keep their cached columns.
+         * While the epoch holds, last frame's columns compare index by index. While all of it holds, fixed meshes keep their cached columns.
          */
         struct ObjectSources {
             uint64_t sceneEpoch   = 0;
-            uint64_t assetEpoch   = 0;      ///< ResourceManager::epoch().
             uint64_t meshAssets   = 0;      ///< ResourceManager::revisionWithoutAdds<MeshAsset>(), so a mesh asset added keeps the others' columns.
             bool     throughAnEye = false;  ///< Seen through a scene camera, whose view Mesh::seenBy names. A host's free view sees everything.
 
             bool operator==(const ObjectSources& other) const {
-                return sceneEpoch == other.sceneEpoch && assetEpoch == other.assetEpoch
-                    && meshAssets == other.meshAssets && throughAnEye == other.throughAnEye;
+                return sceneEpoch == other.sceneEpoch && meshAssets == other.meshAssets
+                    && throughAnEye == other.throughAnEye;
             }
 
         };
@@ -125,12 +122,11 @@ class VisibilitySystem : public System {
         struct ObjectMemberships {
             uint64_t transforms      = 0;
             uint64_t worldTransforms = 0;
-            uint64_t lods            = 0;
             uint64_t waters          = 0;
 
             bool operator==(const ObjectMemberships& other) const {
                 return transforms == other.transforms && worldTransforms == other.worldTransforms
-                    && lods == other.lods && waters == other.waters;
+                    && waters == other.waters;
             }
 
             bool operator!=(const ObjectMemberships& other) const { return !(*this == other); }
@@ -236,11 +232,14 @@ class VisibilitySystem : public System {
         void cullWorkedOut(const Cull& cull, uint32_t i);
 
         /**
-         * @brief Mesh @p i's columns, from its components and assets.
+         * @brief Mesh @p i's columns, from its components and assets, at its own mesh and not a coarser one.
          *
          * None when it draws nothing.
          */
         static std::optional<ObjectColumns> workOut(const Cull& cull, uint32_t i);
+
+        /// The listing of a fixed caster whose material sways by @p sway.
+        static Listing fixedCaster(float sway);
 
         /// Whether cached fixed mesh @p i's entity still has the components that @p cached was worked out from.
         static bool stillHasComponents(const Cull& cull, uint32_t i, const MeshFacts& cached);
@@ -353,9 +352,8 @@ class VisibilitySystem : public System {
         std::vector<MeshHandle> m_uncharted;       ///< Meshes logged as lit live for want of charts, once a run.
         uint64_t m_world            = 0;           ///< Scene::epoch() of the last frame, read or not.
 
-        size_t                      m_ahead = 0;  ///< While reserveColumns runs the lane, how many objects the columns make room for.
-        MemberJob<VisibilitySystem> m_columns;    ///< Makes the columns' pages ahead.
-        FrameLane                   m_lane;       ///< Runs m_columns.
+        size_t    m_ahead = 0;  ///< While reserveColumns runs the lane, how many objects the columns make room for.
+        FrameLane m_lane;       ///< Its one job makes the columns' pages ahead.
 };
 
 } // namespace Vkm::Engine

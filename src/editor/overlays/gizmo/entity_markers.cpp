@@ -112,22 +112,25 @@ void EntityMarkers::draw(const EditorContext& ec) {
     };  ///< Each kind that has markers.
     const bool gameHasView = ec.input.gameHasViewport();
     for (const auto& [category, pass] : PASSES) {
-        if (shows(ec.state.project.gizmos, category, gameHasView)) (this->*pass)(ec, view);
+        m_selectedOnly = !shows(ec.state.project.gizmos, category, gameHasView);
+        if (!m_selectedOnly || !gameHasView) (this->*pass)(ec, view);
     }
 }
 
-void EntityMarkers::markEntity(
+bool EntityMarkers::markEntity(
     const EditorContext& ec,
     const View& view,
     const Marker& marker,
     EditorIcon icon,
     ImU32 col
 ) {
-    if (isHidden(ec.frame.hidden, marker.id)) return;
+    if (m_selectedOnly && !ec.state.document.selection.contains(marker.id)) return false;
+    if (isHidden(ec.frame.hidden, marker.id)) return false;
     ImDrawList* dl = view.drawList();
     dl->AddCircleFilled(marker.screen, entityMarkerHitRadius(), MARKER_DISC_COL, 16);
     drawEditorIcon(dl, icon, marker.screen, markerRadius() * 0.85f, col);
     if (pickable(ec.world(), marker.id, ec.state.document.lockedInView)) m_markers.push_back(marker);
+    return true;
 }
 
 void EntityMarkers::markPlaced(
@@ -185,8 +188,8 @@ void EntityMarkers::markAudio(const EditorContext& ec, const View& view) {
         if (!view.project(pos, sp)) return;
         const bool  armed = source.clip && resources.isAlive(source.clip);
         const ImU32 col   = markerColor(ec, id, armed ? audio : DebugPalette::QUIET_AUDIO);
-        markEntity(ec, view, {id, sp, pos}, source.spatial ? EditorIcon::Audio : EditorIcon::Audio2D, col);
-        if (source.playing) {
+        const bool  drawn = markEntity(ec, view, {id, sp, pos}, source.spatial ? EditorIcon::Audio : EditorIcon::Audio2D, col);
+        if (drawn && source.playing) {
             const float ring = entityMarkerHitRadius() + EditorStyle::px(RING_GAP);
             view.drawList()->AddCircle(sp, ring, col, 0, EditorStyle::px(EditorStyle::MARK_LINE));
         }

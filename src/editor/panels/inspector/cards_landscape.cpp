@@ -1,6 +1,7 @@
 #include "panels/inspector/cards.h"
 #include "panels/inspector/component_cards.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -8,10 +9,13 @@
 
 #include <imgui.h>
 
+#include "core/frame/water/iced_water.h"
 #include "ecs/component/audio/ground_sound.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/landscape/terrain.h"
 #include "ecs/component/landscape/water.h"
+#include "ecs/component/physics/collider.h"
+#include "ecs/settings/environment.h"
 #include "resource/asset/material_asset.h"
 #include "resource/asset/terrain_asset.h"
 #include "ui/widgets/cards.h"
@@ -42,6 +46,20 @@ void groundSoundRows(Rows<Terrain>& c, CardContext& card, const TerrainAsset& te
     }
 }
 
+// What keeps people off the ice of a water, or null.
+const char* iceFault(const Scene& scene, EntityId water) {
+    const Mesh* mesh = scene.tryGet<Mesh>(water);
+    const Collider* collider = scene.tryGet<Collider>(water);
+    if (!collider || collider->isTrigger || !collider->enabled) {
+        return "Nobody can stand on its ice: it has no solid Collider. Add a static Rigidbody and a Collider of its mesh.";
+    }
+    const auto other = [&](const ColliderPart& part) { return part.shape == ColliderShape::Mesh && mesh && part.mesh != mesh->mesh; };
+    if (std::any_of(collider->parts.begin(), collider->parts.end(), other)) {
+        return "Its ice has another shape than the water, as its Collider was made of another mesh. Press Make Mesh Collider there.";
+    }
+    return nullptr;
+}
+
 } // namespace
 
 CardInfo cardInfo(Tag<Water>) {
@@ -50,13 +68,15 @@ CardInfo cardInfo(Tag<Water>) {
 }
 
 void drawCard(Rows<Water>& c, CardContext& card) {
-    c.slider<&Water::waves>();
-    c.slider<&Water::ripples>();
+    c.row<&Water::waves>();
+    c.row<&Water::ripples>();
     c.row<&Water::flow>("%.2f m/s");
     c.row<&Water::depth>("%.1f m");
-    c.slider<&Water::foam>();
+    c.row<&Water::foam>();
     c.row<&Water::waterline>("%.2f m");
     if (!card.scene().has<Mesh>(card.id)) cardNote(Note::Danger, "Needs a Mesh: its surface is the water.");
+    const bool closes = IcedWater::of(c.value(), card.scene().environment().weather.ice).frozen >= IcedWater::CLOSED;
+    if (const char* fault = closes ? iceFault(card.scene(), card.id) : nullptr) cardNote(Note::Warning, "%s", fault);
 }
 
 CardInfo cardInfo(Tag<Terrain>) {

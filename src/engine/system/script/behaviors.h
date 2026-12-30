@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -29,6 +30,14 @@ inline void removeBehavior(ScriptComponent& sc, size_t index) {
         if (held.constructedBefore > index) --held.constructedBefore;
     }
 }
+
+/**
+ * @brief Call @p visit for each entity that the behaviors' fields name, a null one and those in a behavior kept as text too.
+ *
+ * @param script The behaviors of an entity.
+ * @param visit  Changes the entity to set the field.
+ */
+void forEachEntityRef(ScriptComponent& script, const std::function<void(EntityId&)>& visit);
 
 /**
  * @brief Attach a new T to @p entity.

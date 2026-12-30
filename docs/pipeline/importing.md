@@ -6,7 +6,9 @@ Keep the art under `assets/` in version control, and the small files beside it t
 
 ## Bringing a file in
 
-Put the file anywhere under the project's `assets/`, or drop it on the editor's window. The editor copies a dropped file into `assets/textures/`, `assets/audio/` or `assets/fonts/`, and a model into a folder of its own under `assets/models/`, with the files that it names. It cooks them while you go on working. A model is also placed in the scene, as one undo step, unless you opened another scene or pressed Play meanwhile. A toast then says so.
+Put the file anywhere under the project's `assets/`, or drop it on the editor's window. The editor copies a dropped file into `assets/textures/`, `assets/audio/` or `assets/fonts/`, and a model into a folder of its own under `assets/models/`, with the files that it names. It cooks them while you go on working. A model is also placed in the scene where you look, as one undo step, unless you opened another scene or pressed Play meanwhile. A toast then says so.
+
+A file that you have changed does not replace the one in the project when you drop it again. It comes in beside it under a new name, such as `crate (2)`, and a toast says so. A model that is the same but whose picture has changed keeps the project's picture, and a toast says that too. To change what the level already shows, save the file over the one under `assets/`, and a model's pictures with it.
 
 | Kind | Files |
 |---|---|
@@ -31,7 +33,7 @@ The assets of a model are parts of its file, and each part has a [name](../io/us
 | `<file>:clip<i>` | An animation. In FBX, only the takes that animate something. |
 | `<file>:img<i>` | An image that the file carries inside it. An image that lies beside the file is named by its own path. |
 
-The numbers follow the file's own order. So when you export the model again and keep that order, every name stays good.
+The numbers follow the file's own order. So when you export the model again and keep that order, every name stays good. The parts that the export left as they were are not cooked again, so a small change to a large model is quick.
 
 - **A vertex keeps its four strongest bones.**
 - **Morph targets and the colors of vertices are not read.** The log names a model whose vertices have colors.
@@ -41,20 +43,20 @@ The numbers follow the file's own order. So when you export the model again and 
 - **An animation moves the bones of a rig.** One that moves the nodes of a model without a skin is not read. The model comes in without it, and the editor says that a part is missing.
 - **A file with animations and no mesh** is bound to a rig of another file. When exactly one of the loaded rigs has any of the bones it moves, the import writes that rig into the file's settings. Otherwise name the rig there yourself. The import keeps a rig that is named.
 
-**A folder of images becomes a material** with **From Folder...** among the materials of the Assets window, which lists every folder under `assets/`. The `.material` lies beside the folder. The last of these words in an image's name says which map it is, in capitals or not:
+**A folder of images becomes a material** with **From Folder...** among the materials of the Assets window, which lists every folder under `assets/`. The `.material` lies beside the folder, and those of a folder with several sets lie in it. One that is there already is opened as it is. The last of these words in an image's name says which map it is, in capitals or not:
 
 | Map | Words |
 |---|---|
-| Albedo | `color`, `albedo`, `diffuse`, `diff` |
+| Albedo | `color`, `basecolor`, `base_color`, `albedo`, `diffuse`, `diff` |
 | Normal | `normal`, `norm`, `nor` |
 | Metallic | `metallic`, `metalness`, `metal` |
 | Roughness | `roughness`, `rough` |
 | Occlusion, roughness and metallic in one | `orm`, `arm`, `occlusionroughnessmetallic`, `occlusion_roughness_metallic` |
 | Roughness and metallic in one, as in glTF | `metallicroughness`, `metallic_roughness` |
-| Occlusion | `ao`, `occlusion` |
+| Occlusion | `ao`, `occlusion`, `ambientocclusion`, `ambient_occlusion` |
 | Emission | `emission`, `emissive`, `emit`, `glow` |
 
-A word of two or three letters has to stand alone, as in `wall_ao.png`. Give each set a folder of its own. Of two in one folder that name their maps alike, such as `lamp` and `lamp_glass`, the one with the shorter name is taken, but a map that only the other has comes from that one. Where they name a map by different words, the word that stands first in the table is taken, whichever set it is of. The log names each image that was left out, and why: a displacement, for example, because no material reads one, or a normal map for DirectX (`dx`), because its green points the other way.
+A word of two or three letters has to stand alone, as in `wall_ao.png`. What stands before the word is the name of the set. Two images for the same map whose sets have different names, such as `lamp_diff.png` and `lamp_glass_diff.png`, make the folder one of several sets: each becomes a material of its own (`lamp.material` and `lamp_glass.material`), and no map of one goes into the other. In any other folder all the images are one set, whatever stands before the words. An image with the name of a set alone, such as `metal01.png` beside `metal01_metalness.png`, is a picture of the whole and no map. Of two images of a set for one map, the word that stands first in the table is taken. The log names each image that was left out, and why: a displacement, for example, because no material reads one, or a normal map for DirectX (`dx`), because its green points the other way.
 
 ## The files beside the art
 
@@ -63,23 +65,29 @@ A word of two or three letters has to stand alone, as in `wall_ao.png`. Give eac
 | Of | Key | What it does |
 |---|---|---|
 | An image | `wrap` | What lies past the edge: `"clamp"`, `"mirror"` or `"border"`. By default the image repeats. |
-| An image | `"filter": "nearest"` | Keeps the pixels sharp, for pixel art and lookup tables |
+| An image | `"filter": "nearest"` | Keeps the pixels sharp, for pixel art |
 | An image | `"mips": false` | Makes no smaller copies of the image |
 | An image | `"compress": false` | Keeps every texel as it is, for a logo or a line of text |
 | A model | `lods` | Coarser levels for a mesh part, each as a share of its triangles: `{"mesh0": [0.5, 0.125]}` |
 | A model | `clips` | For a clip part, its `rig` when the rig is in another file, and its `markers` ([animation](../animation/using.md#markers)) |
 
-A key that no setting has is reported, and the default is used. The editor writes the file for **Generate Levels**, for a file of clips and for a grading strip, and deletes it when every setting is back at its default. The other settings of an image and the markers of a clip you write by hand. A file that does not parse is left as it is, and the log says so: mend it by hand.
+A key that no setting has is reported, and the default is used. The editor writes the file for **Coarser Copies** on the Mesh card and for a file of clips, and deletes it when every setting is back at its default. The other settings of an image and the markers of a clip you write by hand. A file that does not parse is left as it is, and the log says so: mend it by hand.
 
-**`<name>.material`** is a material made in the editor. It holds the values by field and the maps by name. A model's own materials are parts of the model. They are read from it, so they follow a new export, and the editor does not change them. **Edit a Copy** on the Mesh card makes a `.material` from one and gives it to the entity. **Copy to Edit** in the material's window makes one that no entity uses yet.
+**`<name>.material`** is a material made in the editor. It holds the values by field and the maps by name, and [the list of them](../reference/materials.md) is all you need to write one by hand. A model's own materials are parts of the model. They are read from it, so they follow a new export, and the editor does not change them. **Edit a Copy** on the Mesh card makes a `.material` from one and gives it to the entity. **Copy to Edit** in the material's window makes one that no entity uses yet.
 
 **`<name>.terrain`** is a terrain ([terrain](../terrain.md#the-asset)).
 
 ## Levels of detail
 
-A far mesh does not need all its triangles. The **LOD** card in the editor makes coarser levels of an entity's mesh with **Generate Levels**, and says from which distance each is drawn. Each level is a part of the model too, such as `assets/crate.glb:mesh0:lod1`, and the cook makes it from the `lods` of the model's `.import`. The button never takes a level out of that list, because other entities may draw it: it uses the levels listed, and adds new ones after them when you ask for more. Plants use the levels of their meshes without any card.
+A far mesh does not need all its triangles. **Coarser Copies** on the **Mesh** card gives the mesh up to four coarser levels. Whatever draws the mesh uses them, a terrain's plants too. Under the row you see from which distance this entity draws each level, and how many triangles the level has.
 
-A level may keep more triangles than you ask for, because the cook stops before the shape changes too much. One that cannot be coarser at all is as fine as the mesh it is made from, which the log says. The editor makes no levels of a skinned mesh.
+You set no distances. A level is drawn from where its difference from the mesh is about a pixel, so a thing that is twice as big keeps its detail twice as far.
+
+Each level is a part of the model too, such as `assets/crate.glb:mesh0:lod1`. The cook makes it from the `lods` of the model's `.import`, which list the share of the mesh's triangles that each level keeps. To keep more detail in a level, raise its share there. The card only makes that list longer or shorter. That is no step for **Undo**, which takes back what you did before it. So a level that you take away and give back has the usual share again, and not the one that you wrote.
+
+A level may keep more triangles than you ask for, because the cook stops before the shape changes too much. One with hardly fewer triangles than the level before it is never drawn, which the card and the log say. A mesh with [lightmap coordinates](#lightmap-coordinates) has levels of its own, which can keep more triangles. A skinned mesh has no coarser levels.
+
+The lists of meshes in the editor leave the levels out. A search for `:lod` finds them.
 
 ## Lightmap coordinates
 
@@ -104,7 +112,7 @@ A new engine release may change the form of cooked files. That costs you one coo
 
 ## A package
 
-`vkm package` makes the folder that players get. Of your project it takes the gameplay module and what the cook listed in `cooked/package.json`, and nothing else:
+`vkm package` makes the folder that players get. Of your project it takes the gameplay module, [the shared libraries](../recipes/bring-a-library.md) that `CMakeLists.txt` names, and what the cook listed in `cooked/package.json`. The cook lists these, and nothing else:
 
 - `project.json`, the scenes and the prefabs;
 - the cooked file of every asset that a scene, a prefab or `project.json` names;
@@ -116,6 +124,8 @@ Source art stays behind, and so do `.import`, `.material` and `.terrain` files. 
 
 ## The engine's own files
 
-The engine's folder has the same shape as a project's: files under `assets/`, and a cook of them. Each build tree of the engine keeps its cook in its own `cooked/` (`engineCooked` in its `engine.json`), so two trees never write to one folder. An SDK and a package keep it in their copy of the engine's folder.
+The engine's folder has the same shape as a project's: files under `assets/`, and a cook of them. Each build tree of the engine keeps its cook in its own `cooked/` (`engineCooked` in its `engine.json`), so two trees never write to one folder. An SDK and a package keep it in their copy of the engine's folder. What only the engine and the editor read, such as the fonts and the sounds of the weather, lies in `assets/engine/`. `assets/README.md` says what each folder is for.
 
 **A default that a scene names is the project's own copy.** The shapes of the **Create** menu (`assets/meshes/`) and the default material (`assets/materials/default.material`) are copied into the project, at the same path, the first time a scene uses one. So a project holds every file that its scenes name, and you may change the copy. A file that the project already has at that path is left alone.
+
+The [ready-made effects](../editor/using.md#creating) of **Create** come in the same way. What they draw and play is copied to the same path under `assets/effects/`, and the prefab itself to `prefabs/effects/`.

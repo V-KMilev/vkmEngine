@@ -4,6 +4,9 @@ layout(location = ATTR_NORMAL) in vec3 aNormal;
 #include "instancing.glsl"
 #include "camera.glsl"
 #include "viewmodel.glsl"
+#ifndef SKINNED
+#include "snow_surface.glsl"
+#endif
 
 out vec3 vViewNormal;
 flat out uint vFade;     ///< How the eye's draw fades it (fade.glsl).
@@ -12,6 +15,16 @@ flat out uint vLandsOn;  ///< Which decals land on it (objectLandsOn).
 invariant gl_Position;
 
 void main() {
+#ifndef SKINNED
+    if (onSnow()) {
+        const SnowPoint point = snowPlace();
+        vViewNormal = mat3(u_camera.view) * point.N;
+        vFade       = snowFade();
+        vLandsOn    = 0u;
+        gl_Position = clipOnLayer(false, vec4(point.place, 1.0));
+        return;
+    }
+#endif
     const mat4 model = instanceModel();
     vec4 worldPos = instanceWorldPosition();
 #ifdef SKINNED

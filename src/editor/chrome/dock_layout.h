@@ -1,5 +1,9 @@
 #pragma once
 
+#include <optional>
+
+#include "window_names.h"
+
 namespace Vkm::Engine {
 
 /**
@@ -34,6 +38,27 @@ void buildDefaultLayout(unsigned int dockspace, float width, float height);
  * @param width     The dockspace's width this frame, in screen pixels.
  */
 void fitSides(unsigned int dockspace, float width);
+
+/**
+ * @brief Whether a docked window has another one in front of it, whose tab is the chosen one.
+ *
+ * Call it after the dockspace is submitted in the frame.
+ *
+ * @param window The window's title.
+ * @return False for a window that floats, and for one that has not been drawn yet.
+ */
+bool isBehind(const char* window);
+
+/**
+ * @brief Focus the view when it is drawn for the first time, and after it the window that was asked for.
+ *
+ * Without the view's turn, the focus would go to the window created last when one closes, and the Console's tab would come to the front.
+ *
+ * Call it once a frame, after the last window has ended.
+ *
+ * @param asked The window to bring to the front (showWindow), if any. It was drawn in this frame.
+ */
+void focusWindows(std::optional<EditorWindow> asked);
 
 /**
  * @brief Give the next window the class of the viewport, whose dock node never has a tab bar.

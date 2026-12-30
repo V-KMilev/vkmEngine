@@ -52,9 +52,9 @@ void removeFromParent(Scene& scene, EntityId entity);
 glm::mat4 computeWorldMatrix(const Scene& scene, EntityId entity);
 
 /**
- * @brief Whether an entity has an axis scaled to zero, its own or one above it, so that its world matrix has no inverse.
+ * @brief Whether an entity has an axis scaled to zero or nearly so, by its own scale and those above it, so that a body below it waits.
  *
- * Scales that are together too small for a finite inverse count as zero. A thing that shrinks by a share of its size each frame gets there.
+ * That is when the thinnest axis of each, multiplied together, is under the square root of a float's epsilon, about 1 to 2,900. A body's place is kept in the world, which rounds it, and that rounding grows as the scale shrinks: below this a place read back under the entity has lost more of its digits than it kept. A thing that shrinks by a share of its size each frame gets there.
  *
  * @param scene  The scene that holds the entity.
  * @param entity The entity.
@@ -73,13 +73,22 @@ struct Space {
 /**
  * @brief The space of an entity, to bring a point, a direction or a pose into it or out of it.
  *
- * An axis scaled to zero counts as scaled by 1: what is brought in stands right when that axis is at 1 again. For an entity that is not isFlattened(), Space::toWorld is computeWorldMatrix(), to the bit.
+ * An axis scaled to zero, or so near it that there is no finite inverse, counts as scaled by 1: what is brought in stands right when that axis is at 1 again. For an entity that is not isFlattened(), Space::toWorld is computeWorldMatrix(), to the bit.
  *
  * @param scene  The scene that holds the entity.
  * @param entity Null stands for the world itself.
  * @return Both ways.
  */
 Space spaceOf(const Scene& scene, EntityId entity);
+
+/**
+ * @brief The space of an entity as bodies are placed in it: an axis counts as scaled by 1 as soon as bodies wait for it (isFlattened).
+ *
+ * @param scene  The scene that holds the entity.
+ * @param entity Null stands for the world itself.
+ * @return Both ways.
+ */
+Space bodySpaceOf(const Scene& scene, EntityId entity);
 
 /**
  * @brief The Transform with which an entity below @p parent stands where @p pose puts it below @p from.

@@ -35,7 +35,7 @@ TextureUse textureUseOf<ParticleEmitter>(const ParticleEmitter& emitter, std::st
 template<>
 TextureUse textureUseOf<SkySettings>(const SkySettings& sky, std::string_view field);
 
-/// As data, because the grading strip is a table of values and not a picture.
+/// The grading strip is a table of values and not a picture.
 template<>
 TextureUse textureUseOf<RenderSettings>(const RenderSettings& settings, std::string_view field);
 

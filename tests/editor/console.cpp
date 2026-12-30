@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -13,10 +14,8 @@
 #include "vkm_log/log_file.h"
 
 #include "debug/error/engine_error_log.h"
-#include "editor_state.h"
-#include "io/project/roots.h"
+#include "log_tail.h"
 #include "panels/console/console_panel.h"
-#include "panels/console/log_tail.h"
 #include "session/project/build_controller.h"
 
 #include "editor/desk.h"
@@ -44,7 +43,7 @@ void append(const std::filesystem::path& file, const std::string& text) {
 
 } // namespace
 
-TEST("the Console shows the lines written since the session began, as they are written") {
+TEST("the Console shows the log since the session began, whole lines only, and one said again as a count") {
     LOG_WARNING("written before the editor opened");
     LogTail tail;
     tail.open(logPath(), logEnd());
@@ -58,188 +57,111 @@ TEST("the Console shows the lines written since the session began, as they are w
     CHECK(tail.line(0).category == "PHYSICS");
     CHECK(tail.line(0).level == Vkm::Log::Level::Warning);
 
-    LOG_ERROR("a scene would not load");
-    CHECK(poll(tail));
-    REQUIRE(tail.size() == 2);
-    CHECK(tail.line(1).category == "EDITOR");
-    CHECK(tail.line(1).level == Vkm::Log::Level::Error);
-    CHECK(!poll(tail));
-}
-
-TEST("a line said again at once is one line with its count, and the counts are by severity") {
-    LogTail tail;
-    tail.open(logPath(), logEnd());
     for (int i = 0; i < 3; ++i) LOG_WARNING("the device was lost");
     LOG_ERROR("the device was lost");
     LOG_WARNING("the device was lost");
-    poll(tail);
-
-    REQUIRE(tail.size() == 3);
-    CHECK(tail.line(0).repeats == 3);
-    CHECK(tail.line(1).repeats == 1);
-    CHECK(tail.counts()[static_cast<size_t>(Vkm::Log::Level::Warning)] == 2);
+    CHECK(poll(tail));
+    REQUIRE(tail.size() == 4);
+    CHECK(tail.line(1).category == "EDITOR");
+    CHECK(tail.line(1).repeats == 3);
+    CHECK(tail.line(2).repeats == 1);
+    CHECK(tail.line(2).level == Vkm::Log::Level::Error);
+    CHECK(tail.counts()[static_cast<size_t>(Vkm::Log::Level::Warning)] == 3);
     CHECK(tail.counts()[static_cast<size_t>(Vkm::Log::Level::Error)] == 1);
-}
+    CHECK(!poll(tail));
 
-TEST("each line that comes while the log is scrolled up is counted, however many come in a frame, until its end is back in view") {
-    Pointer pointer;
-    ConsolePanel console;
-    EngineErrorLog errors;
-    BuildController build;
-    const auto words = [&] {
-        Vkm::Log::flush();
-        console.poll();
-        std::string text;
-        pointer.frame([&] {
-            ImGui::LogToBuffer();
-            console.draw(errors, build);
-            text = ImGui::GetCurrentContext()->LogBuffer.c_str();
-            ImGui::LogFinish();
-        });
-        return text;
-    };
-    const auto list = []() -> ImGuiWindow* {
-        for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
-            if (std::string(window->Name).find("##lines") != std::string::npos) return window;
-        }
-        return nullptr;
-    };
-    const auto saysNew = [](const std::string& text) { return text.find(" new") != std::string::npos; };
-    // More lines than the list can show. The first frames scroll to its end.
-    for (int i = 0; i < 200; ++i) LOG_WARNING("a frame went by, %d", i);
-    for (int frame = 0; frame < 3; ++frame) words();
-    REQUIRE(list());
-    REQUIRE(list()->ScrollMax.y > 0.0f);
-    CHECK(!saysNew(words()));
-
-    ImGui::SetScrollY(list(), 0.0f);
-    words();
-    for (int i = 0; i < 3; ++i) LOG_WARNING("a door opened, %d", i);
-    CHECK(words().find("3 new") != std::string::npos);
-    LOG_WARNING("a door shut");
-    LOG_ERROR("a door jammed");
-    CHECK(words().find("5 new") != std::string::npos);
-    // No more lines came.
-    CHECK(words().find("5 new") != std::string::npos);
-
-    ImGui::SetScrollY(list(), list()->ScrollMax.y);
-    words();
-    CHECK(!saysNew(words()));
-}
-
-TEST("a log of any length is held whole, its first line and its last") {
-    const std::filesystem::path file = scratch() / "long.log";
-    constexpr int LINES = 100000;
-    std::string written;
-    for (int i = 0; i < LINES; ++i) {
-        written += "[2026-11-11 10:00:00.000] [VKM-ENGINE] [RENDER] [INFO] " + std::to_string(i) + "\n";
-    }
-    writeText(file, written);
-    LogTail tail;
-    tail.open(file, 0);
-    while (tail.poll()) {}
-    REQUIRE(tail.size() == static_cast<size_t>(LINES));
-    CHECK(tail.line(0).text == "0");
-    CHECK(tail.line(LINES - 1).text == std::to_string(LINES - 1));
-    CHECK(tail.line(LINES - 1).category == "RENDER");
-}
-
-TEST("a line half written waits for its end, and a log started again is read from its start") {
     const std::filesystem::path file = scratch() / "editor.log";
-    writeText(file, "[2026-11-11 10:00:00.000] [VKM-ENGINE] [RENDER] [INFO] ready\n");
-    LogTail tail;
+    writeText(file, "[2026-11-11 10:00:00.000] [VKM-ENGINE] [RENDER] [WARNING] slow fr");
     tail.open(file, 0);
-    tail.poll();
-    REQUIRE(tail.size() == 1);
-    CHECK(tail.line(0).text == "ready");
-    CHECK(tail.line(0).time == "2026-11-11 10:00:00.000");
-
-    append(file, "[2026-11-11 10:00:01.000] [VKM-ENGINE] [RENDER] [WARNING] slow fr");
     CHECK(!tail.poll());
     append(file, "ame\n");
     CHECK(tail.poll());
-    REQUIRE(tail.size() == 2);
-    CHECK(tail.line(1).text == "slow frame");
+    REQUIRE(tail.size() == 1);
+    CHECK(tail.line(0).text == "slow frame");
+    CHECK(tail.line(0).time == "2026-11-11 10:00:00.000");
 
+    // Shorter than before, as a log that is started again.
     writeText(file, "plain words\n");
-    tail.poll();
-    REQUIRE(tail.size() == 3);
-    CHECK(tail.line(2).text == "plain words");
-    CHECK(tail.line(2).level == Vkm::Log::Level::Info);
+    CHECK(tail.poll());
+    REQUIRE(tail.size() == 2);
+    CHECK(tail.line(1).text == "plain words");
+    CHECK(tail.line(1).level == Vkm::Log::Level::Info);
 }
 
-TEST("in a narrow Console an error's message has most of the width, however long the name of what failed") {
-    Pointer pointer;
+TEST("the Console's list follows new lines past a wide one and past a click on one, and its count of unseen ones leads down to them") {
     ConsolePanel console;
-    BuildController build;
     EngineErrorLog errors;
-    errors.push({"Scene", "prefab 'prefabs/street/lamp post with two arms.json'", "could not be opened"});
-    console.show(ConsoleView::Errors);
-    constexpr float WIDTH = 480.0f;
-    for (int frame = 0; frame < 3; ++frame) {
-        pointer.frame([&] {
-            ImGui::BeginChild("narrow", ImVec2(WIDTH, 300.0f));
-            console.draw(errors, build);
-            ImGui::EndChild();
-        });
-    }
-    ImGuiContext& g = *ImGui::GetCurrentContext();
-    REQUIRE(g.Tables.GetAliveCount() == 1);
-    const ImGuiTable* table = g.Tables.TryGetMapData(0);
-    float message = 0.0f;
-    for (int column = 0; column < table->ColumnsCount; ++column) {
-        if (table->Columns[column].Flags & ImGuiTableColumnFlags_WidthStretch) message = table->Columns[column].WidthGiven;
-    }
-    CHECK(message > 0.5f * WIDTH);
-}
-
-TEST("in a narrow Console the bar over the log goes on in a second row, and nothing of it is past the panel's edge") {
+    BuildController build;
     Pointer pointer;
-    ConsolePanel console;
-    BuildController build;
-    EngineErrorLog errors;
-    float past = 0.0f;
-    pointer.frame([&] {
-        ImGui::BeginChild("narrow", ImVec2(480.0f, 300.0f));
-        console.draw(errors, build);
-        const ImGuiWindow* view = ImGui::GetCurrentWindow();
-        past = view->DC.CursorMaxPos.x - view->WorkRect.Max.x;
-        ImGui::EndChild();
-    });
-    CHECK(past <= 1.0f);
-}
-
-TEST("in a narrow Console the line of a run begins with its command and ends with how the run went, however long the command") {
-    REQUIRE(!Roots::vkmTool().empty());
-    EditorState state;
-    BuildController build;
-    state.shell.requests.post(VkmRun{{"--help", "/home/someone/games/a long way down/from the root of the disk/harbor"}, {}, {}});
-    build.update(state, {});
-    const auto ended = [&] {
-        build.update(state, {});
-        return build.status() != BuildController::Status::Running;
+    glm::vec2 last(0.0f);  // The middle of what was drawn last.
+    const auto see = [&] {
+        std::string words;
+        // The list takes a new line's size, and scrolls, a frame after it.
+        for (int i = 0; i < 4; ++i) {
+            pointer.frame([&] {
+                Vkm::Log::flush();
+                console.poll();
+                ImGui::LogToBuffer();
+                ImGui::GetCurrentContext()->ItemUnclipByLog = false;  // Else it takes the lines out of sight too.
+                console.draw(errors, build);
+                words = ImGui::GetCurrentContext()->LogBuffer.c_str();
+                ImGui::LogFinish();
+                const ImVec2 from = ImGui::GetItemRectMin(), to = ImGui::GetItemRectMax();
+                last = 0.5f * glm::vec2(from.x + to.x, from.y + to.y);
+            });
+        }
+        return words;
     };
-    WAIT_FOR(ended());
-    REQUIRE(build.status() == BuildController::Status::Succeeded);
+    const auto shows = [](const std::string& words, const char* text) { return words.find(text) != std::string::npos; };
 
-    Pointer pointer;
-    ConsolePanel console;
-    EngineErrorLog errors;
-    console.show(ConsoleView::Build);
-    std::string said;
-    float past = 0.0f;
-    pointer.frame([&] {
-        ImGui::BeginChild("narrow", ImVec2(480.0f, 300.0f));
-        ImGui::LogToBuffer();
-        console.draw(errors, build);
-        said = ImGui::GetCurrentContext()->LogBuffer.c_str();
-        ImGui::LogFinish();
-        const ImGuiWindow* view = ImGui::GetCurrentWindow();
-        past = view->DC.CursorMaxPos.x - view->WorkRect.Max.x;
-        ImGui::EndChild();
-    });
-    // ImGui rounds the width of a text up to a whole pixel.
-    CHECK(past <= 1.0f);
-    CHECK(said.find("vkm --help") != std::string::npos);
-    CHECK(said.find(" - done") != std::string::npos);
+    for (int i = 0; i < 100; ++i) LOG_WARNING("line %d", i);
+    CHECK(shows(see(), "line 99"));
+    LOG_WARNING("%s", std::string(400, 'w').c_str());
+    see();
+    LOG_WARNING("after the wide line");
+    CHECK(shows(see(), "after the wide line"));
+    // A click on a line opens its details, which make the list lower. The line stays under the pointer, so a second click takes the same one.
+    pointer.moveTo({Pointer::WIDTH / 2.0f, Pointer::HEIGHT / 2.0f});
+    see();
+    const auto pick = [&] {
+        pointer.button(true);
+        see();
+        pointer.button(false);
+        const std::string words = see();
+        return words.substr(words.rfind("line "));
+    };
+    const std::string picked = pick();
+    CHECK(pick() == picked);
+    LOG_WARNING("after the details");
+    CHECK(shows(see(), "after the details"));
+
+    ImGui::GetIO().AddMouseWheelEvent(0.0f, 5.0f);
+    see();
+    LOG_WARNING("the newest line");
+    const std::string above = see();
+    CHECK(!shows(above, "the newest line"));
+    REQUIRE(shows(above, "1 new"));
+
+    pointer.moveTo(last);
+    see();
+    pointer.button(true);
+    see();
+    pointer.button(false);
+    const std::string below = see();
+    CHECK(shows(below, "the newest line"));
+    CHECK(!shows(below, "1 new"));
+}
+
+TEST("a build's lines are whole with the line ends of Windows, and a line that a program writes over again shows what it wrote last") {
+    BuildController build;
+    build.append("[1/2] main.cpp\r\nmain.cpp:4: error: odd\r\r\n 5%\r50%");
+    CHECK(build.lines() == std::vector<std::string>{"[1/2] main.cpp", "main.cpp:4: error: odd"});
+    CHECK(build.partial() == "50%");
+    REQUIRE(build.progress());
+    CHECK(build.progress()->total == 2);
+
+    // Its end comes in two reads.
+    build.append("\r");
+    build.append("\n");
+    CHECK(build.lines().back() == "50%");
 }

@@ -7,12 +7,10 @@
 
 #include <nlohmann/json.hpp>
 
-#include "base/utf8.h"
 #include "cook/cook.h"
 #include "import/model/source_model.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_names.h"
-#include "io/json/json_file.h"
 #include "io/list_files.h"
 
 #include "harness/art.h"
@@ -40,83 +38,66 @@ Gltf painted(const std::string& uri) {
 
 } // namespace
 
-TEST("a model's image and node whose names are not UTF-8 are said and named with a replacement, and the model cooks") {
+TEST("a name that is not UTF-8 is said, and all that does not need it cooks") {
     const fs::path root = openCookingProject();
     AssetFolder& folder = AssetFolder::project();
+    const std::string material = R"({"roughness": 0.25})";
     Gltf gltf = painted("caf%E9.png");
     gltf.doc["nodes"][0]["name"] = "LATIN";
     std::string text = gltf.text();
     text.replace(text.find("\"LATIN\""), 7, "\"ch\xe9ne\"");
     writeText(root / "assets/crate.gltf", text);
+    writeText(root / "assets/wall.material", material);
+    // A Windows name is UTF-16, so no file there can have such a name.
+#if !defined(_WIN32)
+    writeText(root / "assets/caf\xe9.material", material);
+    writeText(root / "assets/d\xe9pot/floor.material", material);
+#endif
 
-    CHECK(Cook::cookFile(folder, "assets/crate.gltf"));
+    CHECK(Cook::cookFolder(folder));
+    CHECK(Cook::cookFolder(folder));
     CHECK(countInLog("it names the image 'caf\xEF\xBF\xBD.png', which is not UTF-8") == 1);
-    CHECK(folder.contains("assets/crate.gltf:mesh0"));
-    CHECK(folder.contains("assets/crate.gltf:mat0"));
     const auto model = loadSourceModel((root / "assets/crate.gltf").string(), "assets/crate.gltf");
     REQUIRE(model);
     CHECK(std::any_of(model->nodes.begin(), model->nodes.end(), [](const SourceNode& node) {
         return node.name == "ch\xEF\xBF\xBDne";
     }));
     // The next session reads the saved table.
+    folder.saveChanges();
     folder.open();
-    CHECK(folder.contains("assets/crate.gltf:mat0"));
-}
+    std::vector<std::string> cooked;
+    for (const TableRow& row : folder.rows()) cooked.push_back(row.name);
+    CHECK(cooked == std::vector<std::string>{
+        "assets/crate.gltf:mat0",
+        "assets/crate.gltf:mesh0",
+        "assets/wall.material",
+    });
 
-TEST("a name that is not UTF-8 is no asset's, and none is cooked by it") {
-    openCookingProject();
-    const std::string picture = "assets/caf\xe9.png";
-    const std::string model   = "assets/caf\xe9.glb";
-    CHECK(!AssetName::kindOf(picture));
-    CHECK(!AssetName::kindOf(model + ":mesh0"));
-    CHECK(!AssetName::isModel(model));
-    CHECK(!Cook::cookAsset(AssetFolder::project(), AssetType::Texture, picture, {}));
-    CHECK(AssetFolder::project().rows().empty());
-}
-
-// A Windows name is UTF-16, so no file there can have such a name.
 #if !defined(_WIN32)
-
-TEST("a file and a folder whose names are not UTF-8 are left out of a folder's cook, each said once, and the rest cooks") {
-    const fs::path root = openCookingProject();
-    AssetFolder& folder = AssetFolder::project();
-    const std::string material = R"({"roughness": 0.25})";
-    writeText(root / "assets/wall.material", material);
-    writeText(root / "assets/caf\xe9.material", material);
-    writeText(root / "assets/d\xe9pot/floor.material", material);
-
-    CHECK(Cook::cookFolder(folder));
-    CHECK(Cook::cookFolder(folder));
-    const std::vector<TableRow> rows = folder.rows();
-    REQUIRE(rows.size() == 1);
-    CHECK(rows[0].name == "assets/wall.material");
     CHECK(countInLog("its name is not UTF-8") == 2);
     CHECK(countInLog("'caf\xEF\xBF\xBD.material' in") == 1);
-    CHECK(listFiles(root / "assets", Walk::Tree) == std::vector<fs::path>{root / "assets/wall.material"});
+    CHECK(listFiles(root / "assets", Walk::Tree) == std::vector<fs::path>{
+        root / "assets/crate.gltf",
+        root / "assets/wall.material",
+    });
     CHECK(listFolders(root / "assets", Walk::Tree) == std::vector<fs::path>{});
-    CHECK(parseJson(readText(folder.tableFile())).at("assets").size() == 1);
-}
 
-TEST("a model whose buffer's file is not named in UTF-8 does not cook, said, and leaves the table to the rest") {
-    const fs::path root = openCookingProject();
-    AssetFolder& folder = AssetFolder::project();
-    const Gltf gltf = painted("wall.png");
-    json document = gltf.doc;
-    document["buffers"] = {{{"byteLength", gltf.bin.size()}, {"uri", "caf%E9.bin"}}};
-    writeText(root / "assets/crate.gltf", document.dump());
+    // A model cannot do without its buffer, and what cooks after it is still saved.
+    json split = gltf.doc;
+    split["buffers"] = {{{"byteLength", gltf.bin.size()}, {"uri", "caf%E9.bin"}}};
+    writeText(root / "assets/split.gltf", split.dump());
     writeText(root / "assets/caf\xe9.bin", gltf.bin);
-    CHECK(!Cook::cookFile(folder, "assets/crate.gltf"));
+    CHECK(!Cook::cookFile(folder, "assets/split.gltf"));
     CHECK(countInLog("it reads 'caf\xEF\xBF\xBD.bin', whose name is not UTF-8") == 1);
-
-    writeText(root / "assets/wall.material", R"({"roughness": 0.25})");
-    CHECK(Cook::cookFile(folder, "assets/wall.material"));
+    writeText(root / "assets/floor.material", material);
+    CHECK(Cook::cookFile(folder, "assets/floor.material"));
+    folder.saveChanges();
     folder.open();
-    CHECK(folder.contains("assets/wall.material"));
+    CHECK(folder.contains("assets/floor.material"));
 
     fs::rename(root / "assets/caf\xe9.bin", root / "assets/cafe.bin");
-    document["buffers"][0]["uri"] = "cafe.bin";
-    writeText(root / "assets/crate.gltf", document.dump());
-    CHECK(Cook::cookFile(folder, "assets/crate.gltf"));
-}
-
+    split["buffers"][0]["uri"] = "cafe.bin";
+    writeText(root / "assets/split.gltf", split.dump());
+    CHECK(Cook::cookFile(folder, "assets/split.gltf"));
 #endif
+}

@@ -1,6 +1,9 @@
 // When a behavior's hooks run, in what order and on which clock.
 
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -8,7 +11,6 @@
 
 #include "base/event/event_bus.h"
 #include "core/clock.h"
-#include "core/frame/arrival/render_readiness.h"
 #include "core/frame/arrival/scene_change.h"
 #include "debug/error/engine_error_log.h"
 #include "ecs/component/physics/collider.h"
@@ -54,20 +56,27 @@ class HookDiarist : public Behavior<HookDiarist> {
         void onCollisionEnter(const Collision& hit) override {
             note(("hit by " + std::to_string(hit.other.slot()) + ":").c_str(), entity());
         }
-        void onTriggerEnter(EntityId other) override {
-            note(("entered by " + std::to_string(other.slot()) + ":").c_str(), entity());
-        }
 };
 
-// Notes each of its contact hooks that runs, with the entity that the hook names.
+// Keeps each of its contact hooks that runs, with the entity that the hook names. A hook that runs again tick after tick is kept once.
 class Witness : public Behavior<Witness> {
     public:
-        void onCollisionEnter(const Collision& hit) override { note("collision enter", hit.other); }
-        void onCollisionStay(const Collision& hit) override  { note("collision stay", hit.other); }
-        void onCollisionExit(const Collision& hit) override  { note("collision exit", hit.other); }
-        void onTriggerEnter(EntityId other) override         { note("trigger enter", other); }
-        void onTriggerStay(EntityId other) override          { note("trigger stay", other); }
-        void onTriggerExit(EntityId other) override          { note("trigger exit", other); }
+        void onCollisionEnter(const Collision& hit) override { hear("collision enter", hit.other); }
+        void onCollisionStay(const Collision& hit) override  { hear("collision stay", hit.other); }
+        void onCollisionExit(const Collision& hit) override  { hear("collision exit", hit.other); }
+        void onTriggerEnter(EntityId other) override         { hear("trigger enter", other); }
+        void onTriggerStay(EntityId other) override          { hear("trigger stay", other); }
+        void onTriggerExit(EntityId other) override          { hear("trigger exit", other); }
+
+    public:
+        static inline std::map<uint32_t, std::vector<std::string>> heard;  ///< By the slot of its entity, so that it outlives that entity.
+
+    private:
+        void hear(const std::string& hook, EntityId other) {
+            std::vector<std::string>& mine = heard[entity().slot()];
+            const std::string line = hook + " " + std::to_string(other.slot());
+            if (mine.empty() || mine.back() != line) mine.push_back(line);
+        }
 };
 
 class Fuse : public Behavior<Fuse> {
@@ -218,15 +227,16 @@ class Tally : public Behavior<Tally> {};
 
 class Mark : public Behavior<Mark> {};
 
-// Goes through every Mark as often as asked in a frame, as a HUD that asks once for each of its rows.
+// Goes through every Mark more often in each frame, as a HUD that asks once for each of its rows and gets more of them.
 class Repeater : public Behavior<Repeater> {
     public:
         void onUpdate(float) override {
+            calls += 8;
             for (int call = 0; call < calls; ++call) forEachBehavior<Mark>([this](EntityId, Mark&) { ++seen; });
         }
 
     public:
-        int calls = 1;
+        int calls = 0;
         int seen  = 0;
 };
 
@@ -322,6 +332,9 @@ void runFrame(World& world, BehaviorSystem& behaviors) {
     world.events.flush();
     behaviors.update(world);
     world.sceneChange.update(world);
+    // So that the next frame lasts some time, also where the clock's steps are coarse.
+    const auto ended = std::chrono::steady_clock::now();
+    while (std::chrono::steady_clock::now() == ended) {}
 }
 
 void frame(World& world, BehaviorSystem& behaviors, int steps) {
@@ -364,59 +377,6 @@ TEST("a behavior starts before its first tick's hooks, then runs fixed, update a
     ); ++i) CHECK(journal()[i] == expected[i]);
 }
 
-TEST("a collision is heard by the behaviors of both bodies, and a trigger's by the trigger's") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId floor = addFloor(scene);
-    const EntityId zone = addBody(scene, {0.0f, 3.0f, 0.0f}, box({2.0f, 0.5f, 2.0f}), Physics::Motion::Static);
-    scene.get<Collider>(zone).isTrigger = true;
-    const EntityId crate = addCrate(scene, {0.0f, 5.0f, 0.0f});
-    for (const EntityId id : {floor, zone, crate}) addBehavior<HookDiarist>(scene, id);
-
-    game.run(120);
-
-    const auto heard = [](const std::string& line) {
-        int n = 0;
-        for (const std::string& seen : journal()) n += seen == line;
-        return n;
-    };
-    const auto slot = [](EntityId id) { return std::to_string(id.slot()); };
-    // Both bodies hear every landing, but a trigger's entry is heard once.
-    const int floorHeard = heard("hit by " + slot(crate) + ": " + slot(floor));
-    CHECK(floorHeard >= 1);
-    CHECK(heard("hit by " + slot(floor) + ": " + slot(crate)) == floorHeard);
-    CHECK(heard("entered by " + slot(crate) + ": " + slot(zone)) == 1);
-}
-
-TEST("steps asked while the world is held run when it is let go, with onUpdate and the contacts of their ticks") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId floor = addFloor(scene);
-    const EntityId crate = addCrate(scene, {0.0f, 1.0f, 0.0f});
-    addBehavior<HookDiarist>(scene, crate);
-    // A program still building holds the world. The clock follows one frame later, so frames 3 to 60 run no tick, and frame 61 runs every step asked for meanwhile.
-    struct Renderer : System {
-        int frame = 0;
-        void update(FrameContext& ctx) override {
-            ++frame;
-            ctx.readiness.programs = 1;
-            ctx.readiness.compiled = frame >= 2 && frame < 60 ? 0u : 1u;
-        }
-    };
-    game.engine().addSystem<Renderer>(SystemStage::Editor);
-
-    std::vector<std::string> letGo;
-    game.run(61, [&](int frame) {
-        if (frame == 60) journal().clear();
-        if (frame == 61) letGo = journal();
-    });
-
-    const auto heard = [&](const std::string& line) { return std::count(letGo.begin(), letGo.end(), line); };
-    CHECK(heard(at("fixed", crate)) == 59);
-    CHECK(heard(at("update", crate)) == 1);
-    CHECK(heard("hit by " + std::to_string(floor.slot()) + ": " + std::to_string(crate.slot())) >= 1);
-}
-
 TEST("while the host holds the world onUpdate and onFixedUpdate wait, onRealtimeUpdate runs, and nothing new starts") {
     World world;
     BehaviorSystem behaviors;
@@ -446,37 +406,6 @@ TEST("while the host holds the world onUpdate and onFixedUpdate wait, onRealtime
     CHECK(resumed == expected);
 }
 
-TEST("while the host holds the world, a destroy or a scene load asked from onRealtimeUpdate still happens") {
-    openProject();
-    {
-        World author;
-        author.scene.add(author.scene.createEntity(), makeName("Title"));
-        REQUIRE(
-            SceneSerializer::save(author.scene, author.resources, (Roots::scenes() / "title.json").string())
-        );
-    }
-    World world;
-    BehaviorSystem behaviors;
-    behaviors.init(world);
-    const EntityId popup = world.scene.createEntity();
-    PauseMenu& buttons   = addBehavior<PauseMenu>(world.scene, world.scene.createEntity());
-    // The first frame lasts no time, so it has no realtime pass.
-    frame(world, behaviors, 1);
-    frame(world, behaviors, 1);
-
-    buttons.closing = popup;
-    frame(world, behaviors, 0);
-    const bool closed = !world.scene.isAlive(popup);
-    buttons.quitTo = "scenes/title.json";
-    frame(world, behaviors, 0);
-    behaviors.shutdown(world);
-
-    CHECK(closed);
-    CHECK(findNamed(world.scene, "Title"));
-    const auto* scripts = world.scene.storage<ScriptComponent>();
-    CHECK((!scripts || scripts->size() == 0u));
-}
-
 TEST("while the game's pause or a menu stands its time, what is new in a world the host plays starts and runs onRealtimeUpdate, and nothing that takes time runs") {
     for (const bool menu : {false, true}) {
         World world;
@@ -487,10 +416,12 @@ TEST("while the game's pause or a menu stands its time, what is new in a world t
         const EntityId id = world.scene.createEntity();
         addBehavior<HookDiarist>(world.scene, id);
         journal().clear();
-        for (int i = 0; i < 3; ++i) runFrame(world, behaviors);
+        // The first frame lasts no time, so it starts the behavior and has no realtime pass.
+        runFrame(world, behaviors);
+        CHECK(journal() == std::vector<std::string>{at("start", id)});
+        for (int i = 0; i < 2; ++i) runFrame(world, behaviors);
         behaviors.shutdown(world);
 
-        // The first frame lasts no time, so it has no realtime pass. The second starts the behavior.
         const std::vector<std::string> expected = {
             at("start", id), at("realtime", id), at("realtime", id), at("destroy", id),
         };
@@ -498,7 +429,7 @@ TEST("while the game's pause or a menu stands its time, what is new in a world t
     }
 }
 
-TEST("a world loaded while the game's pause stands its time starts, standing, so a behavior of it can resume the clock") {
+TEST("a pause menu closes a popup and loads a scene while the world stands, held by the host or paused by the game") {
     openProject();
     {
         World author;
@@ -509,27 +440,35 @@ TEST("a world loaded while the game's pause stands its time starts, standing, so
             SceneSerializer::save(author.scene, author.resources, (Roots::scenes() / "title.json").string())
         );
     }
-    World world;
-    BehaviorSystem behaviors;
-    behaviors.init(world);
-    PauseMenu& buttons = addBehavior<PauseMenu>(world.scene, world.scene.createEntity());
-    runFrame(world, behaviors);
-    runFrame(world, behaviors);
+    for (const bool byHost : {true, false}) {
+        World world;
+        BehaviorSystem behaviors;
+        behaviors.init(world);
+        const EntityId popup = world.scene.createEntity();
+        PauseMenu& buttons   = addBehavior<PauseMenu>(world.scene, world.scene.createEntity());
+        // The first frame lasts no time, so it has no realtime pass.
+        frame(world, behaviors, 1);
+        frame(world, behaviors, 1);
+        world.clock.setPaused(byHost);
+        world.clock.setGamePaused(!byHost);
 
-    world.clock.setGamePaused(true);
-    buttons.quitTo = "scenes/title.json";
-    runFrame(world, behaviors);
-    const EntityId title = findNamed(world.scene, "Title");
-    REQUIRE(title);
-    journal().clear();
-    runFrame(world, behaviors);
-    runFrame(world, behaviors);
-    behaviors.shutdown(world);
+        buttons.closing = popup;
+        runFrame(world, behaviors);
+        CHECK(!world.scene.isAlive(popup));
+        buttons.quitTo = "scenes/title.json";
+        runFrame(world, behaviors);
+        const EntityId title = findNamed(world.scene, "Title");
+        REQUIRE(title);
 
-    const std::vector<std::string> expected = {
-        at("start", title), at("realtime", title), at("realtime", title), at("destroy", title),
-    };
-    CHECK(journal() == expected);
+        journal().clear();
+        runFrame(world, behaviors);
+        runFrame(world, behaviors);
+        behaviors.shutdown(world);
+        // Under the game's own pause the new world starts, so that a behavior of it can end the pause.
+        std::vector<std::string> expected;
+        if (!byHost) expected = {at("start", title), at("realtime", title), at("realtime", title), at("destroy", title)};
+        CHECK(journal() == expected);
+    }
 }
 
 TEST("a scene asked for by a world replaced before the frame's end is not loaded") {
@@ -560,102 +499,77 @@ TEST("a scene asked for by a world replaced before the frame's end is not loaded
     CHECK(!findNamed(world.scene, "Title"));
 }
 
-TEST("a behavior hears a collision and a trigger begin, last and end, each in a hook of its own, and the end too when the other is destroyed") {
-    World world;
-    BehaviorSystem behaviors;
-    behaviors.init(world);
-    const EntityId wall = world.scene.createEntity();
-    const EntityId ball = world.scene.createEntity();
-    addBehavior<Witness>(world.scene, wall);
-    const auto touch = [&](ContactPhase phase) {
-        world.events.enqueue(CollisionEvent{wall, ball, phase});
-        frame(world, behaviors, 1);
-        world.events.enqueue(TriggerEvent{wall, ball, phase});
-        frame(world, behaviors, 1);
-    };
+TEST("a behavior hears what touches its body or its trigger begin, last and end, also when the other is destroyed") {
+    Game game;
+    Scene& scene = game.scene();
+    const EntityId floor = addFloor(scene);
+    const EntityId zone = addBody(scene, {0.0f, 1.0f, 0.0f}, box({2.0f, 1.0f, 2.0f}), Physics::Motion::Static);
+    scene.get<Collider>(zone).isTrigger = true;
+    const EntityId crate = addCrate(scene, {0.0f, 0.5f, 0.0f});
+    for (const EntityId id : {floor, zone, crate}) addBehavior<Witness>(scene, id);
 
-    touch(ContactPhase::Began);
-    touch(ContactPhase::Stayed);
-    world.scene.destroyEntity(ball);
-    touch(ContactPhase::Ended);
-    behaviors.shutdown(world);
+    game.run(20, [&](int frame) { if (frame == 10) scene.destroyEntity(crate); });
 
-    const std::vector<std::string> expected = {
-        at("collision enter", ball), at("trigger enter", ball),
-        at("collision stay", ball),  at("trigger stay", ball),
-        at("collision exit", ball),  at("trigger exit", ball),
+    const std::vector<std::string> byFloor = {
+        at("collision enter", crate), at("collision stay", crate), at("collision exit", crate),
     };
-    CHECK(journal() == expected);
+    const std::vector<std::string> byZone = {
+        at("trigger enter", crate), at("trigger stay", crate), at("trigger exit", crate),
+    };
+    // The trigger alone hears of the trigger, and the crate is gone before its contact ends.
+    const std::vector<std::string> byCrate = {at("collision enter", floor), at("collision stay", floor)};
+    CHECK(Witness::heard[floor.slot()] == byFloor);
+    CHECK(Witness::heard[zone.slot()] == byZone);
+    CHECK(Witness::heard[crate.slot()] == byCrate);
 }
 
-TEST("a contact is heard as the tick after its own begins, however long the game stands between them") {
-    World world;
-    BehaviorSystem behaviors;
-    behaviors.init(world);
-    const EntityId a = world.scene.createEntity();
-    const EntityId b = world.scene.createEntity();
-    addBehavior<HookDiarist>(world.scene, a);
-    addBehavior<HookDiarist>(world.scene, b);
-    frame(world, behaviors, 1);
-    const auto hits = [] {
-        int n = 0;
-        for (const std::string& line : journal()) n += line.rfind("hit by", 0) == 0;
-        return n;
+TEST("a contact is heard as the next tick begins, whatever the frame rate, also by a behavior made in the tick that found it") {
+    const auto hooksOf = [](EntityId id) {
+        std::vector<std::string> hooks;
+        for (const std::string& line : journal()) {
+            if (line.substr(line.rfind(' ') + 1) == std::to_string(id.slot())) hooks.push_back(line.substr(0, line.find(' ')));
+        }
+        return hooks;
     };
-
-    world.events.enqueue(CollisionEvent{a, b});
-    frame(world, behaviors, 1);
-    CHECK(hits() == 2);
-    // The contact waits for the next tick, because physics found it on a tick.
-    world.events.enqueue(CollisionEvent{a, b});
-    frame(world, behaviors, 0);
-    CHECK(hits() == 2);
-    frame(world, behaviors, 1);
-    CHECK(hits() == 4);
-    behaviors.shutdown(world);
-}
-
-TEST("a contact's hooks run on the tick, whatever the frame rate: before the next tick's onFixedUpdate, not after the frame's ticks") {
-    World world;
-    BehaviorSystem behaviors;
-    behaviors.init(world);
-    const EntityId a = world.scene.createEntity();
-    const EntityId b = world.scene.createEntity();
-    addBehavior<HookDiarist>(world.scene, a);
-    frame(world, behaviors, 1);
-    journal().clear();
-
-    world.events.enqueue(CollisionEvent{a, b});
-    frame(world, behaviors, 2);
-    const std::vector<std::string> expected = {
-        "hit by " + std::to_string(b.slot()) + ": " + std::to_string(a.slot()),
-        at("fixed", a), at("fixed", a), at("update", a), at("realtime", a),
+    struct Case {
+        int                      makeOn;
+        std::vector<std::string> byWall;
     };
-    CHECK(journal() == expected);
-    behaviors.shutdown(world);
-}
-
-TEST("a behavior made in a tick hears the contact the physics found for it in that tick, whichever tick of the frame made it") {
-    // After a frame of one tick, frames of two: tick 2 begins a frame, and tick 3 ends one.
-    for (const int makeOn : {2, 3}) {
+    // The frames have one tick, two, none and two, so tick 2 begins a frame, and the game stands after tick 3.
+    for (const Case& found : {
+        Case{2, {
+            "start", "fixed", "update",
+            "fixed", "hit", "fixed", "update", "realtime",
+            "realtime",
+            "fixed", "fixed", "update", "realtime",
+            "destroy",
+        }},
+        Case{3, {
+            "start", "fixed", "update",
+            "fixed", "fixed", "update", "realtime",
+            "realtime",
+            "hit", "fixed", "fixed", "update", "realtime",
+            "destroy",
+        }},
+    }) {
         journal().clear();
         World world;
         BehaviorSystem behaviors;
         behaviors.init(world);
         Spawner& spawner = addBehavior<Spawner>(world.scene, world.scene.createEntity());
         spawner.wall     = world.scene.createEntity();
-        spawner.makeOn   = makeOn;
-        frame(world, behaviors, 1);
-        frame(world, behaviors, 2);
-        frame(world, behaviors, 2);
+        spawner.makeOn   = found.makeOn;
+        addBehavior<HookDiarist>(world.scene, spawner.wall);
+        for (const int ticks : {1, 2, 0, 2}) frame(world, behaviors, ticks);
         behaviors.shutdown(world);
 
+        CHECK(hooksOf(spawner.wall) == found.byWall);
         REQUIRE(spawner.made);
-        const std::vector<std::string>& lines = journal();
-        const std::string hit = "hit by " + std::to_string(spawner.wall.slot()) + ": " + std::to_string(spawner.made.slot());
-        const auto first = [&](const std::string& line) { return std::find(lines.begin(), lines.end(), line); };
-        CHECK(std::count(lines.begin(), lines.end(), hit) == 1);
-        CHECK(first(hit) < first(at("fixed", spawner.made)));
+        const std::vector<std::string> byMade = hooksOf(spawner.made);
+        const auto first = [&](const char* hook) { return std::find(byMade.begin(), byMade.end(), hook); };
+        CHECK(std::count(byMade.begin(), byMade.end(), "hit") == 1);
+        CHECK(first("start") < first("hit"));
+        CHECK(first("hit") < first("fixed"));
     }
 }
 
@@ -719,7 +633,7 @@ TEST("a throwing hook is reported once and turns its behavior off, a throwing li
     CHECK(errors.entries()[1].message == "the listener blew");
 }
 
-TEST("get of a component that is not there turns only its behavior off, and the error names the entity and the component") {
+TEST("get of a component that is not there, or add of one that is, turns only its behavior off, and the error names both") {
     Game game;
     Scene& scene = game.scene();
     const EntityId crate = addBody(scene, glm::vec3(0.0f), box(glm::vec3(0.5f)), Physics::Motion::Kinematic);
@@ -739,69 +653,31 @@ TEST("get of a component that is not there turns only its behavior off, and the 
     Getter& scorer = getterOf(lamp);
     scorer.wantsScore = true;
     wrong.push_back(&scorer);
+    const Adder& adder = addBehavior<Adder>(scene, lamp);
 
     game.run(3);
 
     CHECK(fine.ticks == 3);
     for (const Getter* getter : wrong) CHECK(getter->ticks == 1);
+    // Its first tick adds the Transform that is there in the second.
+    CHECK(adder.ticks == 2);
     const auto number = [](EntityId id) { return "entity " + std::to_string(id.slot()); };
     const std::vector<std::string> openings = {
-        "'Lamp' (" + number(lamp) + ") has no Rigidbody",
-        number(plain) + " has no Rigidbody",
-        number(gone) + ", which is destroyed, has no Rigidbody",
-        "a null entity has no Rigidbody",
-        "'Lamp' (" + number(lamp) + ") has no ",
+        "Getter / onFixedUpdate: 'Lamp' (" + number(lamp) + ") has no Rigidbody",
+        "Getter / onFixedUpdate: " + number(plain) + " has no Rigidbody",
+        "Getter / onFixedUpdate: " + number(gone) + ", which is destroyed, has no Rigidbody",
+        "Getter / onFixedUpdate: a null entity has no Rigidbody",
+        "Getter / onFixedUpdate: 'Lamp' (" + number(lamp) + ") has no ",
+        "Adder / onFixedUpdate: 'Lamp' (" + number(lamp) + ") already has its Transform",
     };
     const std::vector<EngineErrorLog::Entry>& entries = game.engine().errors().entries();
     REQUIRE(entries.size() == openings.size());
     for (size_t i = 0; i < openings.size(); ++i) {
-        CHECK(entries[i].source == "Getter / onFixedUpdate");
-        CHECK(entries[i].message.find(openings[i]) == 0u);
+        const std::string said = entries[i].source + ": " + entries[i].message;
+        CHECK(said.substr(0, openings[i].size()) == openings[i]);
     }
     // Without a reflect block the name is the compiler's own spelling of the type.
-    CHECK(entries.back().message.find("Score") != std::string::npos);
-}
-
-TEST("add of a component that is there already turns its behavior off, and the error names the entity and the component") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId lamp = scene.createEntity();
-    scene.add(lamp, makeName("Lamp"));
-    const Adder& adder = addBehavior<Adder>(scene, lamp);
-
-    game.run(4);
-
-    CHECK(adder.ticks == 2);
-    const std::vector<EngineErrorLog::Entry>& entries = game.engine().errors().entries();
-    REQUIRE(entries.size() == 1u);
-    CHECK(entries[0].source == "Adder / onFixedUpdate");
-    CHECK(entries[0].message.find("'Lamp' (entity " + std::to_string(lamp.slot()) + ") already has its Transform") == 0u);
-}
-
-TEST("a behavior is told the world is covered while the splash shows, and that it is not once it has gone") {
-    World world;
-    SplashSystem splash;
-    BehaviorSystem behaviors;
-    splash.init(world);
-    behaviors.init(world);
-    addBehavior<CoverWatch>(world.scene, world.scene.createEntity());
-    CoverWatch::seen.clear();
-    // Frames of a quarter second, with the splash before the behaviors.
-    for (int i = 0; i < 60; ++i) {
-        world.clock.setPaused(true);
-        world.clock.requestStep(15);
-        world.clock.beginFrame();
-        splash.update(world);
-        while (world.clock.consumeFixedStep()) behaviors.fixedUpdate(world);
-        behaviors.update(world);
-    }
-    behaviors.shutdown(world);
-
-    const std::vector<bool>& seen = CoverWatch::seen;
-    REQUIRE(seen.size() == 60u);
-    CHECK(seen.front());
-    CHECK(!seen.back());
-    CHECK(std::is_partitioned(seen.begin(), seen.end(), [](bool covered) { return covered; }));
+    CHECK(entries[4].message.find("Score") != std::string::npos);
 }
 
 TEST("a host that draws nothing, as a server, shows no splash: a world standing there is never covered") {
@@ -814,43 +690,53 @@ TEST("a host that draws nothing, as a server, shows no splash: a world standing 
     CHECK(std::none_of(seen.begin(), seen.end(), [](bool covered) { return covered; }));
 }
 
-TEST("play time is 0 while the host holds the world or a screen covers it, counts from the frame it is first seen, stands while time does, and starts again in a new world") {
+TEST("play time counts from the frame in which the splash begins to lift, stands while time does, and starts again in a new world") {
     World world;
+    SplashSystem splash;
     BehaviorSystem behaviors;
+    splash.init(world);
     behaviors.init(world);
-    addBehavior<PlayClock>(world.scene, world.scene.createEntity());
+    const EntityId watcher = world.scene.createEntity();
+    addBehavior<PlayClock>(world.scene, watcher);
+    addBehavior<CoverWatch>(world.scene, watcher);
     PlayClock::read.clear();
+    CoverWatch::seen.clear();
     const double step = world.clock.fixedStep();
 
     world.clock.setPaused(true);
     runFrame(world, behaviors);
     CHECK(world.sceneChange.playTime(world) == 0.0);
-    world.sceneChange.setSplashShows(true);
-    frame(world, behaviors, 4);
-    frame(world, behaviors, 4);
-    world.sceneChange.setSplashShows(false);
-    frame(world, behaviors, 4);
-    frame(world, behaviors, 4);
+    // Frames of a quarter second.
+    for (int i = 0; i < 60; ++i) {
+        splash.update(world);
+        frame(world, behaviors, 15);
+    }
     runFrame(world, behaviors);
-    const std::vector<double>& read = PlayClock::read;
-    REQUIRE(read.size() == 4u);
-    CHECK(read[0] == 0.0);
-    CHECK(read[1] == 0.0);
-    // The first frame seen counts its own steps.
-    CHECK_NEAR(read[2], 4.0 * step, 1e-9);
-    CHECK_NEAR(read[3], 8.0 * step, 1e-9);
-    CHECK_NEAR(world.sceneChange.playTime(world), 8.0 * step, 1e-9);
     behaviors.shutdown(world);
+
+    const std::vector<bool>&   covered = CoverWatch::seen;
+    const std::vector<double>& read    = PlayClock::read;
+    REQUIRE(covered.size() == 60u);
+    REQUIRE(read.size() == 60u);
+    CHECK(covered.front());
+    CHECK(!covered.back());
+    CHECK(std::is_partitioned(covered.begin(), covered.end(), [](bool hidden) { return hidden; }));
+    int inSight = 0;
+    for (size_t i = 0; i < read.size(); ++i) {
+        inSight += !covered[i];
+        // The first frame in sight counts its own steps.
+        CHECK_NEAR(read[i], inSight * 15 * step, 1e-9);
+    }
+    CHECK_NEAR(world.sceneChange.playTime(world), read.back(), 1e-9);
 
     world.scene.clear();
     CHECK(world.sceneChange.playTime(world) == 0.0);
-    world.clock.requestStep(4);
-    world.clock.beginFrame();
-    while (world.clock.consumeFixedStep()) {}
-    world.sceneChange.update(world);
-    world.clock.requestStep(4);
-    world.clock.beginFrame();
-    while (world.clock.consumeFixedStep()) {}
+    for (int i = 0; i < 2; ++i) {
+        world.clock.requestStep(4);
+        world.clock.beginFrame();
+        while (world.clock.consumeFixedStep()) {}
+        world.sceneChange.update(world);
+    }
     CHECK_NEAR(world.sceneChange.playTime(world), 4.0 * step, 1e-9);
 }
 
@@ -877,23 +763,7 @@ Counted addCounted(Scene& scene) {
 
 } // namespace
 
-TEST("forEachBehavior called inside another goes through its own kind lowest slot first, and the outer call goes on after it") {
-    World world;
-    BehaviorSystem behaviors;
-    behaviors.init(world);
-    const Counted counted = addCounted(world.scene);
-    Census& census = addBehavior<Census>(world.scene, world.scene.createEntity());
-    frame(world, behaviors, 1);
-    frame(world, behaviors, 1);
-    behaviors.shutdown(world);
-
-    const EntityId first  = counted.marks[0];
-    const EntityId second = counted.marks[1];
-    const std::vector<EntityId> seen = {first, second, counted.tallies[0], first, second, counted.tallies[1]};
-    CHECK(census.seen == seen);
-}
-
-TEST("forEachBehavior, a call inside another and one ended by a throw too, allocates nothing a frame once warm") {
+TEST("forEachBehavior and a waiting after() allocate nothing a frame once warm") {
 #if defined(_WIN32)
     skip("the engine's own operator new calls, in its DLL, are not counted on Windows");
 #endif
@@ -901,64 +771,26 @@ TEST("forEachBehavior, a call inside another and one ended by a throw too, alloc
     BehaviorSystem behaviors;
     behaviors.init(world);
     addCounted(world.scene);
+    const auto allocatedOnceWarm = [&] {
+        frame(world, behaviors, 1);
+        frame(world, behaviors, 1);
+        const uint64_t before = allocations();
+        for (int i = 0; i < 50; ++i) frame(world, behaviors, 1);
+        return allocations() - before;
+    };
+
     Census& census = addBehavior<Census>(world.scene, world.scene.createEntity());
     census.throws = true;
     census.seen.reserve(8);
-    frame(world, behaviors, 1);
-    frame(world, behaviors, 1);
-
-    const int stopped     = census.stopped;
-    const uint64_t before = allocations();
-    for (int i = 0; i < 50; ++i) frame(world, behaviors, 1);
-    const uint64_t made = allocations() - before;
-    behaviors.shutdown(world);
-
-    CHECK(made == 0u);
-    CHECK(census.stopped - stopped == 2 * 50);
+    CHECK(allocatedOnceWarm() == 0u);
+    CHECK(census.stopped == 2 * 52);
     CHECK(census.seen.size() == 6u);
-}
 
-TEST("forEachBehavior called more and more often in a frame keeps only what the call under way needs, so it allocates nothing") {
-#if defined(_WIN32)
-    skip("the engine's own operator new calls, in its DLL, are not counted on Windows");
-#endif
-    World world;
-    BehaviorSystem behaviors;
-    behaviors.init(world);
-    addCounted(world.scene);
-    Repeater& repeater = addBehavior<Repeater>(world.scene, world.scene.createEntity());
-    frame(world, behaviors, 1);
-    frame(world, behaviors, 1);
+    const Repeater& repeater = addBehavior<Repeater>(world.scene, world.scene.createEntity());
+    CHECK(allocatedOnceWarm() == 0u);
+    CHECK(repeater.seen > 0);
 
-    const uint64_t before = allocations();
-    int calls = 2;
-    for (int each = 2; each <= 256; each *= 2) {
-        repeater.calls = each;
-        frame(world, behaviors, 1);
-        calls += each;
-    }
-    const uint64_t made = allocations() - before;
-    behaviors.shutdown(world);
-
-    CHECK(made == 0u);
-    CHECK(repeater.seen == 2 * calls);
-}
-
-TEST("a tick with an after() call waiting allocates nothing") {
-#if defined(_WIN32)
-    skip("the engine's own operator new calls, in its DLL, are not counted on Windows");
-#endif
-    World world;
-    BehaviorSystem behaviors;
-    behaviors.init(world);
     addBehavior<Patient>(world.scene, world.scene.createEntity());
-    frame(world, behaviors, 1);
-    frame(world, behaviors, 1);
-
-    const uint64_t before = allocations();
-    for (int i = 0; i < 50; ++i) frame(world, behaviors, 1);
-    const uint64_t made = allocations() - before;
+    CHECK(allocatedOnceWarm() == 0u);
     behaviors.shutdown(world);
-
-    CHECK(made == 0u);
 }

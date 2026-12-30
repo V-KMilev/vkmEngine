@@ -6,14 +6,12 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "core/frame/arrival/arrival.h"
 #include "core/frame/arrival/arrival_stages.h"
 #include "core/frame/arrival/work_tally.h"
 #include "core/frame_job.h"
-#include "core/member_job.h"
 
 namespace Vkm::Engine {
 
@@ -54,22 +52,15 @@ class SceneChange {
          */
         void load(std::string scenePath, uint64_t world);
 
-        /// How an open ended.
-        enum class OpenEnd : uint8_t {
-            Came,    ///< Its world is in place.
-            Failed,  ///< Its scene did not load; the world that stood goes on.
-            GivenUp  ///< Another ask won, or the world that asked is gone; asked again, it may come.
-        };
-
-        /// Who hears how an open ended, on the frame it does.
-        using Opened = std::function<void(FrameContext& ctx, OpenEnd end)>;
+        /// Who hears of an open: that its world is in place, or that its scene did not load and the world that stood goes on.
+        using Opened = std::function<void(FrameContext& ctx, bool came)>;
 
         /**
          * @brief Ask for @p scenePath as a host: read whatever failed before, and a world that a restart handler puts back.
          *
-         * @param scenePath Scene file, absolute or relative to the project root; an empty one fails.
-         * @param world     Scene::epoch of the world asking; given up once that world is gone.
-         * @param opened    Told once how it ended. What it asks in answer is the last ask.
+         * @param scenePath Scene file, absolute or relative to the project root; never empty.
+         * @param world     Scene::epoch of the world asking; dropped once that world is gone.
+         * @param opened    Told once, on the frame it ends, and never where another ask took its place. What it asks in answer is the last ask.
          */
         void open(std::string scenePath, uint64_t world, Opened opened);
 
@@ -139,7 +130,24 @@ class SceneChange {
          *
          * @return True from the ask on where no loading screen draws.
          */
-        bool covered() const { return m_splashShows || m_screenCovers.value_or(arrival().waiting()); }
+        bool covered() const { return m_splashCovers || m_screenCovers.value_or(arrival().waiting()); }
+
+        /**
+         * @brief Whether the world in place has never been seen, and the splash or the loading screen hides it.
+         *
+         * @return False where no screen draws.
+         */
+        bool unseen() const { return !m_sight.seen && (m_splashCovers || m_screenCovers.value_or(false)); }
+
+        /**
+         * @brief Whether the world in place waits to be seen, where it is played alone (docs/core/frame.md, "The fixed step").
+         *
+         * @return True while it is unseen(), but for the frame that its arrival waits for (ArrivalStages::Stage::Begun).
+         */
+        bool waitsToBeSeen() const {
+            const bool begins = m_arriving.arrival.waiting() && m_arriving.stages.stage() == ArrivalStages::Stage::Begun;
+            return unseen() && !begins;
+        }
 
         /**
          * @brief Simulation seconds since this end first saw the world in place: from the frame that neither the splash nor the loading screen covered, nor the host held (Clock::isWorldPlayed).
@@ -152,11 +160,11 @@ class SceneChange {
         double playTime(const FrameContext& ctx) const;
 
         /**
-         * @brief Say whether the splash shows this frame: SplashSystem's.
+         * @brief Say whether the splash hides the whole frame: SplashSystem's.
          *
-         * @param shows True while an entry of it shows.
+         * @param covers True until its last entry fades out (SplashFrame::ending).
          */
-        void setSplashShows(bool shows) { m_splashShows = shows; }
+        void setSplashCovers(bool covers) { m_splashCovers = covers; }
 
         /**
          * @brief Say whether the loading screen hides the whole frame: LoadingSystem's.
@@ -169,31 +177,20 @@ class SceneChange {
         static constexpr Arrival EXPECTED{Arrival::Stage::Expected, 0.0f, 0, 0};  ///< Published for a world asked for and not in place.
 
     private:
-        /// What is asked for and not yet started, and the world that asked.
+        /// A scene asked for, from the asking until its load ends.
         struct Request {
-            std::string path;
-            bool        restart = false;
-            uint64_t    world   = 0;
-            Opened      opened;  ///< An open's; empty for a load or a restart.
-        };
-
-        /// An open that ended with no load of its own, and how.
-        using Ended = std::pair<Opened, OpenEnd>;
-
-        /// The load to start: the request's, or the server's word; an empty path for none.
-        struct NextLoad {
-            std::string path;
-            Opened      opened;            ///< An open's; empty for another's.
+            std::string path;              ///< As asked for; empty for none.
+            uint64_t    world    = 0;      ///< Scene::epoch of the world that asked.
+            bool        restart  = false;  ///< The scene last loaded, where no path is asked for.
             bool        followed = false;  ///< The server's word, which a client cannot stay behind.
+            Opened      opened;            ///< An open's; empty for another's.
         };
 
-        /// The load reading off the frame, and who hears how it ends.
+        /// The load reading off the frame.
         struct Loading {
+            Request                    request;
             std::unique_ptr<SceneLoad> load;
-            std::string                path;              ///< As asked for.
-            bool                       followed = false;  ///< The server's word, which a client cannot stay behind.
-            Opened                     opened;            ///< An open's; empty for another's.
-            uint32_t                   covered  = 0;      ///< Frames covered for it.
+            uint32_t                   covered = 0;  ///< Frames covered for it.
         };
 
         /// The account of the world in place; by default it waits on nothing.
@@ -242,17 +239,14 @@ class SceneChange {
         /// Note whether the player has seen the world in place yet, after any move to a new one.
         void watchSeen(const FrameContext& ctx);
 
-        /// The request @p world makes: the one pending if it is that world's, else a new one, the other's given up.
+        /// What @p world asks: the request pending if it is that world's, else a new one in its place.
         Request& requestFrom(uint64_t world);
 
-        /// Set @p opened aside, to be told @p end at the next update().
-        void putAside(Opened&& opened, OpenEnd end);
+        /// Take what to load next: the request pending or the server's word; an empty path for none.
+        Request nextRequest(FrameContext& ctx);
 
-        /// The request, or the server's word, as the load to start, the request left empty.
-        NextLoad nextLoad(FrameContext& ctx);
-
-        /// Start @p next's load, or let the load in flight serve it if it reads the same file; an open it replaces is told.
-        void startLoad(FrameContext& ctx, NextLoad next);
+        /// Start the load of @p request, or let the load in flight serve it if it reads the same file.
+        void startLoad(FrameContext& ctx, Request request);
 
         /**
          * @brief Wait for the cover and the load's read, then build its scene by the frame's share.
@@ -263,7 +257,7 @@ class SceneChange {
         bool bringLoad(FrameContext& ctx);
 
         /**
-         * @brief Swap the load in, tell the net, and tell an open how it ended.
+         * @brief Swap the load in, tell the net, and tell an open whether its world came.
          *
          * False where it failed, and the world that stands goes on.
          */
@@ -288,9 +282,8 @@ class SceneChange {
         uint64_t buildStep(uint64_t most);
 
     private:
-        Request                m_request;
+        Request                m_request;                  ///< Not yet started.
         std::optional<Loading> m_loading;                  ///< Reading off the frame; none while nothing is.
-        std::vector<Ended>     m_ended;                    ///< Opens told at the next update().
         Failed                 m_failed;
         std::string            m_loadedScene;              ///< The file the last load loaded.
         uint64_t               m_gamesWorld    = 0;        ///< Scene::epoch of the last world that came by no host's open.
@@ -299,12 +292,11 @@ class SceneChange {
         bool                   m_quitRequested = false;
         const AssetSet*        m_retained      = nullptr;
         Arriving               m_arriving;                 ///< The world in place, until it is ready.
-        bool                   m_splashShows   = false;
+        bool                   m_splashCovers  = false;
         std::optional<bool>    m_screenCovers;             ///< None where no loading screen draws.
         Sight                  m_sight;
 
-        MemberJob<SceneChange> m_build{*this, &SceneChange::nextStep, &SceneChange::buildStep};
-        FrameLane              m_lane;  ///< Its one job, m_build.
+        FrameLane m_lane;  ///< Its one job builds the load's scene (nextStep()).
 };
 
 } // namespace Vkm::Engine

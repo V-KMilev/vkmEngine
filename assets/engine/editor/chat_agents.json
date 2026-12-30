@@ -1,0 +1,79 @@
+{
+  "agents": [
+    {
+      "name": "Claude",
+      "command": "claude",
+      "hooks": true,
+      "note": "Your own Claude Code, version 2.1.335 or later, with your Claude subscription or an API key. The first time it asks here who you are, and in each new project whether you trust its folder.",
+      "page": "https://code.claude.com/docs/en/terminal-guide",
+      "pageSays": "How to install Claude Code",
+      "setup": "bash -c \"set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash\"",
+      "setupOnWindows": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://claude.ai/install.ps1 | iex\"",
+      "setupSays": "Install Claude Code",
+      "choices": [
+        {
+          "id": "model",
+          "name": "Model",
+          "tip": "Your Claude Code starts with the one that you pick from now on, as after /model. In the middle of a conversation it asks first, in its terminal.",
+          "values": [
+            { "id": "fable", "name": "Fable" },
+            { "id": "opus", "name": "Opus" },
+            { "id": "sonnet", "name": "Sonnet" },
+            { "id": "haiku", "name": "Haiku" }
+          ]
+        },
+        {
+          "id": "effort",
+          "name": "Effort",
+          "tip": "How much it thinks before it answers. More takes longer, and uses up more of your limits. Your Claude Code keeps it, as after /effort.",
+          "values": [
+            { "id": "low", "name": "Low" },
+            { "id": "medium", "name": "Medium" },
+            { "id": "high", "name": "High" },
+            { "id": "xhigh", "name": "Extra High" },
+            { "id": "max", "name": "Max", "tip": "For this conversation alone" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ChatGPT",
+      "command": "npx -y @agentclientprotocol/codex-acp",
+      "note": "Starts Codex by OpenAI. It works with your ChatGPT account or an API key of OpenAI, and asks for it here. Install Node.js first.",
+      "page": "https://nodejs.org/en/download",
+      "pageSays": "Where to get Node.js"
+    },
+    {
+      "name": "Gemini",
+      "command": "npx -y @google/gemini-cli --acp",
+      "note": "Starts the Gemini CLI by Google. It works with your Google account or an API key of Gemini, and asks for it here. Install Node.js first.",
+      "page": "https://nodejs.org/en/download",
+      "pageSays": "Where to get Node.js"
+    },
+    {
+      "name": "Copilot",
+      "command": "npx -y @github/copilot --acp",
+      "note": "Starts the Copilot CLI by GitHub, which works with your GitHub account. Install Node.js first, and log in once.",
+      "page": "https://nodejs.org/en/download",
+      "pageSays": "Where to get Node.js",
+      "setup": "npx -y @github/copilot login",
+      "setupSays": "Log In to Copilot"
+    },
+    {
+      "name": "OpenCode",
+      "command": "opencode acp",
+      "note": "Starts OpenCode, which runs the models of many labs. Install it first, and give it an account once.",
+      "page": "https://opencode.ai/docs/",
+      "pageSays": "How to install OpenCode",
+      "setup": "opencode auth login",
+      "setupSays": "Log In to OpenCode"
+    },
+    {
+      "name": "Another",
+      "command": "",
+      "note": "Starts any agent that speaks the Agent Client Protocol, by the command that its own pages give. Install it first. For a login, log in with its own program before; for a key, set it before the editor starts.",
+      "page": "https://agentclientprotocol.com/get-started/agents",
+      "pageSays": "Agents and their commands"
+    }
+  ]
+}

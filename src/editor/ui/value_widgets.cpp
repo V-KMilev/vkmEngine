@@ -15,11 +15,13 @@
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 
+#include "ecs/hierarchy_operations.h"
 #include "ecs/prefab_instances.h"
 #include "ecs/scene.h"
 #include "entity_labels.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/lists.h"
 
@@ -64,7 +66,7 @@ bool editScalar(const FieldInfo& info, float& value, const char* format, MixedPa
 } // namespace
 
 bool editFloat(const FieldInfo& info, float& value, const RowLook& look) {
-    const bool slider = look.shown == Shown::Slider;
+    const bool slider = look.shown == Shown::Slider || (info.min == 0.0f && info.max == 1.0f);
     if (look.shown != Shown::Angle) {
         return editScalar(info, value, look.format ? look.format : "%.2f", look.mixed, slider);
     }
@@ -104,7 +106,7 @@ EditedParts editVec2(const FieldInfo& info, glm::vec2& value, const RowLook& loo
 }
 
 EditedParts editVec3(const FieldInfo& info, glm::vec3& value, const RowLook& look) {
-    if (look.shown == Shown::Color || namesAColor(info.name)) {
+    if (info.color) {
         ImGui::SetNextItemWidth(-1.0f);
         return colorField("##v", glm::value_ptr(value), 3, ColorOf::Light, look.mixed);
     }
@@ -115,7 +117,7 @@ EditedParts editVec3(const FieldInfo& info, glm::vec3& value, const RowLook& loo
 }
 
 EditedParts editVec4(const FieldInfo& info, glm::vec4& value, const RowLook& look) {
-    if (look.shown == Shown::Color || namesAColor(info.name)) {
+    if (info.color) {
         ImGui::SetNextItemWidth(-1.0f);
         return colorField("##v", glm::value_ptr(value), 4, ColorOf::Screen, look.mixed);
     }
@@ -158,17 +160,22 @@ bool editRange(const FieldInfo& info, Math::FloatRange& value, const RowLook& lo
     return true;
 }
 
-RowAsk rowLabel(const char* label, const char* tip, bool overridden, bool mixed) {
+RowAsk rowLabel(const char* label, const char* tip, bool overridden, bool mixed, bool resets) {
     drawPropertyLabel(label, tip, overridden ? EditorStyle::ACCENT : EditorStyle::TEXT_LABEL);
     if ((overridden || mixed) && ImGui::BeginItemTooltip()) {
         if (overridden) ImGui::TextUnformatted("Overridden by this instance");
         if (mixed) ImGui::TextUnformatted(DIFFERS);
         ImGui::EndTooltip();
     }
+    return rowMenu(label, overridden, resets);
+}
+
+RowAsk rowMenu(const char* label, bool overridden, bool resets) {
     RowAsk asked = RowAsk::None;
+    if (!resets && !overridden) return asked;
     ImGui::PushID(label);
     if (ImGui::BeginPopupContextItem("##rowMenu")) {
-        if (ImGui::MenuItem("Reset to Default")) asked = RowAsk::Reset;
+        if (resets && ImGui::MenuItem("Reset to Default")) asked = RowAsk::Reset;
         if (overridden && ImGui::MenuItem("Revert to Prefab")) asked = RowAsk::Revert;
         ImGui::EndPopup();
     }
@@ -185,52 +192,50 @@ void rowTooltip(const char* tip, bool mixed) {
     if (partOn && g.HoverItemDelayId == g.HoveredId) return;
     if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) return;
     if (!ImGui::BeginTooltipEx(ImGuiTooltipFlags_OverridePrevious, ImGuiWindowFlags_None)) return;
-    if (tip) ImGui::TextUnformatted(tip);
+    if (tip) tipText(tip);
     if (mixed) ImGui::TextUnformatted(DIFFERS);
     ImGui::EndTooltip();
 }
 
-bool drawVec3Control(const char* label, const char* tip, float* values, float speed) {
-    const RowAsk asked = rowLabel(label, tip, false, false);
-    ImGui::PushID(label);
-    bool changed = static_cast<bool>(vec3Fields(values, {"##v", 0.0f, 0.0f, speed, "%.2f"}));
-    rowTooltip(tip, false);
-    ImGui::PopID();
-    if (asked == RowAsk::Reset) {
-        for (int i = 0; i < 3; ++i) values[i] = 0.0f;
-        changed = true;
-    }
-    return changed;
+namespace {
+
+// The copies of a prefab hold the same names, so a part names the root of its instance too.
+std::string placedName(const Scene& scene, EntityId entity) {
+    std::string name     = entityName(scene, entity).buf;
+    const EntityId above = HierarchyOperations::parentOf(scene, entity);
+    if (!above) return name;
+    name += std::string(" (in ") + entityName(scene, above).buf;
+    const EntityId instance = Prefab::instanceRootOf(scene, above);
+    if (instance && instance != above) name += std::string(", ") + entityName(scene, instance).buf;
+    return name + ")";
 }
 
+} // namespace
+
 bool pickEntity(const Scene& scene, EntityId self, EntityId& target) {
+    const EntityId was = target;
     EntityName preview{"None"};
     if (scene.isAlive(target)) preview = entityName(scene, target);
-    const bool prefabOwned = static_cast<bool>(Prefab::instanceRootOf(scene, self));
-    // A group, so that the row's own tooltip leaves the combo its one (rowTooltip).
-    ImGui::BeginGroup();
-    ImGui::BeginDisabled(prefabOwned);
     std::vector<EntityId> listed;
-    const bool changed = [&] {
-        const int picked = searchCombo("##v", preview, [&] {
-            std::vector<ComboRow> rows;
-            rows.push_back({"None", !scene.isAlive(target)});
-            scene.forEachEntity([&](EntityId other) {
-                if (other == self) return;
-                listed.push_back(other);
-                rows.push_back({entityName(scene, other).buf, other == target});
-            });
-            return rows;
+    const int picked = searchCombo("##v", preview, [&] {
+        std::vector<ComboRow> rows;
+        rows.push_back({"None", !scene.isAlive(target)});
+        scene.forEachEntity([&](EntityId other) {
+            if (other == self) return;
+            listed.push_back(other);
+            rows.push_back({placedName(scene, other), other == target});
         });
-        if (picked < 0) return false;
-        const EntityId was = target;
-        target = picked == 0 ? EntityId{} : listed[static_cast<size_t>(picked) - 1];
-        return target != was;
-    }();
-    ImGui::EndDisabled();
-    if (prefabOwned) ImGui::SetItemTooltip("Set in the prefab: an override cannot name an entity");
-    ImGui::EndGroup();
-    return changed;
+        return rows;
+    });
+    if (picked >= 0) target = picked == 0 ? EntityId{} : listed[static_cast<size_t>(picked) - 1];
+
+    if (ImGui::BeginDragDropTarget()) {
+        const ImGuiPayload* row = ImGui::AcceptDragDropPayload(ENTITY_DRAG);
+        const EntityId dropped  = row ? *static_cast<const EntityId*>(row->Data) : EntityId{};
+        if (dropped && dropped != self) target = dropped;
+        ImGui::EndDragDropTarget();
+    }
+    return target != was;
 }
 
 namespace {
@@ -273,7 +278,7 @@ bool keyRows(std::vector<Key>& keys, Edit&& edit, Make&& makeKey) {
         timed    |= dragFloat(&keys[i].time, {"##time", 0.0f, 1.0f, 0.005f, "%.2f"});
         dragging |= ImGui::IsItemActive();
         timed    |= ImGui::IsItemDeactivatedAfterEdit();
-        ImGui::SetItemTooltip("Where in the life, 0 at birth to 1 at death");
+        itemTip("Where in the life, 0 at birth to 1 at death");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(-removeRoom());
         changed |= edit(keys[i]);
@@ -289,7 +294,7 @@ bool keyRows(std::vector<Key>& keys, Edit&& edit, Make&& makeKey) {
 }
 
 void previewTooltip(const char* tooltip) {
-    if (tooltip) ImGui::SetItemTooltip("%s", tooltip);
+    if (tooltip) itemTip("%s", tooltip);
 }
 
 bool curveWidget(Math::Curve& curve, float lo, float hi, const char* tooltip, bool mixed) {

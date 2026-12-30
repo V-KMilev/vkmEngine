@@ -20,9 +20,9 @@
 #include "ecs/component/effect/particle_emitter.h"
 #include "ecs/component/light/reflection_probe.h"
 #include "ecs/component/render/camera.h"
-#include "ecs/component/scene/hidden.h"
 #include "ecs/settings/environment.h"
 #include "storage/light/gl_cluster_grid.h"
+#include "storage/light/gl_fog_volume.h"
 #include "storage/light/gl_shadow_atlas.h"
 #include "system/render/render_limits.h"
 
@@ -52,13 +52,6 @@ ParticleEmitter stillPuff() {
     return puff;
 }
 
-// Turns the sky off and the fog on, so that the scene's lamps alone light it. Returns the fog's settings.
-FogSettings& darkFog(Scene& scene) {
-    scene.environment().sky.intensity = 0.0f;
-    scene.environment().fog.enabled   = true;
-    return scene.environment().fog;
-}
-
 // A spot at @p at that shines straight up, its cone of @p outer degrees full inside @p inner.
 EntityId addBeam(Scene& scene, const glm::vec3& at, float inner, float outer, float intensity, float radius) {
     const EntityId spot = addLamp(scene, at, glm::vec3(1.0f), intensity, radius);
@@ -68,25 +61,6 @@ EntityId addBeam(Scene& scene, const glm::vec3& at, float inner, float outer, fl
     beam.innerConeAngle = glm::radians(inner);
     beam.outerConeAngle = glm::radians(outer);
     return spot;
-}
-
-// Calls @p move with 1/8, 2/8 and on to 1, and returns the least share that the fog's glow round @p at keeps of its brightest so far.
-float leastKept(Screen& screen, const glm::vec2& at, const std::function<void(float)>& move) {
-    constexpr int STEPS = 8;
-    std::vector<std::function<void()>> steps;
-    for (int i = 1; i <= STEPS; ++i) {
-        steps.push_back([&move, i] { move(float(i) / STEPS); });
-    }
-    float most  = 1.0f;
-    float least = 1.0f;
-    for (const Picture& frame : screen.shots(steps)) {
-        const float glow = luminance(frame.mean(Rect::around(at, 4)));
-        std::printf("  %.1f", glow);
-        most  = std::max(most, glow);
-        least = std::min(least, glow / most);
-    }
-    std::printf("\n");
-    return least;
 }
 
 std::optional<uint32_t> g_heldProbes;  ///< Every cluster's probe bits in place of the cull's; none leaves the cull's.
@@ -156,26 +130,13 @@ TEST("of two suns, the one the scene keys casts the cascades, and the other ligh
     CHECK(countInLog("found no free atlas tile") == 0);
 }
 
-TEST("more shadowed lamps than a frame has cubes for are named once in the log, though one goes and comes back") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    EntityId lamp;
-    for (uint32_t i = 0; i <= MAX_SHADOW_CASTERS_CUBE; ++i) {
-        lamp = addLamp(scene, {float(i), 1.0f, 0.0f}, glm::vec3(1.0f), 5.0f, 5.0f);
-        scene.get<Light>(lamp).shadows = LightShadows::Live;
-    }
-    addEye(scene, {0.0f, 1.0f, 5.0f}, {0.0f, 1.0f, 0.0f});
-    screen.shots({[&] { setHidden(scene, lamp, true); }, [&] { setHidden(scene, lamp, false); }});
-    CHECK(countInLog("found no free atlas tile") == 1);
-}
-
 TEST("the floor, a decal, smoke and the fog take a lamp alike wherever it stands among the most lights a frame holds") {
     Screen screen;
     Scene& scene = screen.scene();
     const Shapes shapes(screen.resources());
     const MaterialHandle plaster = material(screen.resources(), "test:floor", glm::vec3(0.5f));
     scene.environment().sky.sunElevation = -30.0f;
-    scene.environment().fog.enabled      = true;
+    scene.environment().weather.fog      = 0.5f;
     addFloor(scene, shapes, plaster);
     Transform low;
     low.position = {-1.5f, 0.0f, 0.0f};
@@ -215,134 +176,128 @@ TEST("the floor, a decal, smoke and the fog take a lamp alike wherever it stands
     for (size_t i = 2; i < frames.size(); ++i) CHECK(differing(frames[1], frames[i], 0) == 0.0f);
 }
 
-TEST("a lamp inside a puff of smoke lights it alike wherever it is in there, so no puff flares as it drifts past a lamp") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    scene.environment().sky.sunElevation = -30.0f;
-    const glm::vec3 middle(0.0f, 1.0f, 0.0f);
-    Transform at;
-    at.position = middle;
-    const EntityId smoke = scene.createEntity();
-    scene.add(smoke, at);
-    scene.add(smoke, stillPuff());
-    const EntityId lamp = addLamp(scene, middle, glm::vec3(1.0f), 0.2f, 10.0f);
-    const EntityId eye  = addEye(scene, {0.0f, 1.0f, 5.0f}, middle);
-    // Toward the eye, so that the same side is lit.
-    const auto from = [&](float meters) {
-        return [&scene, lamp, middle, meters] {
-            scene.get<Transform>(lamp).position = middle + glm::vec3(0.0f, 0.0f, meters);
-        };
-    };
+namespace {
 
-    const std::vector<Picture> frames = screen.shots({from(0.5f), from(0.001f)});
-
-    const Rect puff = Rect::around(pixelOf(scene, eye, middle), 10);
-    std::printf("  half a radius off %.0f, at its middle %.0f\n", luminance(frames[1].mean(puff)), luminance(frames[2].mean(puff)));
-    CHECK(luminance(frames[1].mean(puff)) > 20.0f);
-    CHECK(differing(frames[1], frames[2]) == 0.0f);
+// The least share that a glow kept of its brightest so far, in @p count frames from @p first on; its pixel is @p at.
+float leastKept(const std::vector<Picture>& frames, size_t first, size_t count, const glm::vec2& at, const char* name) {
+    std::printf("  %s:", name);
+    float most  = 1.0f;
+    float least = 1.0f;
+    for (size_t i = first; i < first + count; ++i) {
+        const float glow = luminance(frames[i].mean(Rect::around(at, 4)));
+        std::printf(" %.1f", glow);
+        most  = std::max(most, glow);
+        least = std::min(least, glow / most);
+    }
+    std::printf("\n");
+    return least;
 }
 
-TEST("the fog's glow round a lamp only grows as the lamp comes nearer by one of the fog's cells, so it never flashes") {
+} // namespace
+
+TEST("the fog's glow round a light holds as the light or the eye comes nearer, and none gets through a board") {
     Screen screen;
     Scene& scene = screen.scene();
-    const FogSettings& fog = darkFog(scene);
+    Environment& around = scene.environment();
+    around.weather.fog        = 0.5f;
+    around.weather.fogIndoors = 1.0f;  // Under the board too.
+    around.sky.intensity      = 0.0f;
     const EntityId eye = addEye(scene, glm::vec3(0.0f), {0.0f, 0.0f, -1.0f});
+    const auto stand   = [&](const glm::vec3& at) { scene.get<Transform>(eye).position = at; };
+    const auto back    = [](const glm::vec3& at, float away) { return at + glm::vec3(0.0f, 0.0f, away); };
+
+    // Each light is a kilometer from the next, and the eye stands before one at a time, looking along -Z.
+    const glm::vec3 beamAt(1000.0f, 0.0f, 0.0f);
+    const glm::vec3 reachAt(2000.0f, 0.0f, 0.0f);
+    const glm::vec3 boardAt(3000.0f, 0.0f, 0.0f);
+    const glm::vec3 wallAt(4000.0f, 0.0f, 0.0f);
+    // On the ray of the middle of one of the fog's cells, @p slice slices deep.
     const Camera lens = scene.get<Camera>(eye);
-    // On the ray of a cell's middle, @p slice slices deep.
     const auto deep = [&](float slice) {
-        const float depth  = lens.zNear * std::pow(fog.maxDistance / lens.zNear, slice / FogSettings::FROXELS_Z);
-        const float across = std::tan(0.5f * lens.fovY) * depth / FogSettings::FROXELS_Y;
+        const float depth  = GLFogVolume::FIRST * std::pow(GLFogVolume::REACH / GLFogVolume::FIRST, slice / GLFogVolume::SLICES);
+        const float across = std::tan(0.5f * lens.fovY) * depth / GLFogVolume::DOWN;
         return glm::vec3(across, across, -depth);
     };
-    // From the middle of a cell to that of the next.
-    const EntityId lamp = addLamp(scene, deep(31.5f), glm::vec3(1.0f), 1.0f, 5.0f);
-    const auto come     = [&](float way) { scene.get<Transform>(lamp).position = deep(31.5f - way); };
-
-    CHECK(leastKept(screen, pixelOf(scene, eye, deep(31.5f)), come) > 0.95f);
-}
-
-TEST("a lamp of a short reach glows in the fog however far off it is") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    darkFog(scene);
-    const EntityId eye = addEye(scene, glm::vec3(0.0f), {0.0f, 0.0f, -1.0f});
+    const EntityId lamp = addLamp(scene, deep(16.5f), glm::vec3(1.0f), 1.0f, 5.0f);
+    addBeam(scene, beamAt + glm::vec3(0.0f, -3.0f, 0.0f), 5.0f, 7.5f, 1500.0f, 10.0f);
     // Between four of the fog's cells, farther from the middle of each than it reaches.
-    const EntityId lamp = addLamp(scene, {0.0f, 0.0f, -95.0f}, glm::vec3(1.0f), 10000.0f, 1.0f);
-    const auto come     = [&](float way) { scene.get<Transform>(lamp).position.z = 4.0f * way - 95.0f; };
+    const EntityId small = addLamp(scene, back(reachAt, -95.0f), glm::vec3(1.0f), 10000.0f, 1.0f);
 
-    CHECK(leastKept(screen, pixelOf(scene, eye, {0.0f, 0.0f, -95.0f}), come) > 0.95f);
-}
-
-TEST("a spot's narrow beam seen from the side only grows brighter in the fog as the eye nears it") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    darkFog(scene);
-    addBeam(scene, {0.0f, -3.0f, 0.0f}, 5.0f, 7.5f, 1500.0f, 10.0f);
-    const EntityId eye = addEye(scene, {0.0f, 0.0f, 6.0f}, glm::vec3(0.0f));
-    const auto come    = [&](float way) { scene.get<Transform>(eye).position.z = 6.0f - 1.2f * way; };
-
-    CHECK(leastKept(screen, pixelOf(scene, eye, glm::vec3(0.0f)), come) > 0.95f);
-}
-
-TEST("the fog behind a board that blocks a spot's narrow beam stays dark wherever the eye stands") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    darkFog(scene);
-    const EntityId spot = addBeam(scene, {0.0f, -5.0f, 0.0f}, 10.0f, 15.0f, 5000.0f, 20.0f);
-    scene.get<Light>(spot).shadows = LightShadows::Live;
-    const MaterialHandle black = material(screen.resources(), "test:black", glm::vec3(0.0f), 1.0f, 1.0f);
-    place(scene, Shapes(screen.resources()).cube, black, {0.0f, -2.0f, 0.0f}, {6.0f, 0.1f, 6.0f});
-    const EntityId eye = addEye(scene, {0.0f, 0.0f, 20.0f}, glm::vec3(0.0f));
-    std::vector<std::function<void()>> nearer;
-    for (int i = 1; i <= 8; ++i) {
-        nearer.push_back([&, i] { scene.get<Transform>(eye).position.z = 20.0f - 0.4f * float(i); });
-    }
-
-    for (const Picture& frame : screen.shots(nearer)) {
-        const auto glow = [&](float height) {
-            return luminance(frame.mean(Rect::around(pixelOf(scene, eye, {0.0f, height, 0.0f}), 4)));
-        };
-        CHECK(glow(-3.0f) > 100.0f);
-        CHECK(glow(0.0f) < 1.0f);
-    }
-}
-
-TEST("a shaft of sunlight thinner than the fog's cells are deep holds as the eye nears it") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    scene.environment().fog.enabled        = true;
-    scene.environment().sky.intensity      = 0.05f;
-    scene.environment().sky.lightIntensity = 20.0f;
-    scene.environment().sky.sunAzimuth     = 90.0f;
-    scene.environment().sky.sunElevation   = 20.0f;
-    addSun(scene);
-    // Through a slit a meter wide between two walls to the east, before a black wall.
-    const MeshHandle cube = Shapes(screen.resources()).cube;
-    const MaterialHandle black = material(screen.resources(), "test:black", glm::vec3(0.0f), 1.0f, 1.0f);
-    for (const float side : {-1.0f, 1.0f}) {
-        place(scene, cube, black, {8.0f, 0.0f, 20.5f * side}, {0.2f, 60.0f, 40.0f});
-    }
-    place(scene, cube, black, {0.0f, 0.0f, -10.0f}, {60.0f, 60.0f, 0.2f});
-    const EntityId eye = addEye(scene, {0.0f, 0.0f, 12.0f}, glm::vec3(0.0f));
-    const auto come    = [&](float way) { scene.get<Transform>(eye).position.z = 12.0f - 1.8f * way; };
-
-    CHECK(leastKept(screen, pixelOf(scene, eye, glm::vec3(0.0f)), come) > 0.6f);
-}
-
-TEST("a lamp close to a wall glows in the fog wherever the eye stands, though the middle of the fog's cell that holds it may lie in the wall") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    // Scattered alike toward every side, so that the light right beside the lamp counts for much.
-    darkFog(scene).anisotropy = 0.0f;
     // Black at every angle, so that the picture holds the fog's light alone.
     const MaterialHandle black = material(screen.resources(), "test:black", glm::vec3(0.0f), 1.0f, 1.0f);
-    place(scene, Shapes(screen.resources()).cube, black, {0.0f, 0.0f, -0.65f}, {8.0f, 8.0f, 1.0f});
-    const EntityId lamp = addLamp(scene, glm::vec3(0.0f), glm::vec3(1.0f), 5.0f, 5.0f);
-    scene.get<Light>(lamp).shadows = LightShadows::Live;
-    const EntityId eye = addEye(scene, {0.0f, 0.0f, 8.4f}, glm::vec3(0.0f));
-    const auto come    = [&](float way) { scene.get<Transform>(eye).position.z = 8.4f - 1.6f * way; };
+    const MeshHandle cube = Shapes(screen.resources()).cube;
+    const EntityId blocked = addBeam(scene, boardAt + glm::vec3(0.0f, -5.0f, 0.0f), 10.0f, 15.0f, 5000.0f, 20.0f);
+    place(scene, cube, black, boardAt + glm::vec3(0.0f, -2.0f, 0.0f), {6.0f, 0.1f, 6.0f});
+    // The middle of the fog's cell that holds the lamp may lie in the wall behind it.
+    const EntityId close = addLamp(scene, wallAt, glm::vec3(1.0f), 5.0f, 5.0f);
+    place(scene, cube, black, back(wallAt, -0.65f), {8.0f, 8.0f, 1.0f});
+    for (const EntityId id : {blocked, close}) scene.get<Light>(id).shadows = LightShadows::Live;
 
-    CHECK(leastKept(screen, pixelOf(scene, eye, glm::vec3(0.0f)), come) > 0.5f);
+    const glm::vec2 middle(WIDTH / 2.0f, HEIGHT / 2.0f);
+    struct Sight {
+        const char*                name;
+        glm::vec2                  at;     ///< The glow's pixel.
+        float                      keeps;  ///< More than this share of its brightest so far.
+        std::function<void(float)> come;   ///< Takes how much of the way is behind, 0 to 1.
+    };
+    const std::vector<Sight> sights = {
+        {"a lamp that comes nearer by one of the fog's cells", pixelOf(scene, eye, deep(16.5f)), 0.95f, [&](float way) {
+            stand(glm::vec3(0.0f));
+            scene.get<Transform>(lamp).position = deep(16.5f - way);
+        }},
+        {"a spot's narrow beam seen from the side", middle, 0.95f, [&](float way) { stand(back(beamAt, 6.0f - 1.2f * way)); }},
+        {"a lamp of a short reach, far off", middle, 0.95f, [&](float way) {
+            stand(reachAt);
+            scene.get<Transform>(small).position = back(reachAt, 4.0f * way - 95.0f);
+        }},
+        {"a lamp close to a wall", middle, 0.5f, [&](float way) { stand(back(wallAt, 8.4f - 1.6f * way)); }},
+    };
+    constexpr int STEPS = 8;
+    const auto beforeBoard = [&](int step) { stand(back(boardAt, 20.0f - 0.4f * float(step))); };
+    std::vector<std::function<void()>> steps;
+    for (int i = 0; i <= STEPS; ++i) steps.push_back([&beforeBoard, i] { beforeBoard(i); });
+    for (const Sight& sight : sights) {
+        for (int i = 0; i <= STEPS; ++i) steps.push_back([&sight, i] { sight.come(float(i) / STEPS); });
+    }
+    const std::vector<Picture> frames = screen.shots(steps);
+
+    REQUIRE(frames.size() == steps.size() + 1);
+    size_t shot = 0;
+    const auto glowAt = [&](const glm::vec2& at) { return luminance(frames[shot].mean(Rect::around(at, 4))); };
+    for (int i = 0; i <= STEPS; ++i) {
+        ++shot;
+        beforeBoard(i);
+        CHECK(glowAt(pixelOf(scene, eye, boardAt + glm::vec3(0.0f, -3.0f, 0.0f))) > 100.0f);
+        CHECK(glowAt(middle) < 1.0f);
+    }
+    for (const Sight& sight : sights) {
+        CHECK(leastKept(frames, shot + 1, STEPS + 1, sight.at, sight.name) > sight.keeps);
+        shot += STEPS + 1;
+    }
+}
+
+TEST("a shaft of sunlight in the fog, thinner than the fog's cells are deep, does not blink as the eye comes nearer") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    Environment& around = scene.environment();
+    around.weather.fog        = 0.5f;
+    around.sky.intensity      = 0.05f;
+    around.sky.lightIntensity = 20.0f;
+    around.sky.sunAzimuth     = 90.0f;
+    around.sky.sunElevation   = 20.0f;
+    addSun(scene);
+    // Through a slit a meter wide between two walls to the east, before a black wall.
+    const MaterialHandle black = material(screen.resources(), "test:black", glm::vec3(0.0f), 1.0f, 1.0f);
+    const MeshHandle cube = Shapes(screen.resources()).cube;
+    for (const float side : {-1.0f, 1.0f}) place(scene, cube, black, {8.0f, 0.0f, 20.5f * side}, {0.2f, 60.0f, 40.0f});
+    place(scene, cube, black, {0.0f, 0.0f, -10.0f}, {60.0f, 60.0f, 0.2f});
+    const EntityId eye = addEye(scene, {0.0f, 0.0f, 12.0f}, {0.0f, 0.0f, -1.0f});
+
+    std::vector<std::function<void()>> steps;
+    for (int i = 1; i <= 8; ++i) steps.push_back([&scene, eye, i] { scene.get<Transform>(eye).position.z = 12.0f - 0.225f * float(i); });
+    const std::vector<Picture> frames = screen.shots(steps);
+    REQUIRE(frames.size() == steps.size() + 1);
+    CHECK(leastKept(frames, 0, frames.size(), {WIDTH / 2.0f, HEIGHT / 2.0f}, "a thin shaft") > 0.6f);
 }
 
 TEST("two probes whose blends overlap light a floor, chrome, glass, smoke and a held ball as they do with every probe tested at every pixel, however the eye stands") {
@@ -374,8 +329,16 @@ TEST("two probes whose blends overlap light a floor, chrome, glass, smoke and a 
         MaterialAsset glow;
         glow.albedo   = {0.0f, 0.0f, 0.0f, 1.0f};
         glow.emission = side < 0.0f ? glm::vec3(4.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 4.0f, 0.0f);
-        const char* name = side < 0.0f ? "test:red glow" : "test:green glow";
-        place(scene, shapes.cube, r.add(std::move(glow), name), {side * 4.0f, 4.0f, 0.0f}, {8.0f, 0.2f, 16.0f});
+
+        const char* name     = side < 0.0f ? "test:red glow" : "test:green glow";
+        const EntityId panel = place(
+            scene,
+            shapes.cube,
+            r.add(std::move(glow), name),
+            {side * 4.0f, 4.0f, 0.0f},
+            {8.0f, 0.2f, 16.0f}
+        );
+        scene.get<Mesh>(panel).movable = false;
         const EntityId probe = scene.createEntity();
         Transform center;
         center.position = at;

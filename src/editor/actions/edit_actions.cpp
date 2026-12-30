@@ -22,16 +22,13 @@
 #include "view/view_framing.h"
 #include "view/view_placement.h"
 #include "undo/prefab_overrides.h"
-#include "actions/copy_parent.h"
 #include "actions/prefab_actions.h"
 #include "ecs/scene.h"
 #include "ecs/component/scene/hierarchy.h"
 #include "ecs/component/scene/transform.h"
-#include "ecs/component/prefab/prefab_instance.h"
 #include "ecs/component/ui/ui_canvas.h"
 #include "ecs/component/ui/ui_element.h"
 #include "ecs/hierarchy_operations.h"
-#include "io/scene/prefab.h"
 #include "ecs/prefab_instances.h"
 #include "resource/resource_manager.h"
 #include "actions/entity_copy.h"
@@ -42,15 +39,10 @@ namespace {
 
 bool refusedMove(const Scene& scene, EditorState& state, EntityId child, EntityId parent) {
     const char* refused = nullptr;
-    const EntityId owningInstance = Prefab::instanceRootOf(scene, child);
     // setParent refuses a cycle too, but the rest of the move would still push a step.
     if (child == parent || HierarchyOperations::isAncestorOf(scene, child, parent)) {
         refused = "An entity cannot be moved under itself or one of its own descendants";
-    } else if (refusesNewChild(scene, parent)) {
-        refused =
-            "A prefab instance is built from its prefab - an entity "
-            "moved into one is not saved with the scene";
-    } else if (owningInstance && owningInstance != child) {
+    } else if (Prefab::isPrefabPart(scene, child)) {
         refused = "This entity belongs to a prefab - move the instance root, or Unpack it first";
     }
     if (refused) state.shell.toasts.push(ToastKind::Warning, refused);
@@ -65,9 +57,10 @@ HierarchyPlace placeOf(const Scene& scene, EntityId entity) {
 // A dead parent means the top of the scene, and a sibling that is not a child of the parent means last.
 HierarchyPlace placeFor(const Scene& scene, const HierarchyPlace& wanted) {
     if (!wanted.parent || !scene.isAlive(wanted.parent)) return {};
-    const Hierarchy* beside = scene.tryGet<Hierarchy>(wanted.next);
-    const bool inside = beside && beside->parent() == wanted.parent;
-    return {wanted.parent, inside ? wanted.next : EntityId{}};
+    EntityId next = siblingUnder(scene, wanted.parent, wanted.next);
+    // A load builds the parts of a prefab instance before what was added to it.
+    while (Prefab::isPrefabPart(scene, next)) next = placeOf(scene, next).next;
+    return {wanted.parent, next};
 }
 
 // Moves the child to a place from placeFor(), and keeps its world pose.
@@ -143,74 +136,43 @@ glm::vec3 besideThem(const EditorCoreContext& ec, const std::vector<EntityId>& s
     return glm::vec3(width > 0.0f ? width : ec.state.person.prefs.snapTranslate, 0.0f, 0.0f);
 }
 
-struct Duplicate {
-    EntityId                 entity;
-    std::unique_ptr<Command> step;
-};
-
-Duplicate duplicateOne(EditorCoreContext& ec, EntityId source, const glm::vec3& away) {
-    Scene& scene = ec.frame.scene;
-    // When copyParent() refuses the source's parent, the copy goes to the top with the source's world pose.
-    const EntityId wasUnder = HierarchyOperations::parentOf(scene, source);
-    const EntityId parent   = copyParent(scene, wasUnder);
-    const Transform* pose = scene.tryGet<Transform>(source);
-    Transform at = HierarchyOperations::localTransformUnder(scene, parent, pose ? *pose : Transform{}, wasUnder);
-    at.position += glm::vec3(HierarchyOperations::spaceOf(scene, parent).fromWorld * glm::vec4(away, 0.0f));
-    const auto made = [&](EntityId copy) {
-        SubtreeSnapshot placed = SubtreeSnapshot::capture(scene, copy);
-        return Duplicate{copy, std::make_unique<CreateSubtreeCommand>(std::move(placed), "Duplicate Entity")};
-    };
-    if (const PrefabInstance* sourceInstance = scene.tryGet<PrefabInstance>(source)) {
-        const PrefabInstance instance = *sourceInstance;
-        const EntityId copy = buildInstance(ec, instance);
-        if (!copy) return {};
-        scene.get<Transform>(copy) = at;
-        if (parent) HierarchyOperations::setParent(scene, copy, parent);
-        return made(copy);
+// The original's subtree, with its root where the copy goes.
+SubtreeSnapshot originalFor(const Scene& scene, EntityId source, const glm::vec3& away) {
+    SubtreeSnapshot original = SubtreeSnapshot::capture(scene, source);
+    original.rootNext = placeFor(scene, {original.rootParent, original.rootNext}).next;
+    if (Transform* pose = original.values.tryGet<Transform>(0)) {
+        const glm::mat4 toParent = HierarchyOperations::spaceOf(scene, original.rootParent).fromWorld;
+        pose->position += glm::vec3(toParent * glm::vec4(away, 0.0f));
     }
-
-    SubtreeSnapshot snap = SubtreeSnapshot::capture(scene, source);
-    if (snap.entities.empty()) return {};
-
-    // The poses below the root are relative to it.
-    if (Transform* rootPose = snap.values.tryGet<Transform>(0)) *rootPose = at;
-    if (parent != wasUnder) {
-        snap.rootParent = {};
-        snap.rootNext   = {};
-    }
-
-    const EntityId copy = snap.applyCopy(scene);
-    if (!copy) return {};
-    readyCopy(scene, copy);
-    return made(copy);
+    return original;
 }
+
 } // namespace
 
 void duplicateSelection(EditorCoreContext& ec, bool inPlace) {
     Scene& scene = ec.frame.scene;
     EditorState& state = ec.state;
     const std::vector<EntityId> sources = selectedRoots(scene, state);
+    if (sources.empty()) return;
     const glm::vec3 away = inPlace ? glm::vec3(0.0f) : besideThem(ec, sources);
-    const EntityId active = state.document.selection.active();
-    EntityId activeCopy{};
-    auto batch = std::make_unique<CompositeCommand>("Duplicate");
-    std::vector<EntityId> clones;
-    clones.reserve(sources.size());
-    for (EntityId src : sources) {
-        Duplicate copy = duplicateOne(ec, src, away);
-        if (!copy.entity) continue;
-        if (src == active) activeCopy = copy.entity;
-        batch->add(std::move(copy.step));
-        clones.push_back(copy.entity);
-    }
-    if (clones.empty()) return;
+    std::vector<SubtreeSnapshot> originals;
+    for (const EntityId source : sources) originals.push_back(originalFor(scene, source, away));
+    const std::vector<EntityId> copies = SubtreeSnapshot::applyCopies(scene, originals);
 
+    auto batch = std::make_unique<CompositeCommand>("Duplicate");
+    for (const EntityId copy : copies) {
+        readyCopy(scene, copy);
+        SubtreeSnapshot placed = SubtreeSnapshot::capture(scene, copy);
+        batch->add(std::make_unique<CreateSubtreeCommand>(std::move(placed), "Duplicate Entity"));
+    }
     state.document.commands.push(std::move(batch));
 
+    const EntityId active = state.document.selection.active();
+    state.document.selection.select(copies.front());
+    for (size_t i = 1; i < copies.size(); ++i) state.document.selection.add(copies[i]);
     // A gizmo that is held on the active entity stays on its copy.
-    state.document.selection.select(clones.front());
-    for (size_t i = 1; i < clones.size(); ++i) state.document.selection.add(clones[i]);
-    state.document.selection.makeActive(activeCopy ? activeCopy : clones.front());
+    const auto at = std::find(sources.begin(), sources.end(), active);
+    state.document.selection.makeActive(at != sources.end() ? copies[at - sources.begin()] : copies.front());
 }
 
 bool hasSelectedAncestor(const Scene& scene, const EditorState& state, EntityId id) {
@@ -248,7 +210,7 @@ std::vector<EntityId> selectedRoots(const Scene& scene, const EditorState& state
 namespace {
 
 void warnDeleteInsideInstance(const Scene& scene, EditorState& state, EntityId entity) {
-    if (!Prefab::isInsideInstance(scene, entity)) return;
+    if (!Prefab::isPrefabPart(scene, entity)) return;
     const char* message =
         "This entity belongs to a prefab - it comes back on the next load unless you use Apply to Prefab";
     state.shell.toasts.push(ToastKind::Warning, message);
@@ -302,15 +264,11 @@ EntityId groupRoots(Scene& scene, EditorState& state, const std::vector<EntityId
 
 void groupSelection(Scene& scene, EditorState& state) {
     const std::vector<EntityId> roots = selectedRoots(scene, state);
-    // The scene does not save the inside of a prefab instance, so a group there would be gone at the next load.
-    for (const EntityId root : roots) {
-        const EntityId owner  = Prefab::instanceRootOf(scene, root);
-        const Hierarchy* node = scene.tryGet<Hierarchy>(root);
-        if ((owner && owner != root) || (node && refusesNewChild(scene, node->parent()))) {
-            const char* message = "This entity belongs to a prefab - group the instance root, or Unpack it first";
-            state.shell.toasts.push(ToastKind::Warning, message);
-            return;
-        }
+    const auto isPart = [&](EntityId root) { return Prefab::isPrefabPart(scene, root); };
+    if (std::any_of(roots.begin(), roots.end(), isPart)) {
+        const char* message = "This entity belongs to a prefab - group the instance root, or Unpack it first";
+        state.shell.toasts.push(ToastKind::Warning, message);
+        return;
     }
     if (const EntityId group = groupRoots(scene, state, roots)) state.document.selection.select(group);
 }

@@ -1,6 +1,7 @@
 // A world held at any stage of its arrival keeps its host and its game: a host's quit, as the window's close button makes, a quit from code, a scene asked for and a network session all work behind the screen.
 
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -109,47 +110,7 @@ bool hasNamed(const Scene& scene, const std::string& name) {
 
 } // namespace
 
-TEST("a world held at any stage of its arrival ends with its session as its host quits, as the window's close button makes it") {
-    for (int s = 0; s < STAGES; ++s) {
-        const auto stage = static_cast<Stage>(s);
-        Game game;
-        holdAt(game, stage);
-        int quitIn = 0;
-        int last   = 0;
-        game.runUntil(MOST, [&](int frame) {
-            last = frame;
-            if (quitIn == 0 && held(game, stage)) {
-                quitIn = frame;
-                game.engine().quit();
-            }
-            return false;
-        });
-        CHECK(quitIn > 0);
-        CHECK(last == quitIn);
-    }
-}
-
-TEST("a world held at any stage of its arrival ends with its session as its game quits") {
-    for (int s = 0; s < STAGES; ++s) {
-        const auto stage = static_cast<Stage>(s);
-        Game game;
-        holdAt(game, stage);
-        int quitIn = 0;
-        int last   = 0;
-        game.runUntil(MOST, [&](int frame) {
-            last = frame;
-            if (quitIn == 0 && held(game, stage)) {
-                quitIn = frame;
-                game.engine().sceneChange().quit();
-            }
-            return false;
-        });
-        CHECK(quitIn > 0);
-        CHECK(last == quitIn);
-    }
-}
-
-TEST("a world held at any stage of its arrival is replaced by a scene asked for") {
+TEST("a world held at any stage of its arrival still ends, and goes as another scene is asked for") {
     openProject();
     {
         World author;
@@ -157,20 +118,36 @@ TEST("a world held at any stage of its arrival is replaced by a scene asked for"
         author.scene.add(id, makeName("Next"));
         REQUIRE(SceneSerializer::save(author.scene, author.resources, (Roots::scenes() / "next.json").string()));
     }
+    struct Ask {
+        const char* name;
+        void (*make)(Game& game);
+        bool quits;
+    };
+    const Ask asks[] = {
+        {"the host quits", [](Game& game) { game.engine().quit(); }, true},
+        {"the game quits", [](Game& game) { game.engine().sceneChange().quit(); }, true},
+        {"a scene is asked for", [](Game& game) { game.engine().sceneChange().load("scenes/next.json", game.scene().epoch()); }, false},
+    };
     for (int s = 0; s < STAGES; ++s) {
-        const auto stage = static_cast<Stage>(s);
-        Game game;
-        holdAt(game, stage);
-        bool asked = false;
-        const int came = game.runUntil(MOST, [&](int) {
-            if (!asked && held(game, stage)) {
-                asked = true;
-                game.engine().sceneChange().load("scenes/next.json", game.scene().epoch());
-            }
-            return hasNamed(game.scene(), "Next");
-        });
-        CHECK(asked);
-        CHECK(came > 0);
+        for (const Ask& ask : asks) {
+            const auto stage = static_cast<Stage>(s);
+            std::printf("  stage %d, %s\n", s, ask.name);
+            Game game;
+            holdAt(game, stage);
+            int askedIn = 0;
+            int last    = 0;
+            const int came = game.runUntil(MOST, [&](int frame) {
+                last = frame;
+                if (askedIn == 0 && held(game, stage)) {
+                    askedIn = frame;
+                    ask.make(game);
+                }
+                return hasNamed(game.scene(), "Next");
+            });
+            CHECK(askedIn > 0);
+            if (ask.quits) CHECK(last == askedIn);
+            else           CHECK(came > 0);
+        }
     }
 }
 

@@ -32,6 +32,13 @@ void forEachPosedBody(const Scene& scene, Fn&& fn) {
     }
 }
 
+void mark(std::vector<bool>& bySlot, uint32_t slot) {
+    if (bySlot.size() <= slot) bySlot.resize(slot + 1, false);
+    bySlot[slot] = true;
+}
+
+bool falls(const Ragdoll& ragdoll) { return ragdoll.active && !ragdoll.bones.empty(); }
+
 } // namespace
 
 bool isPosedByAnimation(const Scene& scene, EntityId entity) {
@@ -40,14 +47,27 @@ bool isPosedByAnimation(const Scene& scene, EntityId entity) {
     return posed && scene.isAlive(entity);
 }
 
+bool hasFallen(const Scene& scene, EntityId entity) {
+    const Ragdoll* own = scene.tryGet<Ragdoll>(entity);
+    return own && falls(*own);
+}
+
 void markPosedByAnimation(const Scene& scene, std::vector<bool>& bySlot) {
     bySlot.clear();
     forEachPosedBody(scene, [&](EntityId body) {
         // The whole id, because the slot of a dead bone may hold another entity.
-        if (!scene.isAlive(body)) return;
-        if (bySlot.size() <= body.slot()) bySlot.resize(body.slot() + 1, false);
-        bySlot[body.slot()] = true;
+        if (scene.isAlive(body)) mark(bySlot, body.slot());
     });
+}
+
+void markInactive(const Scene& scene, std::vector<bool>& bySlot) {
+    markPosedByAnimation(scene, bySlot);
+    const auto* ragdolls = scene.storage<Ragdoll>();
+    if (!ragdolls) return;
+
+    for (uint32_t i = 0; i < ragdolls->size(); ++i) {
+        if (falls(ragdolls->dataAt(i))) mark(bySlot, ragdolls->keyAt(i));
+    }
 }
 
 } // namespace Vkm::Engine

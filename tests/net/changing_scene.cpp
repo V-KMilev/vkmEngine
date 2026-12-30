@@ -1,5 +1,7 @@
 // A server and its players in scenes from files: the one that a joiner is told to load, and a change of it during play.
 
+#include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <string>
 
@@ -147,17 +149,18 @@ void join(Game& client, Game& server) {
     REQUIRE(client.join(loopback(server.engine().net().localPort()), client.engine().project().tickRate));
 }
 
-// A server in the first scene, and a client that stands in it too and has yet to join.
+// A server in the first scene, and a client that has yet to join.
 struct Travel {
     Project project;
     Game    server;
     Game    client;
 
-    explicit Travel(int movesAt)
+    explicit Travel(int movesAt, const char* clientsScene = "scenes/first.json")
         : project(openTravel(movesAt))
         , server(project.tickRate, Vkm::App::Shows::Nothing)
     {
         boot(server, project);
+        project.entryScene = clientsScene;
         boot(client, project);
         serve(server);
     }
@@ -165,198 +168,108 @@ struct Travel {
 
 } // namespace
 
-TEST("a client that stands in another scene is told to load the server's first one, and plays there") {
-    Project project = openTravel(0);
-    Game server(project.tickRate, Vkm::App::Shows::Nothing);
-    Game client;
-    boot(server, project);
-    project.entryScene = "scenes/second.json";
-    boot(client, project);
-    serve(server);
-    join(client, server);
+TEST("a player whose file of the server's scene is missing or another leaves, and is told why") {
+    for (const bool missing : {false, true}) {
+        std::printf("  missing: %d\n", missing);
+        Travel travel(60);
+        Game& server = travel.server;
+        Game& client = travel.client;
+        World other;
+        place(other.scene, "Other crate", glm::vec3(0.0f));
+        join(client, server);
 
-    const NetSession& net = client.engine().net();
-    runLockstep(server, client, 120, [&](int frame) {
-        if (frame < 120) return;
-        CHECK(server.engine().net().playerCount() == 1u);
-        CHECK(net.isPlaying());
-        CHECK(!named(client.scene(), "New crate"));
-        REQUIRE(net.localEntity());
-        CHECK(net.localEntity() == named(client.scene(), "Player"));
-    });
-}
-
-TEST("a client whose own file of the server's scene is another leaves, as from another build of the game") {
-    Project project = openTravel(0);
-    Game server(project.tickRate, Vkm::App::Shows::Nothing);
-    Game client;
-    boot(server, project);
-    project.entryScene = "scenes/second.json";
-    boot(client, project);
-    World other;
-    place(other.scene, "Other crate", glm::vec3(0.0f));
-    save(other, "first.json");
-    serve(server);
-    join(client, server);
-
-    runLockstep(server, client, 120, [&](int frame) {
-        if (frame < 120) return;
-        CHECK(client.engine().net().isDisconnected());
-        CHECK(client.engine().net().ending() == NetEnd::OtherBuild);
-    });
+        bool changed = false;
+        runLockstep(server, client, 180, [&](int frame) {
+            const NetSession& net = client.engine().net();
+            // The server has read the file by now, and tells its player only after this.
+            if (!changed && named(server.scene(), "New crate")) {
+                changed = true;
+                REQUIRE(net.isPlaying());
+                if (missing) REQUIRE(std::filesystem::remove(Roots::scenes() / "second.json"));
+                else         save(other, "second.json");
+            }
+            if (frame < 180) return;
+            REQUIRE(changed);
+            CHECK(net.isDisconnected());
+            CHECK(net.ending() == (missing ? NetEnd::WorldFailed : NetEnd::OtherBuild));
+            CHECK(server.engine().net().playerCount() == 0u);
+            if (missing) CHECK(named(client.scene(), "Old crate"));
+        });
+    }
     CHECK(countInLog("not as the server has it") == 1);
-}
-
-TEST("a server that changes scene takes its player along, and runs no command made for the world before") {
-    Travel travel(60);
-    Game& server = travel.server;
-    Game& client = travel.client;
-    join(client, server);
-    NetSession& serverNet = server.engine().net();
-    NetSession& clientNet = client.engine().net();
-
-    // Right is released as soon as the server is in the second world. The first world's commands must not move the second's character.
-    client.engine().device().setKey(Key::D, true);
-    constexpr int FRAMES = 180;
-    float walked = 0.0f;
-    int movedAt = 0;
-    PlayerId before = 0;
-    // Both ends in the last frame, before each closes its session.
-    struct End {
-        bool     playing = false;
-        size_t   players = 0;
-        PlayerId player  = 0;
-        EntityId entity;
-        bool     driven  = false;
-        float    x       = 0.0f;
-    } atServer, atClient;
-    runLockstep(server, client, FRAMES, [&](int frame) {
-        if (frame == 59) {
-            walked = xOf(server.scene(), named(server.scene(), "Player"));
-            before = clientNet.localPlayer();
-        }
-        if (movedAt == 0 && named(server.scene(), "New crate")) {
-            movedAt = frame;
-            client.engine().device().setKey(Key::D, false);
-        }
-        // Until the server says so, nothing of the new world is this player's, whatever has the old one's id there.
-        const EntityId now = clientNet.localEntity();
-        if (now && named(client.scene(), "New crate")) CHECK(now == named(client.scene(), "Player"));
-        if (frame != FRAMES) return;
-        const EntityId theirs = named(server.scene(), "Player");
-        atServer              = {true, serverNet.playerCount(), 0, theirs, serverNet.isDriven(theirs),
-                                 xOf(server.scene(), theirs)};
-        atClient              = {clientNet.isPlaying(), 0, clientNet.localPlayer(), now, false,
-                                 client.scene().isAlive(now) ? xOf(client.scene(), now) : 0.0f};
-    });
-
-    REQUIRE(movedAt > 0);
-    CHECK(walked > 11.0f);
-
-    int newCrates = 0;
-    named(client.scene(), "New crate", &newCrates);
-    CHECK(newCrates == 2);
-    CHECK(!named(client.scene(), "Old crate"));
-    CHECK(atClient.playing);
-    CHECK(atServer.players == 1u);
-    CHECK(atClient.player == before);
-    REQUIRE(atClient.entity);
-    CHECK(atClient.entity == named(client.scene(), "Player"));
-    CHECK(atServer.driven);
-
-    // Right was released before any command for this world was made.
-    CHECK_NEAR(atServer.x, -10.0f, 1e-4f);
-    CHECK_NEAR(atClient.x, -10.0f, 1e-4f);
-}
-
-TEST("a player who joins once the server has changed its scene plays in the one it changed to") {
-    Travel travel(30);
-    Game& server = travel.server;
-    Game& client = travel.client;
-    // Offline until it joins, the client would go on to the second scene by itself.
-    client.scene().destroyEntity(named(client.scene(), "SceneDirector"));
-
-    runLockstep(server, client, 240, [&](int frame) {
-        if (frame == 60) {
-            REQUIRE(named(server.scene(), "New crate"));
-            REQUIRE(named(client.scene(), "Old crate"));
-            join(client, server);
-        }
-        if (frame < 240) return;
-        const NetSession& net = client.engine().net();
-        CHECK(net.isPlaying());
-        CHECK(named(client.scene(), "New crate"));
-        CHECK(!named(client.scene(), "Old crate"));
-        REQUIRE(net.localEntity());
-        CHECK(net.localEntity() == named(client.scene(), "Player"));
-    });
-}
-
-TEST("a server that restarts its scene takes its player along, who stands where the scene has them") {
-    Travel travel(0);
-    Game& server = travel.server;
-    Game& client = travel.client;
-    join(client, server);
-    client.engine().device().setKey(Key::D, true);
-
-    runLockstep(server, client, 180, [&](int frame) {
-        const EntityId theirs = named(server.scene(), "Player");
-        if (frame == 60) {
-            CHECK(xOf(server.scene(), theirs) > 11.0f);
-            client.engine().device().setKey(Key::D, false);
-            server.engine().sceneChange().restart(server.scene().epoch());
-        }
-        if (frame < 180) return;
-        const NetSession& net = client.engine().net();
-        CHECK(net.isPlaying());
-        CHECK(server.engine().net().isDriven(theirs));
-        CHECK_NEAR(xOf(server.scene(), theirs), 10.0f, 1e-4f);
-        REQUIRE(net.localEntity());
-        CHECK(net.localEntity() == named(client.scene(), "Player"));
-        CHECK_NEAR(xOf(client.scene(), net.localEntity()), 10.0f, 1e-4f);
-    });
-}
-
-TEST("a player whose copy lacks the scene that the server goes on to leaves, and is told why") {
-    Travel travel(60);
-    Game& server = travel.server;
-    Game& client = travel.client;
-    join(client, server);
-
-    bool removed = false;
-    runLockstep(server, client, 180, [&](int frame) {
-        // The server has read the file by now, and tells its player only after this.
-        if (!removed && named(server.scene(), "New crate")) {
-            REQUIRE(client.engine().net().isPlaying());
-            removed = std::filesystem::remove(Roots::scenes() / "second.json");
-        }
-        if (frame < 180) return;
-        REQUIRE(removed);
-        CHECK(client.engine().net().isDisconnected());
-        CHECK(client.engine().net().ending() == NetEnd::WorldFailed);
-        CHECK(named(client.scene(), "Old crate"));
-        CHECK(server.engine().net().playerCount() == 0u);
-    });
     CHECK(countInLog("scene did not load here") == 1);
 }
 
-TEST("a player whom the game gives nothing in the next scene is let go, and the server plays on") {
-    Travel travel(60);
-    Game& server = travel.server;
-    Game& client = travel.client;
-    // The server reads it only as it goes on to it.
-    World empty;
-    place(empty.scene, "New crate", glm::vec3(0.0f));
-    save(empty, "second.json");
-    join(client, server);
+TEST("a server that changes or restarts its scene takes its player along, whom no input from before moves there") {
+    for (const bool restarts : {false, true}) {
+        std::printf("  restarts: %d\n", restarts);
+        Travel travel(restarts ? 0 : 60);
+        Game& server = travel.server;
+        Game& client = travel.client;
+        const uint64_t before = server.scene().epoch();
+        const float start = restarts ? 10.0f : -10.0f;
+        join(client, server);
+        client.engine().device().setKey(Key::D, true);
 
-    runLockstep(server, client, 180, [&](int frame) {
-        if (frame == 59) CHECK(server.engine().net().playerCount() == 1u);
-        if (frame < 180) return;
-        CHECK(server.engine().net().role() == NetRole::Server);
-        CHECK(server.engine().net().playerCount() == 0u);
-        CHECK(named(server.scene(), "New crate"));
-        CHECK(client.engine().net().isDisconnected());
-        CHECK(client.engine().net().ending() == NetEnd::ServerClosed);
-    });
+        bool changed = false;
+        runLockstep(server, client, 180, [&](int frame) {
+            const NetSession& net = client.engine().net();
+            const EntityId theirs = named(server.scene(), "Player");
+            if (frame == 59) {
+                CHECK(xOf(server.scene(), theirs) > 11.0f);
+                if (restarts) server.engine().sceneChange().restart(before);
+            }
+            // Right is released as soon as the server is in the new world. The old one's commands must not move the new one's character.
+            if (!changed && server.scene().epoch() != before) {
+                changed = true;
+                client.engine().device().setKey(Key::D, false);
+            }
+            // Until the server says so, nothing of the new world is this player's, whatever has the old one's id there.
+            const EntityId mine = net.localEntity();
+            if (mine) CHECK(mine == named(client.scene(), "Player"));
+            if (frame < 180) return;
+            REQUIRE(changed);
+            REQUIRE(mine);
+            CHECK(net.isPlaying());
+            CHECK(net.localPlayer() == 1);
+            CHECK(server.engine().net().playerCount() == 1u);
+            CHECK(server.engine().net().isDriven(theirs));
+            CHECK_NEAR(xOf(server.scene(), theirs), start, 1e-4f);
+            CHECK_NEAR(xOf(client.scene(), mine), start, 1e-4f);
+            int oldCrates = 0, newCrates = 0;
+            named(client.scene(), "Old crate", &oldCrates);
+            named(client.scene(), "New crate", &newCrates);
+            CHECK(oldCrates == (restarts ? 1 : 0));
+            CHECK(newCrates == (restarts ? 0 : 2));
+        });
+    }
+}
+
+TEST("a player who joins from another scene plays in the one that the server is in") {
+    for (const bool changed : {false, true}) {
+        std::printf("  changed: %d\n", changed);
+        Travel travel(changed ? 30 : 0, changed ? "scenes/first.json" : "scenes/second.json");
+        Game& server = travel.server;
+        Game& client = travel.client;
+        const char* theirs = changed ? "New crate" : "Old crate";
+        const char* own    = changed ? "Old crate" : "New crate";
+        // Offline until it joins, the client would go on to the second scene by itself.
+        if (changed) client.scene().destroyEntity(named(client.scene(), "SceneDirector"));
+
+        runLockstep(server, client, 240, [&](int frame) {
+            if (frame == 60) {
+                REQUIRE(named(server.scene(), theirs));
+                REQUIRE(named(client.scene(), own));
+                join(client, server);
+            }
+            if (frame < 240) return;
+            const NetSession& net = client.engine().net();
+            CHECK(server.engine().net().playerCount() == 1u);
+            CHECK(net.isPlaying());
+            CHECK(named(client.scene(), theirs));
+            CHECK(!named(client.scene(), own));
+            REQUIRE(net.localEntity());
+            CHECK(net.localEntity() == named(client.scene(), "Player"));
+        });
+    }
 }

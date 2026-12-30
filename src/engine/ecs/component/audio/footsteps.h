@@ -9,7 +9,7 @@ namespace Vkm::Engine {
 /**
  * @brief Makes a character's steps and landings heard, on the entity of its CharacterController: FootstepSystem plays the GroundSound underfoot at each footstep marker of the clip its rig plays, and as it lands out of the air.
  *
- * A clip without markers makes no steps.
+ * A clip without markers makes no steps. In snow, a step sounds of snow and not of the ground.
  */
 struct Footsteps {
     static constexpr std::string_view MARKER = "footstep";  ///< The name of the clips' markers.

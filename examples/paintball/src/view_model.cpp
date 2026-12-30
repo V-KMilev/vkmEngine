@@ -45,7 +45,7 @@ void ViewModel::onUpdate(float dt) {
     if (!player || !ammo || !walk || !marker) return;
     // The sleeves are the player's jersey.
     Mesh* sleeves = tryGet<Mesh>(m_sleeves);
-    if (sleeves) sleeves->material = marker->palette.jerseys.of(player->paint);
+    if (sleeves) sleeves->color = marker->palette.of(player->paint);
 
     const bool out       = player->state == PlayerState::Out;
     const bool reloading = ammo->reloadEnds > 0.0;

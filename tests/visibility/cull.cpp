@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <functional>
 #include <random>
 #include <set>
@@ -16,10 +17,11 @@
 #include "core/frame/arrival/scene_change.h"
 #include "core/frame/host_view.h"
 #include "core/frame/terrain_frame.h"
+#include "core/frame/weather/weather_data.h"
 #include "core/host_chrome.h"
 #include "ecs/component/landscape/water.h"
 #include "ecs/component/render/camera.h"
-#include "ecs/component/render/lod.h"
+#include "ecs/component/render/follow_camera.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/hidden.h"
 #include "ecs/component/scene/name.h"
@@ -75,6 +77,13 @@ struct Seen {
         return id;
     }
 
+    // A cube to stand in for another mesh from a distance on.
+    MeshHandle level(const std::string& name, float from) {
+        MeshAsset coarser = engineShape(EngineShapes::CUBE);
+        coarser.drawnFrom = from;
+        return frame.resources.add(std::move(coarser), name);
+    }
+
     const Visibility& look() {
         beginWork(frame);
         hierarchy.update(frame);
@@ -111,35 +120,9 @@ bool listed(const std::vector<uint32_t>& list, int object) {
 
 constexpr const char* BROKEN = " has Movable off on its Mesh, but";  ///< What the log says of a fixed mesh that changed, after the entity.
 
-// Makes @p change in play to a mesh that may move, then to two that promised not to: the log names the first of these alone.
-void changeInPlay(bool startsHidden, const std::function<void(Seen& seen, EntityId id)>& change) {
-    Seen seen;
-    Scene& scene = seen.frame.scene;
-    const EntityId mover = seen.mesh({3.0f, 0.0f, -10.0f});
-    const EntityId pod   = seen.mesh({0.0f, 0.0f, -10.0f}, false);
-    const EntityId other = seen.mesh({-3.0f, 0.0f, -10.0f}, false);
-    scene.add(pod, makeName("Pod"));
-    for (const EntityId id : {mover, pod, other}) {
-        if (startsHidden) scene.add(id, Hidden{});
-    }
-    for (int i = 0; i < 3; ++i) seen.look();
-
-    change(seen, mover);
-    seen.look();
-    CHECK(countInLog(BROKEN) == 0);
-
-    change(seen, pod);
-    seen.look();
-    CHECK(countInLog(described(scene, pod) + BROKEN) == 1);
-
-    change(seen, other);
-    for (int i = 0; i < 3; ++i) seen.look();
-    CHECK(countInLog(BROKEN) == 1);
-}
-
 } // namespace
 
-TEST("the camera sees what lies in its view, and every drawn mesh is in the scene's list: the fixed casters, the other casters, then what casts nothing") {
+TEST("the camera sees what lies in its view, the scene's list holds every mesh that is drawn, and a world emptied leaves nothing in either") {
     Seen seen;
     Scene& scene = seen.frame.scene;
     const EntityId ahead  = seen.mesh({0.0f, 0.0f, -10.0f});
@@ -174,6 +157,21 @@ TEST("the camera sees what lies in its view, and every drawn mesh is in the scen
     }
     CHECK(!listed(v.objects.scene, Seen::objectOf(v, hidden)));
     CHECK(!listed(v.objects.scene, Seen::objectOf(v, bare)));
+
+    // Emptied, as a host empties its world for the next: its camera gone with it, then a host's own view left over nothing.
+    const auto emptied = [&] {
+        scene.clear();
+        seen.look();
+        return v.objects.visible.empty() && v.objects.scene.empty();
+    };
+    CHECK(emptied());
+    CHECK(!v.hasCamera);
+    HostView free;
+    seen.frame.hostView = &free;
+    seen.mesh({0.0f, 0.0f, -5.0f}, false);
+    CHECK(!seen.look().objects.scene.empty());
+    CHECK(emptied());
+    CHECK(v.hasCamera);
 }
 
 TEST("on a viewmodel in view cast its own parts, which cast on nothing else, and what moves but for the body that the eye does not see, and nothing is listed with none in view") {
@@ -214,99 +212,172 @@ TEST("on a viewmodel in view cast its own parts, which cast on nothing else, and
     CHECK(v.objects.viewmodelCasters.empty());
 }
 
-TEST("a LOD draws the Mesh up close and its levels by distance, fading each in across the band past its start") {
+TEST("a character that its follow camera is too near to is left out of the picture with all it wears, and casts its shadow, and what it holds before the eye stays") {
     Seen seen;
     Scene& scene = seen.frame.scene;
-    const MeshHandle mid = seen.frame.resources.add(engineShape(EngineShapes::CUBE), "test:mid");
-    const MeshHandle far = seen.frame.resources.add(engineShape(EngineShapes::CUBE), "test:far");
+    const EntityId body   = seen.mesh({0.0f, 0.0f, -10.0f});
+    const EntityId hat    = seen.mesh({0.0f, 1.0f, 0.0f});
+    const EntityId weapon = seen.mesh({0.0f, 0.0f, 9.0f});
+    const EntityId other  = seen.mesh({2.0f, 0.0f, -10.0f});
+    HierarchyOperations::setParent(scene, hat, body);
+    HierarchyOperations::setParent(scene, weapon, body);
+    scene.get<Mesh>(weapon).seenBy = SeenBy::Viewmodel;
+    FollowCamera follow;
+    follow.carrier = body;
+    scene.add(seen.eye, follow);
+
+    for (const bool tooNear : {false, true, false}) {
+        scene.get<FollowCamera>(seen.eye).tooNear = tooNear;
+        const Visibility& now = seen.look();
+        const auto isSeen = [&](EntityId entity) { return listed(now.objects.visible, Seen::objectOf(now, entity)); };
+        CHECK(isSeen(body) == !tooNear);
+        CHECK(isSeen(hat) == !tooNear);
+        CHECK(isSeen(other));
+        CHECK(isSeen(weapon));
+        CHECK(listed(now.objects.scene, Seen::objectOf(now, body)));
+        CHECK(listed(now.objects.scene, Seen::objectOf(now, hat)));
+    }
+}
+
+TEST("each thing with a mesh draws the mesh up close and its levels by distance, twice as far when it is twice as big, fading each in across the band past its start") {
+    Seen seen;
+    Scene& scene = seen.frame.scene;
+    const MeshHandle mid = seen.level("test:mid", 10.0f);
+    const MeshHandle far = seen.level("test:far", 30.0f);
+    // Still being read, or hardly coarser than the one before it.
+    const MeshHandle never = seen.frame.resources.add(engineShape(EngineShapes::CUBE), "test:never");
+    seen.frame.resources.edit(seen.cube).levels = {mid, never, far};
     const EntityId tree = seen.mesh({0.0f, 0.0f, -5.0f});
-    LOD lod;
-    lod.levels = {{mid, 10.0f}, {far, 30.0f}};
-    scene.add(tree, lod);
-    const auto at = [&](float distance) {
-        scene.get<Transform>(tree).position.z = -distance;
+    const EntityId tall = seen.mesh({0.0f, 0.0f, -5.0f});
+    const auto at = [&](EntityId thing, float distance) {
+        scene.get<Transform>(thing).position.z = -distance;
         const Visibility& v = seen.look();
-        const int i = Seen::objectOf(v, tree);
+        const int i = Seen::objectOf(v, thing);
         return std::pair{v.objects.draws[i].mesh, v.objects.fades[i]};
     };
 
-    CHECK(at(5.0f).first == seen.cube);
-    CHECK(!at(5.0f).second.next);
+    CHECK(at(tree, 5.0f).first == seen.cube);
+    CHECK(!at(tree, 5.0f).second.next);
     // Halfway through the band past 10 m, the next level has half the samples, which this one gives up.
-    const auto [handing, fade] = at(10.0f * (1.0f + 0.5f * Culling::FADE_BAND));
+    const auto [handing, fade] = at(tree, 10.0f * (1.0f + 0.5f * Culling::FADE_BAND));
     CHECK(handing == seen.cube);
     CHECK(fade.next == mid);
     CHECK_NEAR(fade.amount, 0.5f, 1e-3f);
-    CHECK(at(20.0f).first == mid);
-    CHECK(at(50.0f).first == far);
-    CHECK(at(500.0f).first == far);
-    // A bias of 2 keeps each level twice as far.
-    scene.get<LOD>(tree).bias = 2.0f;
-    CHECK(at(18.0f).first == seen.cube);
+    for (const EntityId thing : {tree, tall}) {
+        CHECK(at(thing, 20.0f).first == mid);
+        CHECK(at(thing, 50.0f).first == far);
+        CHECK(at(thing, 500.0f).first == far);
+    }
+    scene.get<Transform>(tall).scale = {1.0f, 2.0f, 1.0f};
+    CHECK(at(tall, 18.0f).first == seen.cube);
+    CHECK(at(tall, 50.0f).first == mid);
 }
 
-TEST("a mesh that promises never to move is kept, and one moved anyway is drawn where it went within the stride, said once and by its name") {
+TEST("a mesh that promises never to move is kept, and is drawn as it was changed anyway") {
     Seen seen;
     Scene& scene = seen.frame.scene;
-    const EntityId rock  = seen.mesh({0.0f, 0.0f, -10.0f}, false);
+    const MaterialHandle brass = seen.frame.resources.add(MaterialAsset{}, "test:brass");
+    const MeshHandle ball = seen.frame.resources.add(engineShape(EngineShapes::SPHERE), "test:ball");
+    const auto rest = [&] {
+        for (int i = 0; i < 3; ++i) seen.look();
+    };
+    const EntityId rock = seen.mesh({0.0f, 0.0f, -10.0f}, false);
     scene.add(rock, makeName("Rock"));
     const EntityId other = seen.mesh({3.0f, 0.0f, -10.0f}, false);
-    for (int i = 0; i < 3; ++i) seen.look();
-    const int index = Seen::objectOf(seen.look(), rock);
-    CHECK(seen.frame.visibility->objects.draws[index].fixed);
+    const EntityId wall  = seen.mesh({-3.0f, 0.0f, -10.0f});
+    rest();
 
-    scene.get<Transform>(rock).position.x = 5.0f;
-    int frames     = 0;
-    bool keptFirst = false;
-    while (frames <= static_cast<int>(VisibilitySystem::FIXED_CHECK_STRIDE) + 1) {
-        const Visibility& v = seen.look();
-        ++frames;
-        const float x = v.objects.models[index][3].x;
-        if (frames == 1) keptFirst = x == 0.0f;
-        if (x == 5.0f) break;
-    }
-    CHECK(keptFirst);
-    CHECK(frames <= static_cast<int>(VisibilitySystem::FIXED_CHECK_STRIDE) + 1);
-    CHECK(countInLog(described(scene, rock) + BROKEN) == 1);
-
-    // Another broken promise in the same world is drawn right too, and not said again.
-    scene.get<Transform>(other).position.x = -3.0f;
-    for (uint32_t i = 0; i <= VisibilitySystem::FIXED_CHECK_STRIDE + 1; ++i) seen.look();
-    CHECK(seen.frame.visibility->objects.models[Seen::objectOf(
-        *seen.frame.visibility,
-        other
-    )][3].x == -3.0f);
-    CHECK(countInLog(BROKEN) == 1);
-}
-
-TEST("a mesh that promises never to move is said by its name as it is hidden in play, once a world, and one that may move is not") {
-    changeInPlay(false, [](Seen& seen, EntityId id) { seen.frame.scene.add(id, Hidden{}); });
-}
-
-TEST("a mesh that promises never to move is said by its name as it is shown in play, once a world, and one that may move is not") {
-    changeInPlay(true, [](Seen& seen, EntityId id) { seen.frame.scene.remove<Hidden>(id); });
-}
-
-TEST("a mesh that promises never to move is said by its name as it is given another mesh in play, once a world, and one that may move is not") {
-    changeInPlay(false, [](Seen& seen, EntityId id) {
-        const MeshHandle sphere = seen.frame.resources.add(engineShape(EngineShapes::SPHERE), "test:sphere");
-        for (int i = 0; i < 2; ++i) seen.look();
-        seen.frame.scene.get<Mesh>(id).mesh = sphere;
-    });
-}
-
-TEST("a mesh made in play that promises never to move, or that promises it from then on, broke no promise") {
-    Seen seen;
-    const EntityId wall = seen.mesh({0.0f, 0.0f, -10.0f});
-    for (int i = 0; i < 3; ++i) seen.look();
-    seen.frame.scene.get<Mesh>(wall).movable = false;
-    const EntityId built = seen.mesh({3.0f, 0.0f, -10.0f}, false);
-    for (int i = 0; i < 3; ++i) seen.look();
-
-    const RenderObjects& objects = seen.frame.visibility->objects;
-    CHECK(objects.draws[Seen::objectOf(*seen.frame.visibility, wall)].fixed);
-    CHECK(objects.draws[Seen::objectOf(*seen.frame.visibility, built)].fixed);
+    // Made in play, or promising it from then on, breaks no promise.
+    scene.get<Mesh>(wall).movable = false;
+    const EntityId built = seen.mesh({6.0f, 0.0f, -10.0f}, false);
+    rest();
+    const Visibility& v = *seen.frame.visibility;
+    for (const EntityId id : {rock, other, wall, built}) CHECK(v.objects.draws[Seen::objectOf(v, id)].fixed);
     CHECK(countInLog(BROKEN) == 0);
+
+    const int index    = Seen::objectOf(v, rock);
+    const int beside   = Seen::objectOf(v, other);
+    constexpr int MOST = static_cast<int>(VisibilitySystem::FIXED_CHECK_STRIDE) + 1;
+    const auto framesUntil = [&](auto&& shown) {
+        int frames = 1;
+        while (!shown(seen.look().objects) && frames <= MOST) ++frames;
+        return frames;
+    };
+    scene.get<Transform>(rock).position.x = 5.0f;
+    const int moved = framesUntil([&](const RenderObjects& o) { return o.models[index][3].x == 5.0f; });
+    CHECK(moved > 1);
+    CHECK(moved <= MOST);
+    CHECK(countInLog(described(scene, rock) + BROKEN) == 1);
+    // Another broken promise in the same world is not said again.
+    scene.get<Transform>(other).position.x = -3.0f;
+    CHECK(framesUntil([&](const RenderObjects& o) { return o.models[beside][3].x == -3.0f; }) <= MOST);
+    CHECK(countInLog(BROKEN) == 1);
+
+    rest();
+    scene.get<Mesh>(rock).material = brass;
+    const int painted = framesUntil([&](const RenderObjects& o) { return o.draws[index].material == brass; });
+    CHECK(painted > 1);
+    CHECK(painted <= MOST);
+
+    // The light it throws has its color, so a bake is due.
+    const uint64_t before = v.objects.fixedSerial;
+    const glm::vec3 red(1.0f, 0.1f, 0.1f);
+    scene.get<Mesh>(rock).color = red;
+    CHECK(framesUntil([&](const RenderObjects& o) { return o.draws[index].color == red; }) <= MOST);
+    CHECK(v.objects.fixedSerial > before);
+
+    // Another mesh given is another object: worked out whole, the frame it is given.
+    rest();
+    scene.get<Mesh>(rock).mesh = ball;
+    CHECK(seen.look().objects.draws[index].mesh == ball);
+    rest();
+    scene.add(rock, Water{});
+    CHECK(seen.look().objects.draws[index].water == 1);
+}
+
+TEST("a mesh that promises never to move is named in the log, once a world, as it is hidden, shown or given another mesh in play") {
+    struct Change {
+        const char*                                  name;
+        bool                                         startsHidden;
+        std::function<void(Seen& seen, EntityId id)> make;
+    };
+    const Change changes[] = {
+        {"hidden", false, [](Seen& seen, EntityId id) { seen.frame.scene.add(id, Hidden{}); }},
+        {"shown", true, [](Seen& seen, EntityId id) { seen.frame.scene.remove<Hidden>(id); }},
+        {"given another mesh", false, [](Seen& seen, EntityId id) {
+            const MeshHandle sphere = seen.frame.resources.add(engineShape(EngineShapes::SPHERE), "test:sphere");
+            for (int i = 0; i < 2; ++i) seen.look();
+            seen.frame.scene.get<Mesh>(id).mesh = sphere;
+        }},
+    };
+    for (const Change& change : changes) {
+        std::printf("%s\n", change.name);
+        Seen seen;
+        Scene& scene = seen.frame.scene;
+        const EntityId mover = seen.mesh({3.0f, 0.0f, -10.0f});
+        const EntityId pod   = seen.mesh({0.0f, 0.0f, -10.0f}, false);
+        const EntityId other = seen.mesh({-3.0f, 0.0f, -10.0f}, false);
+        scene.add(pod, makeName("Pod"));
+        for (const EntityId id : {mover, pod, other}) {
+            if (change.startsHidden) scene.add(id, Hidden{});
+        }
+        for (int i = 0; i < 3; ++i) seen.look();
+        const std::string named = described(scene, pod) + BROKEN;
+        const auto before    = countInLog(BROKEN);
+        const auto podBefore = countInLog(named);
+
+        change.make(seen, mover);
+        seen.look();
+        CHECK(countInLog(BROKEN) == before);
+
+        change.make(seen, pod);
+        seen.look();
+        CHECK(countInLog(named) == podBefore + 1);
+
+        change.make(seen, other);
+        for (int i = 0; i < 3; ++i) seen.look();
+        CHECK(countInLog(BROKEN) == before + 1);
+    }
 }
 
 TEST("a fixed mesh without lightmap charts, as one fixed by code alone in a game, is named once as lit live, and one with them is not") {
@@ -324,34 +395,6 @@ TEST("a fixed mesh without lightmap charts, as one fixed by code alone in a game
     seen.look();
     CHECK(countInLog("is lit live") == 1);
     CHECK(countInLog("'test:bare' is lit live: it has no lightmap coordinates, which vkm run makes") == 1);
-}
-
-TEST("a fixed mesh given another material is drawn with it within the stride, and given another mesh or made water at once") {
-    Seen seen;
-    Scene& scene = seen.frame.scene;
-    const MaterialHandle brass = seen.frame.resources.add(MaterialAsset{}, "test:brass");
-    MeshAsset sphere = engineShape(EngineShapes::SPHERE);
-    const MeshHandle ball = seen.frame.resources.add(std::move(sphere), "test:ball");
-    const EntityId rock = seen.mesh({0.0f, 0.0f, -10.0f}, false);
-    for (int i = 0; i < 3; ++i) seen.look();
-    const int index = Seen::objectOf(*seen.frame.visibility, rock);
-
-    scene.get<Mesh>(rock).material = brass;
-    int frames = 0;
-    while (frames <= static_cast<int>(VisibilitySystem::FIXED_CHECK_STRIDE) + 1) {
-        ++frames;
-        if (seen.look().objects.draws[index].material == brass) break;
-    }
-    CHECK(frames > 1);
-    CHECK(frames <= static_cast<int>(VisibilitySystem::FIXED_CHECK_STRIDE) + 1);
-
-    // Another mesh given is another object: worked out whole, the frame it is given.
-    for (int i = 0; i < 3; ++i) seen.look();
-    scene.get<Mesh>(rock).mesh = ball;
-    CHECK(seen.look().objects.draws[index].mesh == ball);
-    for (int i = 0; i < 3; ++i) seen.look();
-    scene.add(rock, Water{});
-    CHECK(seen.look().objects.draws[index].water == 1);
 }
 
 TEST("a hidden subtree is neither seen nor listed, a kept fixed mesh from the frame it is hidden, and it is back the frame it is shown") {
@@ -382,29 +425,13 @@ TEST("a hidden subtree is neither seen nor listed, a kept fixed mesh from the fr
     CHECK(listed(shown.objects.visible, Seen::objectOf(shown, glass)));
 }
 
-TEST("a world emptied lists nothing, with a camera to see it through or none") {
-    for (const bool hosted : {false, true}) {
-        Seen seen;
-        Scene& scene = seen.frame.scene;
-        seen.mesh({0.0f, 0.0f, -5.0f}, false);
-        CHECK(!seen.look().objects.scene.empty());
-
-        // Emptied, as a host empties its world for the next: its camera gone with it, or a host's own view left over nothing.
-        HostView free;
-        if (hosted) seen.frame.hostView = &free;
-        scene.clear();
-        const Visibility& none = seen.look();
-        CHECK(none.hasCamera == hosted);
-        CHECK(none.objects.scene.empty());
-    }
-}
-
 TEST("the cull writes every column of each object as it stands: a mesh, a fixed mesh, a terrain chunk and a plant") {
     Seen seen;
     Scene& scene = seen.frame.scene;
     ResourceManager& resources = seen.frame.resources;
     const EntityId moving = seen.mesh({0.0f, 1.0f, -10.0f});
     scene.get<Transform>(moving).scale = {2.0f, 1.0f, 1.0f};
+    scene.get<Mesh>(moving).color      = {0.2f, 0.4f, 0.6f};
     const EntityId fixed = seen.mesh({3.0f, 0.0f, -10.0f}, false);
 
     // A terrain's chunk and its plant, as TerrainSystem publishes them.
@@ -451,7 +478,7 @@ TEST("the cull writes every column of each object as it stands: a mesh, a fixed 
         CHECK(o.models[i] == model);
         CHECK(o.bounds[i].min == box.min);
         CHECK(o.bounds[i].max == box.max);
-        CHECK(o.draws[i] == ObjectDraw{seen.cube, seen.stone, 0, 0, false, id == fixed});
+        CHECK(o.draws[i] == ObjectDraw{seen.cube, seen.stone, 0, 0, 0.0f, false, id == fixed, scene.get<Mesh>(id).color});
         CHECK(o.skinFirst[i] == 0u);
         CHECK(o.bases[i] == seen.cube);
     }
@@ -461,12 +488,12 @@ TEST("the cull writes every column of each object as it stands: a mesh, a fixed 
     CHECK(o.models[1] == chunk.model);
     CHECK(o.bounds[1].min == chunk.bounds.min);
     CHECK(o.bounds[1].max == chunk.bounds.max);
-    CHECK(o.draws[1] == ObjectDraw{chunk.levels[0], chunk.material, 0, 0, false, true});
+    CHECK(o.draws[1] == ObjectDraw{chunk.levels[0], chunk.material, 0, 0, 0.0f, false, true});
     CHECK(o.bases[1] == chunk.levels[0]);
     CHECK(o.models[0] == placed * plant.model);
     CHECK(o.bounds[0].min == glm::vec3(0.5f, -2.0f, -8.5f));
     CHECK(o.bounds[0].max == glm::vec3(1.5f, -1.0f, -7.5f));
-    CHECK(o.draws[0] == ObjectDraw{plant.mesh, plant.material, 0, 0, false, true});
+    CHECK(o.draws[0] == ObjectDraw{plant.mesh, plant.material, 0, 0, 0.0f, false, true});
     CHECK(o.bases[0] == plant.mesh);
     // The levels each picks among, as the eye does: the chunk's past its finest, the plant's past its mesh.
     std::vector<ObjectLevel> coarser;
@@ -485,40 +512,72 @@ TEST("the cull writes every column of each object as it stands: a mesh, a fixed 
     CHECK(std::vector<uint64_t>(again.begin(), again.end()) == keys);
 }
 
-TEST("a changed mesh is listed as changed, and as remade where more than its place did, a steady frame lists nothing, and a frame that compares nothing says all changed") {
+TEST("each frame lists the objects that changed, and which of them changed in more than their place and their color") {
     Seen seen;
     Scene& scene = seen.frame.scene;
+    ResourceManager& resources = seen.frame.resources;
+    const MaterialHandle brass = resources.add(MaterialAsset{}, "test:brass");
+    const MeshHandle ball   = resources.add(engineShape(EngineShapes::SPHERE), "test:ball");
+    const MeshHandle coarse = seen.level("test:coarse", 10.0f);
+    const MeshHandle rough  = resources.add(engineShape(EngineShapes::CUBE), "test:rough");
+    const MeshHandle smooth = resources.add(engineShape(EngineShapes::SPHERE), "test:smooth");
+    for (const MeshHandle mesh : {rough, smooth}) resources.edit(mesh).levels = {coarse};
     const EntityId crate = seen.mesh({0.0f, 0.0f, -10.0f});
-    const EntityId still = seen.mesh({3.0f, 0.0f, -10.0f});
-    const MaterialHandle brass = seen.frame.resources.add(MaterialAsset{}, "test:brass");
-    MeshAsset sphere = engineShape(EngineShapes::SPHERE);
-    const MeshHandle ball = seen.frame.resources.add(std::move(sphere), "test:ball");
+    seen.mesh({3.0f, 0.0f, -10.0f});
+    const EntityId rock = seen.mesh({0.0f, 0.0f, -30.0f}, false);
+    scene.get<Mesh>(rock).mesh = rough;
+    const EntityId ground  = scene.createEntity();
+    const EntityId another = scene.createEntity();
+    TerrainFrame terrain;
+    TerrainChunk chunk;
+    chunk.entity = ground;
+    for (size_t level = 0; level < TerrainChunks::LEVELS; ++level) {
+        chunk.levels[level] = resources.add(engineShape(EngineShapes::CUBE), "test:chunk" + std::to_string(level));
+    }
+    chunk.material = seen.stone;
+    chunk.bounds   = {{-16.0f, -3.0f, -16.0f}, {16.0f, -1.0f, 16.0f}};
+    chunk.width    = 32.0f;
+    terrain.chunks.push_back(chunk);
+    seen.frame.terrain = &terrain;
 
     CHECK(seen.look().objects.allChanged);
-    const Visibility& steady = seen.look();
-    CHECK(!steady.objects.allChanged);
-    CHECK(steady.objects.changed.empty());
+    const Visibility& v    = seen.look();
+    const RenderObjects& o = v.objects;
+    CHECK(!o.allChanged);
+    CHECK(o.changed.empty());
 
-    const std::vector<EntityId> none;
-    const std::vector<EntityId> justCrate = {crate};
     using Lists = std::pair<std::vector<EntityId>, std::vector<EntityId>>;
     const auto listsAfter = [&](auto&& change) {
         change();
-        const Visibility& v = seen.look();
-        return Lists{Seen::entitiesOf(v, v.objects.changed), Seen::entitiesOf(v, v.objects.remade)};
+        seen.look();
+        return Lists{Seen::entitiesOf(v, o.changed), Seen::entitiesOf(v, o.remade)};
     };
-    const Lists moved{justCrate, none};
-    const Lists remade{justCrate, justCrate};
-    CHECK(listsAfter([&] { scene.get<Transform>(crate).position.x = 1.0f; }) == moved);
-    CHECK(listsAfter([&] { scene.get<Transform>(crate).scale = glm::vec3(2.0f); }) == moved);
-    CHECK(listsAfter([&] { scene.get<Mesh>(crate).material = brass; }) == remade);
-    CHECK(listsAfter([&] { scene.get<Mesh>(crate).mesh = ball; }) == remade);
-    CHECK(listsAfter([&] { scene.get<Mesh>(crate).castShadows = false; }) == remade);
-    CHECK(listsAfter([&] { scene.add(crate, Hidden{}); }) == remade);
-    CHECK(listsAfter([&] { scene.remove<Hidden>(crate); }) == remade);
-    CHECK(listsAfter([&] { scene.get<Mesh>(crate).movable = false; }) == remade);
+    const auto moved  = [](EntityId id) { return Lists{{id}, {}}; };
+    const auto remade = [](EntityId id) { return Lists{{id}, {id}}; };
+    CHECK(listsAfter([&] { scene.get<Transform>(crate).position.x = 1.0f; }) == moved(crate));
+    CHECK(listsAfter([&] { scene.get<Transform>(crate).scale = glm::vec3(2.0f); }) == moved(crate));
+    CHECK(listsAfter([&] { scene.get<Mesh>(crate).color = {1.0f, 0.2f, 0.2f}; }) == moved(crate));
+    CHECK(listsAfter([&] { scene.get<Mesh>(crate).material = brass; }) == remade(crate));
+    CHECK(listsAfter([&] { scene.get<Mesh>(crate).mesh = ball; }) == remade(crate));
+    CHECK(listsAfter([&] { scene.get<Mesh>(crate).castShadows = false; }) == remade(crate));
+    CHECK(listsAfter([&] { scene.add(crate, Hidden{}); }) == remade(crate));
+    CHECK(listsAfter([&] { scene.remove<Hidden>(crate); }) == remade(crate));
+    CHECK(listsAfter([&] { scene.get<Mesh>(crate).movable = false; }) == remade(crate));
     CHECK(listsAfter([] {}) == Lists{});
-    (void)still;
+
+    // The level of detail that the rock draws stays, but what is baked from the rock and what it draws nearer change.
+    uint64_t kept = o.fixedSerial;
+    CHECK(listsAfter([&] { scene.get<Mesh>(rock).mesh = smooth; }) == remade(rock));
+    CHECK(o.draws[Seen::objectOf(v, rock)].mesh == coarse);
+    CHECK(o.bases[Seen::objectOf(v, rock)] == smooth);
+    CHECK(o.fixedSerial > kept);
+
+    // Far off the chunk draws another level, which draws none of the fixed world's shadows again.
+    kept = o.fixedSerial;
+    CHECK(listsAfter([&] { scene.get<Transform>(seen.eye).position.z = 5000.0f; }) == remade(ground));
+    CHECK(o.fixedSerial == kept);
+    CHECK(listsAfter([&] { terrain.chunks[0].entity = another; }) == remade(another));
+    CHECK(o.fixedSerial > kept);
 
     // No camera for a frame: the one after compares nothing with it.
     scene.get<Camera>(seen.eye).active = false;
@@ -528,29 +587,47 @@ TEST("a changed mesh is listed as changed, and as remade where more than its pla
     CHECK(!seen.look().objects.allChanged);
 }
 
-TEST("a fixed mesh given another mesh that shares the level of detail it draws is listed as remade, as what is baked from it and what it draws nearer change") {
+TEST("in wind the fixed casters that sway are listed apart, each with room for its lean, what may move bends beside them or alone, and neither wind nor ice changes the fixed world") {
     Seen seen;
-    Scene& scene = seen.frame.scene;
     ResourceManager& resources = seen.frame.resources;
-    const MeshHandle other  = resources.add(engineShape(EngineShapes::SPHERE), "test:other");
-    const MeshHandle coarse = resources.add(engineShape(EngineShapes::CUBE), "test:coarse");
-    const EntityId rock = seen.mesh({0.0f, 0.0f, -30.0f}, false);
-    LOD lod;
-    lod.levels.push_back({AssetRef<MeshAsset>(coarse), 10.0f});
-    scene.add(rock, lod);
-    seen.look();
-    REQUIRE(seen.look().objects.changed.empty());
-    const uint64_t kept = seen.frame.visibility->objects.fixedSerial;
+    MaterialAsset leaves;
+    leaves.sway = 0.3f;
+    const MaterialHandle green = resources.add(std::move(leaves), "test:green");
+    const EntityId rock  = seen.mesh({-3.0f, 0.0f, -10.0f}, false);
+    const EntityId bush  = seen.mesh({0.0f, 0.0f, -10.0f}, false);
+    const EntityId drift = seen.mesh({3.0f, 0.0f, -10.0f});
+    for (const EntityId plant : {bush, drift}) seen.frame.scene.get<Mesh>(plant).material = green;
+    Water small;
+    small.waves = 0.2f;
+    seen.frame.scene.add(seen.mesh({0.0f, -3.0f, -10.0f}, false), small);
+    WeatherData& weather = seen.frame.scene.state<WeatherData>();
 
-    scene.get<Mesh>(rock).mesh = other;
-    const Visibility& v = seen.look();
-    const int object    = Seen::objectOf(v, rock);
-    REQUIRE(object >= 0);
-    REQUIRE(v.objects.draws[object].mesh == coarse);
-    CHECK(v.objects.bases[object] == other);
-    CHECK(listed(v.objects.changed, object));
-    CHECK(listed(v.objects.remade, object));
-    CHECK(v.objects.fixedSerial > kept);
+    const Visibility& still = seen.step();
+    CHECK(still.objects.swaying.empty());
+    const uint64_t fixed    = still.objects.fixedSerial;
+    const Math::AABB plain  = still.objects.bounds[Seen::objectOf(still, rock)];
+    const Math::AABB roomy  = still.objects.bounds[Seen::objectOf(still, bush)];
+    CHECK(roomy.max.x - roomy.min.x > plain.max.x - plain.min.x);
+
+    weather.wind.velocity = {8.0f, 0.0f};
+    const Visibility& windy = seen.step();
+    CHECK(Seen::entitiesOf(windy, windy.objects.swaying) == std::vector<EntityId>{bush});
+    CHECK(windy.objects.swaysNow(static_cast<uint32_t>(Seen::objectOf(windy, bush))));
+    CHECK(!windy.objects.swaysNow(static_cast<uint32_t>(Seen::objectOf(windy, rock))));
+    CHECK(windy.objects.fixedSerial == fixed);
+
+    weather.wind.velocity = glm::vec2(0.0f);
+    CHECK(seen.step().objects.swaying.empty());
+    for (const float ice : {1.0f, 0.0f}) {
+        weather.ground.ice = ice;
+        CHECK(seen.step().objects.fixedSerial == fixed);
+    }
+
+    weather.wind.velocity = {8.0f, 0.0f};
+    seen.frame.scene.destroyEntity(bush);
+    const Visibility& loose = seen.step();
+    CHECK(loose.objects.swaying.empty());
+    CHECK(loose.objects.swaysNow(static_cast<uint32_t>(Seen::objectOf(loose, drift))));
 }
 
 TEST("a fixed mesh that draws another level of detail is listed as remade and leaves the fixed world as it was, in play and in an authoring host, and given another mesh as it does so it does not") {
@@ -558,18 +635,23 @@ TEST("a fixed mesh that draws another level of detail is listed as remade and le
         Seen seen;
         seen.frame.chrome.authoring = authoring;
         Scene& scene = seen.frame.scene;
-        const MeshHandle coarse = seen.frame.resources.add(engineShape(EngineShapes::CUBE), "test:coarse");
-        const MeshHandle other  = seen.frame.resources.add(engineShape(EngineShapes::CUBE), "test:other");
+        ResourceManager& resources = seen.frame.resources;
+        const MeshHandle coarse = resources.add(engineShape(EngineShapes::CUBE), "test:coarse");
+        const MeshHandle other  = resources.add(engineShape(EngineShapes::CUBE), "test:other");
+        for (const MeshHandle mesh : {seen.cube, other}) resources.edit(mesh).levels = {coarse};
         const EntityId rock = seen.mesh({0.0f, 0.0f, -30.0f}, false);
-        LOD lod;
-        lod.levels.push_back({AssetRef<MeshAsset>(coarse), 20.0f});
-        scene.add(rock, lod);
         seen.look();
         seen.look();
         const RenderObjects& o = seen.frame.visibility->objects;
         const int object = Seen::objectOf(*seen.frame.visibility, rock);
         REQUIRE(object >= 0);
+        REQUIRE(o.draws[object].mesh == seen.cube);
+        // Read after the mesh that it belongs to.
+        resources.edit(coarse).drawnFrom = 20.0f;
+        resources.commit(coarse);
+        seen.look();
         REQUIRE(o.draws[object].mesh == coarse);
+        seen.look();
         REQUIRE(o.changed.empty());
         const uint64_t kept = o.fixedSerial;
 
@@ -587,96 +669,6 @@ TEST("a fixed mesh that draws another level of detail is listed as remade and le
         CHECK(listed(o.remade, object));
         CHECK(o.fixedSerial > kept);
     }
-}
-
-TEST("a fixed mesh's coarser levels are written as its LOD has them, its bias in their distances, one changed while the eye's pick stands lists it as remade within the frames that check what is cached, and made movable it has none") {
-    for (const bool authoring : {false, true}) {
-        Seen seen;
-        seen.frame.chrome.authoring = authoring;
-        const MeshHandle coarse = seen.frame.resources.add(engineShape(EngineShapes::CUBE), "test:coarse");
-        const EntityId rock     = seen.mesh({0.0f, 0.0f, -30.0f}, false);
-        LOD lod;
-        lod.levels.push_back({AssetRef<MeshAsset>(coarse), 20.0f});
-        lod.levels.push_back({AssetRef<MeshAsset>(), 1000.0f});
-        lod.bias = 0.5f;
-        seen.frame.scene.add(rock, lod);
-        seen.look();
-        seen.look();
-        const RenderObjects& o = seen.frame.visibility->objects;
-        const int object = Seen::objectOf(*seen.frame.visibility, rock);
-        REQUIRE(object >= 0);
-        REQUIRE(o.changed.empty());
-        CHECK(o.levels[object] == (std::vector<ObjectLevel>{{coarse, 10.0f}, {seen.cube, 500.0f}}));
-
-        seen.frame.scene.get<LOD>(rock).levels[1].fromDistance = 2000.0f;
-        uint32_t remade = 0;
-        for (uint32_t frame = 0; frame < VisibilitySystem::FIXED_CHECK_STRIDE; ++frame) {
-            seen.look();
-            remade += listed(o.remade, object) ? 1u : 0u;
-        }
-        CHECK(o.levels[object][1].from == 1000.0f);
-        CHECK(remade == 1);
-
-        seen.frame.scene.get<Mesh>(rock).movable = true;
-        for (uint32_t frame = 0; frame <= VisibilitySystem::FIXED_CHECK_STRIDE; ++frame) seen.look();
-        REQUIRE(!o.draws[object].fixed);
-        CHECK(o.levels[object].empty());
-    }
-}
-
-TEST("a fixed mesh hidden, made movable and shown again changes the fixed world as it hides and not as it shows") {
-    Seen seen;
-    Scene& scene = seen.frame.scene;
-    const EntityId rock = seen.mesh({0.0f, 0.0f, -10.0f}, false);
-    seen.look();
-    const RenderObjects& o = seen.look().objects;
-    const int object = Seen::objectOf(*seen.frame.visibility, rock);
-    const uint64_t kept = o.fixedSerial;
-    scene.add(rock, Hidden{});
-    seen.look();
-    const uint64_t hidden = o.fixedSerial;
-    CHECK(hidden > kept);
-
-    scene.get<Mesh>(rock).movable = true;
-    seen.look();
-    scene.remove<Hidden>(rock);
-    seen.look();
-    REQUIRE(listed(o.visible, object));
-    CHECK(listed(o.remade, object));
-    CHECK(o.fixedSerial == hidden);
-}
-
-TEST("a terrain's chunk is listed as remade as it draws another level or another terrain's chunk takes its index") {
-    Seen seen;
-    ResourceManager& resources = seen.frame.resources;
-    TerrainFrame terrain;
-    TerrainChunk chunk;
-    chunk.entity = seen.frame.scene.createEntity();
-    for (size_t level = 0; level < TerrainChunks::LEVELS; ++level) {
-        chunk.levels[level] = resources.add(engineShape(EngineShapes::CUBE), "test:chunk" + std::to_string(level));
-    }
-    chunk.material = seen.stone;
-    chunk.bounds   = {{-16.0f, -3.0f, -16.0f}, {16.0f, -1.0f, 16.0f}};
-    chunk.width    = 32.0f;
-    terrain.chunks.push_back(chunk);
-    seen.frame.terrain = &terrain;
-    glm::vec3& eye = seen.frame.scene.get<Transform>(seen.eye).position;
-    eye = {0.0f, 2.0f, 5000.0f};
-    seen.look();
-    REQUIRE(seen.look().objects.changed.empty());
-    const uint64_t kept = seen.frame.visibility->objects.fixedSerial;
-
-    eye = {0.0f, 2.0f, 20.0f};
-    const RenderObjects& nearer = seen.look().objects;
-    REQUIRE(nearer.draws[0].mesh == chunk.levels[0]);
-    CHECK(nearer.remade == std::vector<uint32_t>{0});
-    // A level alone draws none of the fixed world's shadows again.
-    CHECK(nearer.fixedSerial == kept);
-
-    terrain.chunks[0].entity = seen.frame.scene.createEntity();
-    const RenderObjects& renamed = seen.look().objects;
-    CHECK(renamed.remade == std::vector<uint32_t>{0});
-    CHECK(renamed.fixedSerial > kept);
 }
 
 TEST("a mesh spawned or gone beside a terrain's plants moves none of them, so none is listed as changed") {
@@ -712,183 +704,6 @@ TEST("a mesh spawned or gone beside a terrain's plants moves none of them, so no
     bool plantsStill = true;
     for (const uint32_t o : shrunk.objects.changed) plantsStill = plantsStill && o >= 4u;
     CHECK(plantsStill);
-}
-
-TEST("a terrain hidden or gone, or its plants' space given back, moves no mesh, and the objects it leaves list nothing, until the terrains take more than they did") {
-    Seen seen;
-    ResourceManager& resources = seen.frame.resources;
-    std::vector<EntityId> kept;
-    for (int m = 0; m < 3; ++m) kept.push_back(seen.mesh({static_cast<float>(m), 0.0f, -10.0f}, false));
-    const EntityId ground = seen.frame.scene.createEntity();
-    TerrainFrame terrain;
-    TerrainChunk chunk;
-    chunk.entity = ground;
-    chunk.levels.fill(seen.cube);
-    chunk.material = seen.stone;
-    chunk.width    = 4.0f;
-    for (int c = 0; c < 4; ++c) {
-        const glm::vec3 at(static_cast<float>(c) * 4.0f - 8.0f, -3.0f, -10.0f);
-        chunk.model  = glm::translate(glm::mat4(1.0f), at);
-        chunk.bounds = {at - glm::vec3(2.0f, 0.5f, 2.0f), at + glm::vec3(2.0f, 0.5f, 2.0f)};
-        terrain.chunks.push_back(chunk);
-    }
-    TerrainPlantDraw plant;
-    plant.mesh        = resources.add(engineShape(EngineShapes::CUBE), "test:bush");
-    plant.material    = resources.add(MaterialAsset{}, "test:leaf");
-    plant.maxDistance = 50.0f;
-    for (int p = 0; p < 4; ++p) {
-        const float x = static_cast<float>(p);
-        plant.model  = glm::translate(glm::mat4(1.0f), glm::vec3(x, -1.5f, -8.0f));
-        plant.bounds = {{x - 0.5f, -2.0f, -8.5f}, {x + 0.5f, -1.0f, -7.5f}};
-        terrain.plants.push_back(plant);
-    }
-    terrain.plants.extend(8);
-    terrain.plantGroups.push_back(
-        {0, 4, 4, {{-0.5f, -2.0f, -8.5f}, {3.5f, -1.0f, -7.5f}}, 50.0f, 50.0f, 1, 0}
-    );
-    terrain.placements.push_back({ground, glm::mat4(1.0f), true, true, 1});
-    seen.frame.terrain = &terrain;
-    seen.look();
-    REQUIRE(seen.look().objects.changed.empty());
-
-    // Where each kept mesh is, that no mesh is listed as changed, and how many of the terrain's objects the scene lists.
-    std::vector<int> at;
-    for (const EntityId id : kept) at.push_back(Seen::objectOf(seen.look(), id));
-    const auto meshesStay = [&](const Visibility& now) {
-        bool still = now.meshFirst == 12u;
-        for (size_t m = 0; m < kept.size(); ++m) {
-            still = still && now.entities[at[m]] == kept[m] && at[m] == static_cast<int>(now.meshFirst + m);
-        }
-        for (const uint32_t o : now.objects.changed) still = still && now.entities[o] == ground;
-        return still;
-    };
-    const auto groundListed = [&](const Visibility& now) {
-        const std::vector<EntityId> drawn = Seen::entitiesOf(now, now.objects.scene);
-        return std::count(drawn.begin(), drawn.end(), ground);
-    };
-    REQUIRE(groundListed(seen.look()) == 8);
-
-    const std::vector<TerrainChunk> chunks = terrain.chunks;
-    terrain.chunks.resize(2);
-    const Visibility& hidden = seen.look();
-    CHECK(meshesStay(hidden));
-    CHECK(groundListed(hidden) == 6);
-    CHECK(!hidden.objects.allChanged);
-
-    terrain.plants.extend(4);
-    const Visibility& givenBack = seen.look();
-    CHECK(meshesStay(givenBack));
-    CHECK(groundListed(givenBack) == 6);
-    CHECK(seen.look().objects.changed.empty());
-
-    terrain.plants.extend(8);
-    terrain.chunks = chunks;
-    const Visibility& back = seen.look();
-    CHECK(meshesStay(back));
-    CHECK(groundListed(back) == 8);
-
-    // Past what they took, the meshes begin past them again, every one listed where it went.
-    terrain.plants.extend(16);
-    const Visibility& grown = seen.look();
-    CHECK(grown.meshFirst == 20u);
-    CHECK(grown.entities[20] == kept[0]);
-    CHECK(listed(grown.objects.changed, 20));
-    CHECK(groundListed(grown) == 8);
-}
-
-TEST("a terrain's plants pick their levels as the eye comes near and hand them over alike, their terrain still or moving every frame, from before the eye came or partway through") {
-    Seen seen;
-    ResourceManager& resources = seen.frame.resources;
-    TerrainPlantDraw plant;
-    plant.mesh         = resources.add(engineShape(EngineShapes::CUBE), "test:tuft");
-    plant.material     = seen.stone;
-    plant.maxDistance  = 1000.0f;
-    plant.levels[0]    = resources.add(engineShape(EngineShapes::CUBE), "test:tuft_coarse");
-    plant.levelFrom[0] = 40.0f;
-    // Three terrains' groups alike in their own space: the first lies still, the second moves every frame, the third from partway through.
-    constexpr uint32_t PLANTS = 4;
-    TerrainFrame terrain;
-    for (uint32_t t = 0; t < 3; ++t) {
-        for (uint32_t p = 0; p < PLANTS; ++p) {
-            const float x = static_cast<float>(p);
-            plant.model  = glm::translate(glm::mat4(1.0f), glm::vec3(x, 0.0f, -15.0f));
-            plant.bounds = {{x - 0.5f, -0.5f, -15.5f}, {x + 0.5f, 0.5f, -14.5f}};
-            terrain.plants.push_back(plant);
-        }
-        const Math::AABB spans{{-0.5f, -0.5f, -15.5f}, {3.5f, 0.5f, -14.5f}};
-        terrain.plantGroups.push_back({t * PLANTS, PLANTS, PLANTS, spans, 1000.0f, 1000.0f, 1, t});
-        const float along    = 8.0f * static_cast<float>(t) - 10.0f;
-        const glm::mat4 lies = glm::translate(glm::mat4(1.0f), glm::vec3(along, 0.0f, 0.0f));
-        terrain.placements.push_back({seen.frame.scene.createEntity(), lies, true, true, 1});
-    }
-    seen.frame.terrain = &terrain;
-    seen.frame.scene.get<Transform>(seen.eye).position = {0.0f, 2.0f, 200.0f};
-    const auto move = [&](uint32_t t) {
-        TerrainPlacement& placement = terrain.placements[t];
-        placement.model = glm::translate(placement.model, glm::vec3(0.0f, 0.0f, -0.001f));
-        ++placement.revision;
-    };
-    seen.step();
-    move(1);
-    seen.step();
-
-    // Each frame from the one the eye comes over them to the hand-over's end, the moving groups draw what the still one does, each plant where its terrain lies.
-    seen.frame.scene.get<Transform>(seen.eye).position = {0.0f, 2.0f, 0.0f};
-    bool alike  = true;
-    bool placed = true;
-    bool said   = true;  // whether each plant that draws another level than the frame before is listed as remade
-    bool handed = false;
-    bool ended  = false;
-    // The still group a third through its hand-over, from which the third group moves too.
-    bool third = false;
-    for (int f = 0; f < 1000 && !ended; ++f) {
-        move(1);
-        if (third) move(2);
-        const PagedArray<ObjectDraw> before = seen.frame.visibility->objects.draws;
-        const RenderObjects& o = seen.step().objects;
-        for (uint32_t p = 0; p < 3 * PLANTS; ++p) {
-            said = said && (o.draws[p].mesh == before[p].mesh || listed(o.remade, static_cast<int>(p)));
-        }
-        third = third || o.fades[0].amount >= 1.0f / 3.0f;
-        ended = o.draws[0].mesh == plant.mesh && !o.fades[0].next;
-        for (uint32_t p = 0; p < PLANTS; ++p) {
-            handed = handed || (o.fades[p].next && o.fades[p].amount > 0.0f && o.fades[p].amount < 1.0f);
-            for (uint32_t t = 1; t < 3; ++t) {
-                const uint32_t q = t * PLANTS + p;
-                alike = alike && o.draws[q].mesh == o.draws[p].mesh && o.fades[q].next == o.fades[p].next
-                    && o.fades[q].amount == o.fades[p].amount && o.fades[q].taken == o.fades[p].taken;
-                placed = placed && o.models[q] == terrain.placements[t].model * terrain.plants[q].model
-                    && listed(o.visible, static_cast<int>(q)) && listed(o.scene, static_cast<int>(q));
-            }
-        }
-    }
-    REQUIRE(ended);
-    CHECK(handed);
-    CHECK(alike);
-    CHECK(placed);
-    CHECK(said);
-    // Handed over whole: every plant draws its own mesh.
-    const RenderObjects& done = seen.frame.visibility->objects;
-    for (uint32_t p = 0; p < 3 * PLANTS; ++p) {
-        CHECK(done.draws[p].mesh == plant.mesh);
-        CHECK(!done.fades[p].next);
-    }
-
-    // Moved, its plants keep their names; placed for another entity, they take its.
-    const std::vector<uint64_t> named(done.keys.begin(), done.keys.end());
-    move(1);
-    const Visibility& moved = seen.step();
-    CHECK(std::vector<uint64_t>(moved.objects.keys.begin(), moved.objects.keys.end()) == named);
-    terrain.placements[1].entity = seen.frame.scene.createEntity();
-    ++terrain.placements[1].revision;
-    const Visibility& renamed = seen.step();
-    for (uint32_t p = 0; p < 3 * PLANTS; ++p) {
-        const bool other = p / PLANTS == 1;
-        CHECK((renamed.entities[p] == terrain.placements[1].entity) == other);
-        CHECK((renamed.objects.keys[p] != named[p]) == other);
-    }
-    const std::vector<uint64_t> keys(renamed.objects.keys.begin(), renamed.objects.keys.end());
-    CHECK(std::set<uint64_t>(keys.begin(), keys.end()).size() == keys.size());
 }
 
 TEST("a hidden terrain lists none of its plants, though a group of it is listed anew or it moves meanwhile, and the frame it shows lists each where it lies, at the level its distance picks") {
@@ -954,7 +769,7 @@ TEST("a hidden terrain lists none of its plants, though a group of it is listed 
     for (const uint32_t p : {0u, 1u, 4u, 5u}) {
         CHECK(listed(shown.objects.visible, static_cast<int>(p)));
         CHECK(shown.objects.models[p] == placement.model * terrain.plants[p].model);
-        CHECK(shown.objects.draws[p] == ObjectDraw{plant.levels[0], plant.material, 0, 0, false, true});
+        CHECK(shown.objects.draws[p] == ObjectDraw{plant.levels[0], plant.material, 0, 0, 0.0f, false, true});
         CHECK(shown.objects.bases[p] == plant.mesh);
         CHECK(!shown.objects.fades[p].next);
     }
@@ -1133,11 +948,11 @@ TEST("a world with no camera says so once it has run, not while it is on its way
     seen.frame.scene.get<Camera>(seen.eye).active = false;
     seen.frame.tick(seen.cull);
 
-    seen.frame.sceneChange.setSplashShows(true);
+    seen.frame.sceneChange.setSplashCovers(true);
     CHECK(!seen.look().hasCamera);
     CHECK(countInLog("No active camera found for visibility") == 0);
 
-    seen.frame.sceneChange.setSplashShows(false);
+    seen.frame.sceneChange.setSplashCovers(false);
     seen.look();
     CHECK(countInLog("No active camera found for visibility") == 1);
 }

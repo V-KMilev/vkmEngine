@@ -5,12 +5,15 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include <imgui.h>
 
 #include "vkm_platform/time/frame_pacer.h"
 
 #include "activity.h"
+#include "agent/agent_door.h"
+#include "agent/edit_tools.h"
 #include "core/clock.h"
 #include "core/frame_context.h"
 #include "debug/error/engine_error_log.h"
@@ -22,9 +25,12 @@
 #include "panels/console/console_panel.h"
 #include "terrain_tool.h"
 #include "ui/editor_context.h"
+#include "ui/editor_keys.h"
 #include "ui/number_text.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/text_lines.h"
 
 namespace Vkm::Engine::EditorStatusBar {
@@ -39,6 +45,8 @@ constexpr int   PATH_LEVELS = 6;       ///< The most entities the path shows, fr
 constexpr float SLOW_RATE   = 30.0f;   ///< Below this many frames a second, the rate is in the warning color, unless a cap holds it there.
 constexpr float WORK_BAR    = 80.0f;   ///< The width of a progress bar, in design pixels.
 constexpr float LIST_BAR    = 160.0f;  ///< The same, in the list of all jobs.
+constexpr float AGENT_NAME  = 160.0f;  ///< The most that the name of an agent takes, in design pixels.
+constexpr float AGENT_STEP  = 240.0f;  ///< The most that the title of its last step takes, in design pixels.
 
 bool step(const char* id, const char* name, bool here) {
     const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -140,7 +148,7 @@ void drawSelectionPath(EditorContext& ec, float room) {
     if (others > 0) {
         ImGui::SameLine(0.0f, pad);
         ImGui::TextDisabled("%s", more);
-        ImGui::SetItemTooltip("%zu more selected", others);
+        itemTip("%zu more selected", others);
     }
 }
 
@@ -177,7 +185,7 @@ void problemCount(const Problem& problem, const char* count, EditorState& state)
     drawEditorIcon(dl, problem.glyph, ImVec2(at.x + side * 0.5f, midY), side * 0.45f, ink);
     const ImVec2 words(at.x + side + gap, midY - ImGui::GetTextLineHeight() * 0.5f);
     dl->AddText(words, ImGui::IsItemHovered() ? ImGui::GetColorU32(ImGuiCol_Text) : ink, count);
-    ImGui::SetItemTooltip("%s - open the Console's %s", problem.what, consoleViewName(problem.view));
+    itemTip("%s - open the Console's %s", problem.what, consoleViewName(problem.view));
     if (hit) showConsole(state, problem.view);
 }
 
@@ -220,13 +228,12 @@ void workBar(ImDrawList* dl, ImVec2 at, float wide, const Activity::Work& work) 
     }
 }
 
-void workChip(const WorkWords& chip, const Activity& activity) {
-    const float  pad  = EditorStyle::px(EditorStyle::GUTTER);
-    const float  gap  = EditorStyle::px(EditorStyle::PAD);
+// The round plate that a chip's words stand on.
+bool chipPlate(const char* id, float wide) {
     const float  tall = ImGui::GetFrameHeight() - 2.0f * EditorStyle::px(EditorStyle::TIGHT);
     const ImVec2 row  = ImGui::GetCursorScreenPos();
-    const ImVec2 size(workWidth(chip), ImGui::GetFrameHeight());
-    const bool   hit  = ImGui::InvisibleButton("##work", size);
+    const ImVec2 size(wide, ImGui::GetFrameHeight());
+    const bool   hit  = ImGui::InvisibleButton(id, size);
     ImDrawList*  dl   = ImGui::GetWindowDrawList();
 
     const ImVec2 min(row.x, row.y + (size.y - tall) * 0.5f);
@@ -234,12 +241,21 @@ void workChip(const WorkWords& chip, const Activity& activity) {
     const ImVec4& fill = ImGui::IsItemHovered() ? EditorStyle::HOVERED : EditorStyle::RAISED;
     dl->AddRectFilled(min, max, ImGui::GetColorU32(fill), tall * 0.5f);
     dl->AddRect(min, max, ImGui::GetColorU32(EditorStyle::HAIRLINE), tall * 0.5f);
-    const float textY = row.y + (size.y - ImGui::GetTextLineHeight()) * 0.5f;
-    float x = min.x + pad;
+    return hit;
+}
+
+void workChip(const WorkWords& chip, const Activity& activity) {
+    const float  gap = EditorStyle::px(EditorStyle::PAD);
+    const ImVec2 row = ImGui::GetCursorScreenPos();
+    const bool   hit = chipPlate("##work", workWidth(chip));
+    ImDrawList*  dl  = ImGui::GetWindowDrawList();
+
+    const float textY = row.y + (ImGui::GetFrameHeight() - ImGui::GetTextLineHeight()) * 0.5f;
+    float x = row.x + EditorStyle::px(EditorStyle::GUTTER);
     dl->AddText(ImVec2(x, textY), ImGui::GetColorU32(EditorStyle::TEXT), chip.words);
     x += ImGui::CalcTextSize(chip.words).x + gap;
     const float barTall = EditorStyle::px(EditorStyle::TIGHT);
-    const float barY    = std::round(row.y + (size.y - barTall) * 0.5f);
+    const float barY    = std::round(row.y + (ImGui::GetFrameHeight() - barTall) * 0.5f);
     workBar(dl, ImVec2(x, barY), EditorStyle::px(WORK_BAR), *activity.begin());
     x += EditorStyle::px(WORK_BAR) + gap;
     // In a column as wide as the total needs, so that nothing moves while the count grows.
@@ -254,7 +270,7 @@ void workChip(const WorkWords& chip, const Activity& activity) {
         x += column + gap;
         dl->AddText(ImVec2(x, textY), ImGui::GetColorU32(EditorStyle::TEXT_LABEL), chip.more);
     }
-    ImGui::SetItemTooltip("Work going on behind - click for the list");
+    itemTip("Work going on behind - click for the list");
     if (hit) ImGui::OpenPopup("##workList");
 
     if (!ImGui::BeginPopup("##workList")) return;
@@ -272,21 +288,64 @@ void workChip(const WorkWords& chip, const Activity& activity) {
     ImGui::EndPopup();
 }
 
+// Of the agents that work here: the first one's name, and how many others there are.
+std::string agentWords(const std::vector<std::string>& names) {
+    if (names.empty()) return {};
+    const std::string first = elidedLine(names.front().c_str(), EditorStyle::px(AGENT_NAME));
+    return names.size() > 1 ? first + " +" + std::to_string(names.size() - 1) : first;
+}
+
+float agentWidth(const std::string& words) {
+    return ImGui::CalcTextSize(words.c_str()).x + 2.0f * EditorStyle::px(EditorStyle::GUTTER);
+}
+
+void agentChip(
+    const std::string& words,
+    const std::string& lastStep,
+    const AgentDoor& agents,
+    EditorState& state
+) {
+    const ImVec2 row = ImGui::GetCursorScreenPos();
+    const bool   hit = chipPlate("##agents", agentWidth(words) + ImGui::CalcTextSize(lastStep.c_str()).x);
+    const ImVec2 at(row.x + EditorStyle::px(EditorStyle::GUTTER), row.y + (ImGui::GetFrameHeight() - ImGui::GetTextLineHeight()) * 0.5f);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddText(at, ImGui::GetColorU32(EditorStyle::ACCENT), words.c_str());
+    dl->AddText(ImVec2(at.x + ImGui::CalcTextSize(words.c_str()).x, at.y), ImGui::GetColorU32(EditorStyle::TEXT), lastStep.c_str());
+
+    constexpr const char* WHO = "AI agents that are connected - click to send them away";
+    const char* title = EditTools::newestStep(state.document.commands);
+    if (title) itemTip("Last change: %s\nUndo (%s) takes it back\n%s", title, keyLabel(state.person.prefs.keybinds.undo).buf, WHO);
+    else       itemTip("%s", WHO);
+    if (hit) ImGui::OpenPopup("##agentList");
+
+    if (!ImGui::BeginPopup("##agentList")) return;
+    for (const std::string& name : agents.names()) ImGui::TextUnformatted(name.c_str());
+    if (actionButton("Send Away", ButtonRole::Plain, buttonWidth("Send Away"))) {
+        state.person.prefs.letAgentsIn = false;
+        ImGui::CloseCurrentPopup();
+    }
+    itemTip("Turns off Preferences > AI Agents > Let Agents In");
+    ImGui::EndPopup();
+}
+
 struct RightSide {
-    size_t    errors          = 0;
-    size_t    warnings        = 0;
-    bool      slow            = false;  ///< Whether the rate is in the warning color.
-    char      errorText[24]   = {};
-    char      warningText[24] = {};
-    char      rateText[24]    = {};
-    WorkWords work;
-    float     width           = 0.0f;   ///< Of all of it, with the spaces between.
+    size_t      errors          = 0;
+    size_t      warnings        = 0;
+    bool        slow            = false;  ///< Whether the rate is in the warning color.
+    char        errorText[24]   = {};
+    char        warningText[24] = {};
+    char        rateText[24]    = {};
+    WorkWords   work;
+    std::string agents;
+    std::string lastStep;                 ///< What an agent did last. Empty until addLastStep() finds room for it.
+    float       width           = 0.0f;   ///< Of all of it, with the spaces between.
 };
 
 RightSide measureRight(
     const EditorContext& ec,
     const ConsolePanel& console,
     const Activity& activity,
+    const AgentDoor& agents,
     float spacing
 ) {
     const float rate = ec.frame.clock.frameRate();
@@ -306,10 +365,27 @@ RightSide measureRight(
         right.work = workWords(activity);
         right.width += workWidth(right.work) + spacing;
     }
+    right.agents = agentWords(agents.names());
+    if (!right.agents.empty()) right.width += agentWidth(right.agents) + spacing;
     return right;
 }
 
-void drawRight(const RightSide& right, EditorState& state, const Activity& activity) {
+// What an agent did last, until the person's next step. It gets only the room that all else in the bar leaves.
+void addLastStep(RightSide& right, const CommandStack& commands, float room) {
+    const char* title = EditTools::newestStep(commands);
+    if (right.agents.empty() || !title) return;
+    const float most = std::min(EditorStyle::px(AGENT_STEP), room - ImGui::CalcTextSize(": ").x);
+    if (most < ImGui::CalcTextSize("...").x) return;
+    right.lastStep = ": " + sentenceLine(title, most);
+    right.width += ImGui::CalcTextSize(right.lastStep.c_str()).x;
+}
+
+void drawRight(const RightSide& right, EditorState& state, const Activity& activity, const AgentDoor& agents) {
+    // First, so that a new step moves none of the others.
+    if (!right.agents.empty()) {
+        agentChip(right.agents, right.lastStep, agents, state);
+        ImGui::SameLine();
+    }
     if (right.errors > 0) {
         problemCount(ERRORS, right.errorText, state);
         ImGui::SameLine();
@@ -326,7 +402,8 @@ void drawRight(const RightSide& right, EditorState& state, const Activity& activ
     ImGui::TextColored(rateInk, "%s", right.rateText);
 }
 
-void drawLeft(EditorContext& ec, float rightStart) {
+// Returns the x where the room behind it begins.
+float drawLeft(EditorContext& ec, float rightStart) {
     const float spacing = ImGui::GetStyle().ItemSpacing.x;
     const float width   = ImGui::GetWindowWidth();
     ImGui::SetCursorPosX(EditorStyle::px(EditorStyle::TITLE_INSET));
@@ -347,13 +424,15 @@ void drawLeft(EditorContext& ec, float rightStart) {
         if (!ec.opening && hintX + hintW + spacing <= rightStart) {
             ImGui::SameLine(hintX);
             ImGui::TextColored(EditorStyle::TEXT_SECONDARY, "%s", hint);
+            ImGui::SameLine();
         }
     }
+    return ImGui::GetCursorPosX();
 }
 
 } // namespace
 
-void draw(EditorContext& ec, ConsolePanel& console, const Activity& activity) {
+void draw(EditorContext& ec, ConsolePanel& console, const Activity& activity, const AgentDoor& agents) {
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(EditorStyle::px(EditorStyle::PAD), 0.0f));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
     EditorStyle::pushCaptionFont();
@@ -368,11 +447,12 @@ void draw(EditorContext& ec, ConsolePanel& console, const Activity& activity) {
         const float inset   = EditorStyle::px(EditorStyle::TITLE_INSET);
         const float spacing = ImGui::GetStyle().ItemSpacing.x;
         // Measured first, so that the rest knows how much room it has.
-        const RightSide right  = measureRight(ec, console, activity, spacing);
-        const float rightStart = ImGui::GetWindowWidth() - inset - right.width;
-        drawLeft(ec, rightStart);
-        ImGui::SameLine(rightStart);
-        drawRight(right, ec.state, activity);
+        RightSide right = measureRight(ec, console, activity, agents, spacing);
+        const float rightEnd = ImGui::GetWindowWidth() - inset;
+        const float leftEnd  = drawLeft(ec, rightEnd - right.width);
+        addLastStep(right, ec.state.document.commands, rightEnd - right.width - leftEnd);
+        ImGui::SameLine(rightEnd - right.width);
+        drawRight(right, ec.state, activity, agents);
     }
     ImGui::EndChild();
 

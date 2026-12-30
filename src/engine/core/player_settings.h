@@ -123,10 +123,13 @@ class PlayerStore {
         void persistIn(std::filesystem::path file);
 
         /**
-         * @brief Write the settings to their file, if set() changed them since they were last written.
+         * @brief Write the settings to their file once after set() changed them.
          *
-         * UISystem calls it once no press is held, so that dragging a slider writes once, and the Engine as the session ends.
+         * UISystem calls it in each frame that holds no press, so that dragging a slider writes once.
          */
+        void saveChanges();
+
+        /// Write the settings to their file if it lacks a change, also one whose write failed; the Engine calls it as the session ends.
         void save();
 
         /// Drop every choice, and leave the player's file as it is; for the host.
@@ -141,7 +144,8 @@ class PlayerStore {
         WindowChoices                      m_hostWindow;       ///< What a choice the player clears goes back to.
         WindowChoices                      m_windowRequest;    ///< Changed, and not yet asked of the window.
         std::filesystem::path              m_file;             ///< Empty for none.
-        bool                               m_unsaved = false;
+        bool                               m_changed = false;  ///< Since saveChanges() last wrote.
+        bool                               m_unsaved = false;  ///< The file lacks a change.
         std::set<std::string, std::less<>> m_unlisted;         ///< The names warned of.
 };
 
@@ -158,7 +162,7 @@ void showWindow(Platform::Window& window, Platform::FramePacer& pacer, const Win
 
 } // namespace Vkm::Engine
 
-VKM_ENUM_NAMES(::Vkm::Platform::WindowMode, "Fullscreen", "Windowed")
+VKM_ENUM_NAMES(::Vkm::Platform::WindowMode, "Fullscreen", "Borderless", "Windowed")
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::WindowChoices)
     VKM_F(mode)

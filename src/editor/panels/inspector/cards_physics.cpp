@@ -12,19 +12,21 @@
 #include <imgui.h>
 
 #include "actions/component_actions.h"
-#include "base/math/rotation.h"
+#include "core/frame/body_pose.h"
 #include "ecs/component/animation/animation.h"
 #include "ecs/component/animation/animator.h"
 #include "ecs/component/scene/name.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/component/physics/buoyancy.h"
 #include "ecs/component/physics/character_controller.h"
+#include "ecs/component/physics/character_eye.h"
 #include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/joint.h"
 #include "ecs/component/physics/ragdoll.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/landscape/terrain.h"
+#include "ecs/component/landscape/water.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
 #include "editor_state.h"
@@ -33,6 +35,7 @@
 #include "resource/resource_manager.h"
 #include "system/physics/authoring/collider_fit.h"
 #include "system/physics/authoring/ragdoll_build.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
 #include "ui/physics_layer_widgets.h"
@@ -51,8 +54,9 @@ glm::mat4 meshPoseInCollider(const Scene& scene, EntityId collider, EntityId mes
         }
         return true;
     });
+    const Transform* at    = scene.tryGet<Transform>(collider);
     const glm::mat4 drawn  = HierarchyOperations::computeWorldMatrix(scene, collider);
-    const glm::mat3 stands = glm::mat3_cast(Math::worldRotationOf(drawn));
+    const glm::mat3 stands = glm::mat3_cast(worldPoseOf(scene, collider, at ? *at : Transform{}).rotation);
     return glm::mat4(glm::transpose(stands) * glm::mat3(drawn)) * below;
 }
 
@@ -178,7 +182,7 @@ void drawFitRows(Rows<Collider>& c, CardContext& card) {
     const bool make = ImGui::Button("Make Mesh Collider", ImVec2(-1.0f, 0.0f));
     ImGui::EndDisabled();
     if (!fits) {
-        ImGui::SetItemTooltip(
+        itemTip(
             "The mesh is turned or slanted under this entity, which a mesh collider cannot hold.\n"
             "Put the Rigidbody and the Collider on the mesh's own entity, or use Fit to Mesh"
         );
@@ -216,7 +220,7 @@ void drawCard(Rows<Rigidbody>& c, CardContext& card) {
     c.row<&Rigidbody::motion>();
     c.row<&Rigidbody::mass>("%.2f kg");
     c.row<&Rigidbody::gravityScale>();
-    c.slider<&Rigidbody::restitution>();
+    c.row<&Rigidbody::restitution>();
     c.slider<&Rigidbody::friction>();
     if (!character) c.row<&Rigidbody::surfaceVelocity>();
     if (!character) c.row<&Rigidbody::freezeRotation>();
@@ -236,8 +240,8 @@ void drawCard(Rows<Rigidbody>& c, CardContext& card) {
         cardNote(Note::Danger, "Its Animation moves it: make it Kinematic.");
     }
     c.more([&] {
-        c.slider<&Rigidbody::linearDamping>("%.3f");
-        c.slider<&Rigidbody::angularDamping>("%.3f");
+        c.row<&Rigidbody::linearDamping>("%.3f");
+        c.row<&Rigidbody::angularDamping>("%.3f");
         c.row<&Rigidbody::linearVelocity>();
         c.row<&Rigidbody::angularVelocity>();
         if (!character) c.row<&Rigidbody::canSleep>();
@@ -277,8 +281,11 @@ void drawCard(Rows<Collider>& c, CardContext& card) {
 
     // PhysicsSystem uses a Collider only together with a Rigidbody on the same entity.
     if (const Rigidbody* rb = card.scene().tryGet<Rigidbody>(card.id)) {
-        if (rb->motion == Physics::Motion::Dynamic && hasTriangles(col)) {
+        const bool dynamic = rb->motion == Physics::Motion::Dynamic;
+        if (dynamic && hasTriangles(col)) {
             cardNote(Note::Danger, "Dynamic with a part of triangles: physics leaves it out. Use boxes, or make it Static.");
+        } else if (!dynamic && !col.isTrigger && card.scene().has<Water>(card.id)) {
+            cardNote(Note::Info, "It is the ice of the water here: it stops things only while the water is frozen over.");
         }
     } else if (col.isTrigger) {
         cardNote(Note::Danger, "No Rigidbody: it senses nothing. Add one, Static where it stays put.");
@@ -296,7 +303,7 @@ void drawCard(Rows<CharacterController>& c, CardContext& card) {
     const CharacterController& cc = c.value();
     c.row<&CharacterController::jumpSpeed>("%.2f m/s");
     c.row<&CharacterController::acceleration>("%.1f m/s2");
-    c.slider<&CharacterController::airControl>();
+    c.row<&CharacterController::airControl>();
     c.row<&CharacterController::maxSlopeAngle>("%.0f deg");
     c.row<&CharacterController::stepHeight>("%.2f m");
     c.row<&CharacterController::canCrouch>();
@@ -341,6 +348,18 @@ void drawCard(Rows<CharacterController>& c, CardContext& card) {
     });
 }
 
+CardInfo cardInfo(Tag<CharacterEye>) {
+    const char* hint = "Lowers a first-person eye smoothly as its character crouches";
+    return {"Character Eye", AddSection::Physics, hint, EditorIcon::Camera};
+}
+
+void drawCard(Rows<CharacterEye>& c, CardContext& card) {
+    c.row<&CharacterEye::easeTime>("%.2f s");
+    if (!card.scene().has<CharacterController>(HierarchyOperations::parentOf(card.scene(), card.id))) {
+        cardNote(Note::Danger, "No Character Controller on its parent: it stays where it is.");
+    }
+}
+
 CardInfo cardInfo(Tag<Buoyancy>) {
     return {"Buoyancy", AddSection::Physics, "Floats on water and is carried by a river", EditorIcon::Water};
 }
@@ -374,7 +393,7 @@ void drawCard(Rows<Joint>& c, CardContext& card) {
             ImGui::TextDisabled("Holding %.3f m, measured on the first tick.", joint.resolvedDistance);
         }
     }
-    c.slider<&Joint::stiffness>();
+    c.row<&Joint::stiffness>();
 
     if (!joint.connected) cardNote(Note::Danger, "No connected body: this holds nothing.");
     if (!card.scene().has<Rigidbody>(card.id)) cardNote(Note::Danger, "No Rigidbody: it is not simulated.");
@@ -426,7 +445,7 @@ void drawCard(Rows<Ragdoll>& c, CardContext& card) {
     showRagdollBones(c, bones);
     // Before the search for the rig, which Clear does not need.
     if (ImGui::Button("Clear", ImVec2(-1.0f, 0.0f))) pending = Pending::Clear;
-    ImGui::SetItemTooltip("Remove the ragdoll and its bones together");
+    itemTip("Remove the ragdoll and its bones together");
 
     const EntityId  rigNode = ragdollRig(card.scene(), card.id);
     const Animator* rig     = card.scene().tryGet<Animator>(rigNode);
@@ -471,6 +490,7 @@ void drawCard(Rows<Ragdoll>& c, CardContext& card) {
 VKM_COMPONENT_CARD(Rigidbody)
 VKM_COMPONENT_CARD(Collider)
 VKM_COMPONENT_CARD(CharacterController)
+VKM_COMPONENT_CARD(CharacterEye)
 VKM_COMPONENT_CARD(Buoyancy)
 VKM_COMPONENT_CARD(Joint)
 VKM_COMPONENT_CARD(Ragdoll)

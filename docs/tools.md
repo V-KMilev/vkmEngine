@@ -24,6 +24,7 @@ Run `vkm` from anywhere inside a project's folder, or give it the folder. In the
 | Play it as several players on this computer | `vkm run --players 2` |
 | Open it in the editor | `vkm edit` |
 | Host it for other computers, with no window | `vkm serve` |
+| Let an AI agent, which starts it, see the open project | `vkm mcp` |
 | Only build its code, or only cook its art | `vkm build`, `vkm cook` |
 | Pack the game for players | `vkm package` |
 | Time the packed game | `vkm bench` |

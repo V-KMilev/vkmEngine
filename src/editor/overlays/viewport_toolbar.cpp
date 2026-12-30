@@ -19,6 +19,7 @@
 #include "ui/style/editor_style.h"
 #include "ui/editor_context.h"
 #include "core/render_mode.h"
+#include "ui/style/editor_tips.h"
 #include "view/camera_controller_system.h"
 #include "entity_labels.h"
 #include "overlays/gizmo/shown_kinds.h"
@@ -127,13 +128,13 @@ void ViewportToolbar::showRows(EditorContext& ec) {
         bool*       shown;
     } axes[] = {{"X Axis", &grid.gridAxisX}, {"Y Axis", &grid.gridAxisY}, {"Z Axis", &grid.gridAxisZ}};
     ImGui::SeparatorText("Grid");
-    ImGui::SetItemTooltip(
+    itemTip(
         "%s hides the whole grid, and again brings back the axes it hid",
         keyLabel(state.person.prefs.keybinds.toggleGrid).buf
     );
     for (const auto& axis : axes) {
         ImGui::MenuItem(axis.label, nullptr, axis.shown);
-        ImGui::SetItemTooltip("An axis on draws its line; two on, their plane: X and Z the ground");
+        itemTip("An axis on draws its line; two on, their plane: X and Z the ground");
     }
     ImGui::SeparatorText("Markers and Shapes");
     GizmoVisibility& gizmos = state.project.gizmos;

@@ -44,7 +44,7 @@ struct Keyboard {
 
 } // namespace
 
-TEST("the next press rebinds the asked direction of an action, keeping the other, and no action reads that press") {
+TEST("the next press rebinds the asked direction of an action, keeping the other, or Escape gives it up, and no action reads either") {
     Keyboard input;
     input.map.rebindOnNextPress("Move/Right", -1.0f);
     CHECK(input.map.rebinding("Move/Right", -1.0f));
@@ -65,26 +65,23 @@ TEST("the next press rebinds the asked direction of an action, keeping the other
     input.device.setKey(Key::J, false);
     input.frame();
 
-    // A mouse button binds too, and its press is no shot.
-    input.map.rebindOnNextPress("Fire");
-    input.device.setButton(MouseButton::Right, true);
-    input.frame();
-    CHECK(!input.map.held("Fire"));
-    CHECK(input.map.keyName("Fire") == bindingName(InputBinding::mouse(MouseButton::Right)));
-}
-
-TEST("Escape gives a rebinding up, and an action it would have pressed never hears it") {
-    Keyboard input;
     input.map.rebindOnNextPress("Fire");
     input.device.setKey(Key::Escape, true);
     input.frame();
     CHECK(!input.map.rebinding("Fire"));
     CHECK(!input.map.pressed("Menu"));
     CHECK(input.map.keyName("Fire") == bindingName(InputBinding::mouse(MouseButton::Left)));
-
-    // An action the game never listed is refused when the press comes.
     input.device.setKey(Key::Escape, false);
     input.frame();
+
+    // A mouse button binds too, and its press is no shot.
+    input.map.rebindOnNextPress("Fire");
+    input.device.setButton(MouseButton::Right, true);
+    input.frame();
+    CHECK(!input.map.held("Fire"));
+    CHECK(input.map.keyName("Fire") == bindingName(InputBinding::mouse(MouseButton::Right)));
+
+    // An action the game never listed is refused when the press comes.
     input.map.rebindOnNextPress("Nothing");
     input.tap(Key::K);
     CHECK(countInLog("No action 'Nothing'") == 1);

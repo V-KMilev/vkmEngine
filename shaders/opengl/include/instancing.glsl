@@ -13,6 +13,7 @@ uint instanceObject() { return aInstance & INSTANCE_OBJECT_MASK; }
 uint instanceFade() { return aInstance & ~INSTANCE_OBJECT_MASK; }
 
 #include "objects.glsl"
+#include "wind.glsl"
 #ifdef SKINNED
 // Linear-blend skinning from a second vertex buffer (GLMesh, docs/animation/inside.md, "The GPU path"). The weights sum to exactly 1, so nothing renormalizes them.
 layout(location = ATTR_BONES) in uvec4 aBones;    ///< Into this rig's slice of the palette.
@@ -40,12 +41,14 @@ uint instanceSkinBase() { return b_skinBase[instanceObject()]; }
 
 mat4 instanceModel() { return b_models[instanceObject()]; }
 
-/// The vertex's world position: one expression, so that the prepass and the forward pass agree to the bit (GLDepth::EYE_TEST_EQUAL).
+/// The vertex's world position, as the wind bends it: one expression, so that the prepass and the forward pass agree to the bit (GLDepth::EYE_TEST_EQUAL).
 vec4 instanceWorldPosition() {
 #ifdef SKINNED
     return skinnedWorldPosition(instanceModel(), instanceSkinBase());
 #else
-    return instanceModel() * vec4(aPos, 1.0);
+    const mat4 model = instanceModel();
+    const vec3 still = (model * vec4(aPos, 1.0)).xyz;
+    return vec4(windBends(still, model[3].xyz, objectSway(instanceObject())), 1.0);
 #endif
 }
 

@@ -206,7 +206,9 @@ bool write(const std::filesystem::path& path, const TerrainAsset& terrain, const
     out.write(MAGIC, sizeof(MAGIC));
     out.write(reinterpret_cast<const char*>(&VERSION), sizeof(VERSION));
     out.write(reinterpret_cast<const char*>(body.data()), static_cast<std::streamsize>(body.size()));
-    return file.commit();
+    if (!file.commit()) return false;
+    WholeFileWrite::flushBehind(path);
+    return true;
 }
 
 Body readBody(const std::filesystem::path& path) {

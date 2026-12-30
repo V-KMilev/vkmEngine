@@ -144,7 +144,7 @@ void GLTarget::allocate(Attachment attachment) {
 }
 
 void GLTarget::bind() {
-    const GLenum buffers[1] = { pointOf(Attachment::Color) };
+    const GLenum buffers[1] = { carries(Attachment::Color) ? pointOf(Attachment::Color) : GL_NONE };
     bindDrawing(buffers, 1);
 }
 

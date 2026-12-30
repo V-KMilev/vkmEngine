@@ -37,7 +37,7 @@ enum class LightShadows : uint8_t {
 struct Light {
     static constexpr float SHADOW_BIAS        = 0.5f;  ///< How far a point is moved toward the light before the compare, in texels of the shadow map. biasSlide in shaders/opengl/include/shadows.glsl adds to it at a grazing angle.
     static constexpr float SHADOW_NORMAL_BIAS = 1.0f;  ///< How far a point is moved along its normal before the compare, in shadow texels, times the sine of the angle between the light and the normal.
-    static constexpr float LAMP_HEIGHT        = 2.0f;  ///< In meters: how high above the floor a new lamp or spot hangs. It lights the floor from there as the default sun does from overhead.
+    static constexpr float LAMP_HEIGHT        = 2.0f;  ///< In meters: how high above the floor a new lamp or spot hangs, unless a ceiling is too low for it. It lights the floor from there as the default sun does from overhead.
 
     LightType type      = LightType::Directional;
     glm::vec3 color     = {1.0f, 1.0f, 1.0f};

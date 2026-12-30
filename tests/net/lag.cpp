@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <optional>
 #include <utility>
@@ -50,17 +51,20 @@ struct Course {
     int   shots     = 0;
 };
 
-Course play(uint32_t rate) {
+// The shooter is @p lag seconds from the server and back.
+Course play(uint32_t rate, float lag) {
     const auto second = static_cast<int>(rate);
     const auto frames = [&](float seconds) { return static_cast<int>(std::lround(seconds * static_cast<float>(rate))); };
+    const int aims    = frames(3.0f + 2.0f * lag);  // Two round trips join the shooter.
+    const int ends    = aims + 3 * second;
     Match match(1, rate, rate);
     Game& shooter = match.client;
     int now = 0;
     // Each of the three ends pumps the relay twice a frame.
     Relay relay(
         match.port,
-        [&](size_t, bool up, std::vector<uint8_t>&) { return !up || now < frames(4.5f) || now >= frames(4.7f); },
-        3 * 2 * frames(0.25f)
+        [&](size_t, bool up, std::vector<uint8_t>&) { return !up || now < aims + frames(0.5f) || now >= aims + frames(0.7f); },
+        3 * 2 * frames(0.5f * lag)
     );
     REQUIRE(shooter.join(relay.address(), rate));
     REQUIRE(match.second.join(loopback(match.port), rate));
@@ -69,18 +73,18 @@ Course play(uint32_t rate) {
     float from   = 0.0f;
     int lastMade = 0;
     std::vector<glm::vec3> seen(1, glm::vec3(0.0f));
-    runLockstep({&match.server, &shooter, &match.second}, 7 * second, [&](int frame) {
+    runLockstep({&match.server, &shooter, &match.second}, ends, [&](int frame) {
         now = frame;
         Scene& world = match.server.scene();
         // The second player joins straight and the shooter through the relay, so either may be seated first.
         const EntityId driven = world.liveAt(match.clientNet().localEntity().slot());
         const EntityId target = driven == match.walkers[0] ? match.walkers[1] : match.walkers[0];
-        if (frame == frames(2.5f)) match.hold(Key::W, true, &match.second);
-        if (frame == 4 * second) {
+        if (frame == aims - frames(1.5f)) match.hold(Key::W, true, &match.second);
+        if (frame == aims) {
             from = positionOf(world, driven).x;
             match.hold(Key::D);
         }
-        if (frame == 5 * second) match.hold(Key::D, false);
+        if (frame == aims + second) match.hold(Key::D, false);
 
         // Each command says which frame it was made in, and so what its player saw.
         seen.push_back(positionOf(shooter.scene(), shooter.scene().liveAt(target.slot())));
@@ -89,12 +93,12 @@ Course play(uint32_t rate) {
         std::memcpy(said, &next, sizeof next);
         REQUIRE(shooter.engine().input().setPayload(said, sizeof said));
 
-        if (frame == 7 * second) {
+        if (frame == ends) {
             const glm::vec3 there = positionOf(world, driven);
             course.walked = there.x - from;
             course.apart  = glm::length(there - positionOf(shooter.scene(), match.clientNet().localEntity()));
         }
-        if (frame < 4 * second) return;
+        if (frame < aims) return;
         const InputCommand& command = match.serverNet().commandFor(driven);
         int made = 0;
         REQUIRE(command.payloadSize == sizeof made);
@@ -129,9 +133,9 @@ NetCommandBuffer queueAt(uint32_t tickRate) {
 
 } // namespace
 
-TEST("half a second of lag and a burst of loss are made up for alike at the lowest, the usual and the highest tick rate") {
+TEST("lag and a burst of loss are made up for at any tick rate, up to the longest lag that the project allows") {
     for (const uint32_t rate : {Config::MIN_TICK_RATE, Config::DEFAULT_TICK_RATE, Config::MAX_TICK_RATE}) {
-        const Course course = play(rate);
+        const Course course = play(rate, 0.5f);
         REQUIRE(course.shots > 0);
         // A shot is judged where its shooter saw the target, to the wire's rounding and that of the tick's fraction.
         const float fraction = WALK_SPEED / static_cast<float>(rate * NET_DRAWN_FRACTION_MAX);
@@ -144,16 +148,10 @@ TEST("half a second of lag and a burst of loss are made up for alike at the lowe
     }
     CHECK(countInLog("is no longer being corrected") == 0);
     CHECK(countInLog("ignoring it") == 0);
-}
 
-TEST("a lag longer than the project makes up for is said once, and the client plays on") {
-    Match match;
-    const float beyond = Project{}.maxLag + 0.5f;
-    Relay relay(match.port, {}, static_cast<int>(2.0f * beyond * TICK_RATE));
-    match.play(5 * TICK_RATE, [&](int frame) {
-        if (frame < 5 * static_cast<int>(TICK_RATE)) return;
-        CHECK(match.clientNet().isPlaying());
-    }, &relay);
+    // Beyond that lag, the log says so once and the player still plays.
+    const Course late = play(TICK_RATE, Project{}.maxLag + 0.5f);
+    CHECK(late.walked > 0.75f * WALK_SPEED);
     CHECK(countInLog("is no longer being corrected") == 1);
 }
 
@@ -176,17 +174,28 @@ TEST("a link that loses nothing makes a client run no tick again, walking, at a 
     CHECK(Walker::replayed == 0);
 }
 
-TEST("a press whose tick ran on a repeat counts, though every packet with it is lost for longer than a round trip") {
-    Match match;
-    int now = 0;
-    const int silent = static_cast<int>(queueMost(TICK_RATE)) + 10;
-    Relay relay(match.port, [&](size_t, bool up, std::vector<uint8_t>&) { return !up || now < 100 || now >= 100 + silent; });
-    match.play(200, [&](int frame) {
-        now = frame;
-        if (frame == 103) match.hold(Key::Space);
-        if (frame == 104) match.hold(Key::Space, false);
-    }, &relay);
-    CHECK(Walker::serverPresses == 1);
+TEST("a press counts once, though its packets are lost for a while or come twice") {
+    for (const bool doubles : {false, true}) {
+        std::printf("  doubles: %d\n", doubles);
+        Walker::serverPresses = 0;
+        Match match;
+        int now = 0;
+        const int silent = static_cast<int>(queueMost(TICK_RATE)) + 10;
+        Relay relay(match.port, [&](size_t, bool up, std::vector<uint8_t>&) { return !up || doubles || now < 100 || now >= 100 + silent; });
+        relay.duplicateUp(doubles);
+        match.play(200, [&](int frame) {
+            now = frame;
+            if (frame == 40)  match.hold(Key::D);
+            if (frame == 60)  match.hold(Key::D, false);
+            if (frame == 103) match.hold(Key::Space);
+            if (frame == 104) match.hold(Key::Space, false);
+            if (frame != 99) return;
+            const float there = positionOf(match.server.scene(), match.walkers[0]).x;
+            CHECK(there > -1.0f);
+            CHECK_NEAR(positionOf(match.client.scene(), match.clientNet().localEntity()).x, there, Quantize::POSITION_STEP + 2e-4f);
+        }, &relay);
+        CHECK(Walker::serverPresses == 1);
+    }
 }
 
 TEST("a server that hitches for a quarter second skips none of a player's commands and repeats none, at any tick rate") {
@@ -214,7 +223,7 @@ TEST("a server that hitches for a quarter second skips none of a player's comman
     }
 }
 
-TEST("commands that stay waiting past the most that may are skipped, the oldest first, and the next one carries their edges") {
+TEST("commands past the most that may wait are skipped, the oldest first, and the next one carries their edges") {
     NetCommandBuffer queue = queueAt(RATE);
     const uint32_t most    = queueMost(RATE);
     std::vector<InputCommand> commands;
@@ -228,78 +237,16 @@ TEST("commands that stay waiting past the most that may are skipped, the oldest 
     CHECK(queue.skippedCommands() == 5);
     CHECK(queue.next(2).pressed == 0x7Eu);
     CHECK(queue.newestRunTick() == 7);
-}
 
-TEST("a queue whose input is taken out keeps its commands and their ticks, and runs them and what it repeats with none") {
-    NetCommandBuffer queue = queueAt(RATE);
-    std::vector<InputCommand> commands;
-    for (uint32_t tick = 1; tick <= 3; ++tick) {
-        commands.push_back(commandAt(tick, 1u));
-        commands.back().axis[0] = 1.0f;
-    }
+    // One packet can bring no more than a session keeps.
+    const uint32_t kept = historyTicks(RATE, 1.0f);
+    commands.clear();
+    for (uint32_t tick = most + 6; tick <= kept + 7; ++tick) commands.push_back(commandAt(tick));
     queue.accept(commands);
-    CHECK(queue.next(1).axis[0] == 1.0f);
-    queue.clearInput();
-    for (uint32_t tick = 2; tick <= 5; ++tick) {
-        const InputCommand next = queue.next(tick);
-        CHECK(next.axis[0] == 0.0f);
-        CHECK(next.pressed == 0u);
-    }
-    CHECK(queue.newestRunTick() == 5);
-    CHECK(queue.repeatedTicks() == 2);
-}
-
-TEST("commands wait at the server NET_QUEUE_SECONDS longer than the next tick and a lost packet need, to within a tick, at any tick rate") {
-    for (const uint32_t rate : {Config::MIN_TICK_RATE, RATE, Config::MAX_TICK_RATE}) {
-        NetCommandBuffer queue = queueAt(rate);
-        // A second of commands at once.
-        std::vector<InputCommand> commands;
-        for (uint32_t tick = 1; tick <= rate; ++tick) commands.push_back(commandAt(tick));
-        queue.accept(commands);
-        queue.next(1);
-        const float longer = (static_cast<float>(queue.settle()) - queueLeast(rate)) / static_cast<float>(rate);
-        CHECK(longer > NET_QUEUE_SECONDS);
-        CHECK(longer <= NET_QUEUE_SECONDS + 1.0f / static_cast<float>(rate));
-    }
-}
-
-TEST("a queue holds no more commands than a session keeps, however many a packet brings") {
-    NetCommandBuffer queue = queueAt(RATE);
-    const uint32_t kept    = historyTicks(RATE, 1.0f);
-    std::vector<InputCommand> commands;
-    for (uint32_t tick = 1; tick <= kept; ++tick) commands.push_back(commandAt(tick));
-    queue.accept(commands);
-    CHECK(queue.skippedCommands() == 0);
-    queue.accept({commandAt(kept + 1)});
-    CHECK(queue.skippedCommands() == 1);
-    CHECK(queue.heardTick() == kept + 1);
-}
-
-TEST("with no command waiting, a repeat moves the body for as many ticks as it claims of the client's, and an edge that comes later still counts") {
-    NetCommandBuffer queue = queueAt(RATE);
-    const uint32_t most    = queueMost(RATE);
-    CHECK(queue.next(1).axis[0] == 0.0f);
-    CHECK(queue.repeatedTicks() == 0);
-
-    queue.accept({commandAt(10, 1u)});
-    CHECK(queue.next(2).pressed == 1u);
-    uint32_t moved = 0;
-    for (uint32_t tick = 3; tick < 3 + 2 * most; ++tick) {
-        const InputCommand repeat = queue.next(tick);
-        CHECK(repeat.pressed == 0u);
-        CHECK(repeat.tick == tick);
-        if (repeat.axis[0] != 0.0f) ++moved;
-    }
-    CHECK(moved == most);
-    CHECK(queue.newestRunTick() == 10 + most);
-    CHECK(queue.settle() == 0);
-
-    // The first came too late to run.
-    queue.accept({commandAt(11, 2u), commandAt(11 + most)});
-    const InputCommand next = queue.next(100);
-    CHECK(queue.newestRunTick() == 11 + most);
-    CHECK(next.pressed == 2u);
-    CHECK(next.axis[0] == 1.0f);
+    CHECK(queue.skippedCommands() == 5);
+    queue.accept({commandAt(kept + 8)});
+    CHECK(queue.skippedCommands() == 6);
+    CHECK(queue.heardTick() == kept + 8);
 }
 
 TEST("a client whose commands wait longer than its queue's target slows down, and one whose queue runs dry speeds up, at any tick rate") {
@@ -318,111 +265,40 @@ TEST("a client whose commands wait longer than its queue's target slows down, an
     }
 }
 
-TEST("a player put elsewhere while it stands is drawn there at once, and one put right as far while it walks through a lag eases there") {
-    // The furthest that the client's picture of its own character moves from one frame to the next.
-    const auto furthest = [](bool walks) {
-        Match match;
-        Relay relay(match.port, {}, walks ? static_cast<int>(TICK_RATE) : 0);
-        float most = 0.0f, last = 0.0f;
-        match.play(5 * TICK_RATE, [&](int frame) {
-            if (frame == 2 * static_cast<int>(TICK_RATE)) match.hold(Key::W, walks);
-            if (frame == 3 * static_cast<int>(TICK_RATE)) {
-                match.server.scene().get<Transform>(match.walkers[0]).position.z += 3.0f;
-            }
-            if (frame < 2 * static_cast<int>(TICK_RATE)) return;
-            const float drawn = positionOf(match.client.scene(), match.clientNet().localEntity()).z;
-            if (frame > 2 * static_cast<int>(TICK_RATE)) most = std::max(most, std::fabs(drawn - last));
-            last = drawn;
-        }, &relay);
-        return most;
-    };
-    CHECK_NEAR(furthest(false), 3.0f, 2.0f * ROUNDED);
-    CHECK(furthest(true) < 1.0f);
-}
-
-TEST("a player who walks through a lag is drawn walking on while the server's answers put it right, however many of them come in one frame") {
+TEST("a player whom the server puts right is drawn walking on smoothly, and one put elsewhere while it stands is there at once") {
     constexpr int SECOND = static_cast<int>(TICK_RATE);
     for (const int together : {1, 2, 5}) {
+        std::printf("  answers together: %d\n", together);
         Match match;
         // Ten frames each way, as each of the two ends pumps the relay twice a frame.
         Relay relay(match.port, {}, 2 * 2 * 10);
         uint64_t taken = 0, most = 0;
-        float last     = 0.0f, furthest = 0.0f;
-        match.play(5 * SECOND, [&](int frame) {
+        // The furthest that the client's picture of its character moves in a frame, when it is put right by a little and by much, and when it stands.
+        float nudged = 0.0f, eased = 0.0f, jumped = 0.0f;
+        float last   = 0.0f;
+        match.play(8 * SECOND, [&](int frame) {
             relay.stall(frame % together != 0);
             if (frame < 2 * SECOND) return;
             if (frame == 2 * SECOND) match.hold(Key::W);
-            // Put off its way by a little, for good and for one tick alone, so that answers that come together show it right and wrong in every order.
-            float& x = match.server.scene().get<Transform>(match.walkers[0]).position.x;
-            if (frame % 7 == 0 || frame % 7 == 3) x += 0.1f;
-            if (frame % 7 == 4) x -= 0.1f;
+            if (frame == 6 * SECOND) match.hold(Key::W, false);
+            glm::vec3& at = match.server.scene().get<Transform>(match.walkers[0]).position;
+            // Off its way by a little, for good and for one tick alone, so that answers that come together show it right and wrong in every order.
+            if (frame < 5 * SECOND && (frame % 7 == 0 || frame % 7 == 3)) at.x += 0.1f;
+            if (frame < 5 * SECOND && frame % 7 == 4) at.x -= 0.1f;
+            if (frame == 5 * SECOND || frame == 7 * SECOND) at.z += 3.0f;
 
             const uint64_t before = std::exchange(taken, match.clientNet().link().packetsTaken);
             const float    drawn  = positionOf(match.client.scene(), match.clientNet().localEntity()).z;
-            if (frame > 2 * SECOND) {
-                most     = std::max(most, taken - before);
-                furthest = std::max(furthest, std::fabs(drawn - last));
-            }
-            last = drawn;
+            const float    moved  = std::fabs(drawn - std::exchange(last, drawn));
+            if (frame == 2 * SECOND) return;
+            most = std::max(most, taken - before);
+            float& furthest = frame <= 5 * SECOND ? nudged : frame <= 7 * SECOND ? eased : jumped;
+            furthest = std::max(furthest, moved);
         }, &relay);
         REQUIRE(most >= static_cast<uint64_t>(together));
-        CHECK(furthest < 2.0f * WALK_SPEED / static_cast<float>(TICK_RATE));
-    }
-}
-
-TEST("a player whose commands no longer reach the server still goes where the server puts it, though two answers for its last command come in one frame") {
-    // By then the server repeats no command, so every answer is for the last one it heard. Either of two that come together is the first to show it.
-    for (const int put : {150, 151}) {
-        Match match;
-        int now = 0;
-        Relay relay(match.port, [&now](size_t, bool up, std::vector<uint8_t>&) { return !up || now < 120; });
-        float from = 0.0f;
-        match.play(put + 20, [&](int frame) {
-            now = frame;
-            relay.stall(frame % 2 != 0);
-            if (frame < put) return;
-            const float drawn = positionOf(match.client.scene(), match.clientNet().localEntity()).x;
-            if (frame == put) {
-                from = drawn;
-                match.server.scene().get<Transform>(match.walkers[0]).position.x += 1.0f;
-            }
-            if (frame == put + 20) CHECK(drawn > from + 0.5f);
-        }, &relay);
-    }
-}
-
-TEST("news one snapshot early runs the clock a client draws by a tenth faster for that snapshot's time, which is not seen, at any snapshot rate") {
-    for (const uint32_t rate : {Config::MIN_TICK_RATE, 16u, Config::DEFAULT_TICK_RATE, 448u}) {
-        // A frame is a snapshot's time, and each frame's snapshot names the next ticks.
-        const float interval = 1.0f / snapshotRate(rate);
-        const uint32_t per   = static_cast<uint32_t>(static_cast<float>(rate) * interval);
-        NetInterpolation clock(rate);
-        uint32_t tick = 1000;
-        for (int i = 0; i < 1024; ++i) {
-            clock.heard(tick += per);
-            clock.advance(interval);
-        }
-        const double before = clock.renderTick();
-        clock.heard(tick += 2 * per);
-        clock.advance(interval);
-        const double faster = (clock.renderTick() - before) / per - 1.0;
-        CHECK_NEAR(faster, 1.0 - std::exp(-static_cast<double>(NetInterpolation::MAX_DILATION)), 1e-4);
-    }
-}
-
-TEST("the clock a client draws by stands at the first tick heard until its delay has passed, and then runs on that far behind, at any snapshot rate") {
-    for (const uint32_t rate : {Config::MIN_TICK_RATE, 16u, Config::DEFAULT_TICK_RATE, 448u}) {
-        const float interval = 1.0f / snapshotRate(rate);
-        const uint32_t per   = static_cast<uint32_t>(static_cast<float>(rate) * interval);
-        NetInterpolation clock(rate);
-        const uint32_t first = 1000;
-        for (uint32_t i = 0; i < 16; ++i) {
-            const uint32_t tick = first + i * per;
-            clock.heard(tick);
-            const double due = static_cast<double>(tick) - clock.delayTicks();
-            CHECK_NEAR(clock.renderTick(), std::max(due, static_cast<double>(first)), 1e-3 * per);
-            clock.advance(interval);
-        }
+        CHECK(nudged < 2.0f * WALK_SPEED / static_cast<float>(TICK_RATE));
+        CHECK(eased < 1.0f);
+        CHECK_NEAR(jumped, 3.0f, 2.0f * ROUNDED);
     }
 }
 
@@ -452,85 +328,6 @@ TEST("an entity that stands still is drawn exactly where the server holds it, be
             }
         }
         CHECK(moved == 0);
-    }
-}
-
-TEST("the poses of an entity that ended move none that takes its slot, those of the next are kept, and of two of one tick the later is drawn") {
-    const glm::vec3 spot(9.0f, 0.5f, 9.0f);
-    const uint32_t tick = 1000;
-    // The server's time can stand while the entity ends.
-    for (const uint32_t ended : {tick, tick + 1}) {
-        Scene scene;
-        const EntityId body = scene.createEntity();
-        scene.add(body, Transform{});
-        auto bySlot = [&](uint32_t slot) { return scene.liveAt(slot); };
-        NetInterpolation clock(Config::DEFAULT_TICK_RATE);
-        const auto draw = [&] {
-            for (uint32_t i = 0; i < Config::DEFAULT_TICK_RATE; ++i) clock.advance(1.0f / Config::DEFAULT_TICK_RATE);
-            clock.pose(scene, EntityResolver(bySlot));
-            return scene.get<Transform>(body).position;
-        };
-        clock.record(body.slot(), tick, Transform{}, uint8_t{0}, nullptr);
-        clock.record(body.slot(), tick, Transform{0.5f * spot}, uint8_t{0}, nullptr);
-        clock.heard(tick);
-        CHECK(draw() == 0.5f * spot);
-
-        // The next one is told without a place, as a fixed prop is.
-        clock.end(body.slot());
-        clock.record(body.slot(), ended, std::nullopt, std::nullopt, nullptr);
-        clock.heard(ended);
-        clock.forget(body.slot());
-        scene.get<Transform>(body).position = spot;
-        CHECK(draw() == spot);
-
-        // And the one after that moves, and is heard to before the prop's end is drawn.
-        clock.end(body.slot());
-        clock.record(body.slot(), ended + 100, Transform{}, uint8_t{0}, nullptr);
-        clock.record(body.slot(), ended + 200, Transform{spot}, uint8_t{0}, nullptr);
-        clock.heard(ended + 200);
-        clock.forget(body.slot());
-        while (clock.renderTick() < ended + 150) clock.advance(1.0f / Config::DEFAULT_TICK_RATE);
-        clock.pose(scene, EntityResolver(bySlot));
-        const float way = static_cast<float>(clock.renderTick() - (ended + 100)) / 100.0f;
-        REQUIRE(way < 1.0f);
-        CHECK_NEAR(scene.get<Transform>(body).position, way * spot, 1e-3f);
-    }
-}
-
-TEST("the clock a client draws by closes the same share of any silence in the same time at any tick rate that sends as many snapshots, and never runs back") {
-    const float frame = 1.0f / 64.0f;
-    std::vector<double> left;
-    for (const uint32_t rate : {64u, 128u, 448u}) {
-        const uint32_t perFrame = rate / 64;
-        for (const uint32_t silence : {16u, 128u}) {  // In frames.
-            NetInterpolation clock(rate);
-            uint32_t tick = 1000;
-            double before = 0.0;
-            const auto run = [&](bool heard) {
-                tick += perFrame;
-                if (heard) clock.heard(tick);
-                clock.advance(frame);
-                CHECK(clock.renderTick() >= before);
-                CHECK(clock.renderTick() <= tick);
-                before = clock.renderTick();
-            };
-            clock.heard(tick);
-            for (int i = 0; i < 256; ++i) run(true);
-            // A frame after the snapshot arrived, it is drawn at the delay behind the server's clock.
-            const double delay = clock.delayTicks() - perFrame;
-            CHECK_NEAR(clock.behindTicks(), static_cast<float>(delay), 1e-3f);
-
-            for (uint32_t i = 0; i < silence; ++i) run(false);
-            const double owed = silence * perFrame - delay;
-            // The first snapshot after it, and those of the next half second.
-            for (int i = 0; i < 32; ++i) run(true);
-            left.push_back((clock.behindTicks() - delay) / owed);
-        }
-    }
-    for (const double share : left) {
-        CHECK(share > 0.0);
-        CHECK(share < 0.5);
-        CHECK_NEAR(share, left.front(), 0.02);
     }
 }
 

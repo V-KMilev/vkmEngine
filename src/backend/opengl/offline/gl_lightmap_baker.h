@@ -15,6 +15,7 @@
 #include "vkm_opengl/target/frame_buffer.h"
 #include "vkm_opengl/texture/texture.h"
 
+#include "asset/gl_texture_pages.h"
 #include "base/math/aabb.h"
 #include "convention/gl_bindings.h"
 #include "core/frame_job.h"
@@ -49,6 +50,7 @@ class GLLightmapBaker {
             Count
         };
 
+        static constexpr uint32_t MOST_PAGES     = GLTexturePages::MOST_LAYERS / (GLLightmaps::layerOf(GLLightmaps::CHANNELS - 1) + 1);  ///< The pages one array holds, whatever channels are baked.
         static constexpr uint32_t MAP_SIDE       = 4096;  ///< The longest side of a map: one that would need more takes a coarser texel.
         static constexpr uint32_t GUTTER         = 2;     ///< Texels a receiver's square keeps clear at its rim, which the spread fills.
         static_assert(GUTTER >= (1u << (GLLightmaps::LEVELS - 1)), "a far level reads one square");
@@ -120,12 +122,12 @@ class GLLightmapBaker {
         float detail() const { return m_layout.detail; }
 
         /// Whether a bake is under way, or owed: the fixed world, the detail or a light changed, the world and the detail at rest or not.
-        bool pending() const { return m_baking || m_baked != m_settle.last() || m_dueChannels != 0; }
+        bool pending() const { return m_baking || m_bakedFrom != m_settle.last() || m_dueChannels != 0; }
 
         /**
          * @brief How far the lightmaps' work has come, for RenderReadiness.
          *
-         * @return The bake under way's pages opened and leveled, its map layers drawn and its rows shaded; one while it is planned or due; none else.
+         * @return The bake under way's layers opened and leveled, its map layers drawn and its rows shaded; one while it is planned or due; none else.
          */
         RenderReadiness progress() const;
 
@@ -195,7 +197,7 @@ class GLLightmapBaker {
         /// A light that the bake takes, or the sky.
         struct Planned {
             LightData light;
-            int       channel = -1;
+            int       channel = GLLightmaps::SKY;
             LightKind kind    = LightKind::Sky;
         };
 
@@ -233,7 +235,7 @@ class GLLightmapBaker {
             Begin,      ///< The set begun, its pages made.
             Place,      ///< Its objects' places.
             Scratch,    ///< One of the bake's own targets made.
-            Open,       ///< A page opened (openPage()).
+            Open,       ///< A layer of a page opened (openLayer()).
             Look,       ///< A drawing's views and casters found, a layer each.
             Maps,       ///< Its maps made.
             Layer,      ///< Its maps cleared.
@@ -242,14 +244,14 @@ class GLLightmapBaker {
             Receivers,  ///< Its receivers drawn into it.
             Spread,     ///< Bands of a pass of their spread.
             Shade,      ///< Bands of its texels shaded.
-            Levels,     ///< Pages' further levels made, the set shown after the last.
+            Levels,     ///< Layers' further levels made, the set shown after the last.
         };
 
         // The meters of the job's pieces (FrameJob::Piece::meter), by phase.
         static constexpr uint8_t PLAN_METER      = 0;   ///< Parts of the plan.
         static constexpr uint8_t MAKE_METER      = 1;   ///< Targets made, a target a unit.
         static constexpr uint8_t PLACE_METER     = 2;   ///< Objects placed, a piece GLHeldObjects' PIECE.
-        static constexpr uint8_t OPEN_METER      = 3;   ///< A whole bake's pages opened, cleared lit.
+        static constexpr uint8_t OPEN_METER      = 3;   ///< A whole bake's layers opened, cleared lit.
         static constexpr uint8_t COPY_METER      = 4;   ///< A partial bake's, the shown ones copied in.
         static constexpr uint8_t LOOK_METER      = 5;   ///< Fixed casters each layer's are found among.
         static constexpr uint8_t CLEAR_METER     = 6;   ///< Bytes of maps or of the scratch cleared.
@@ -259,7 +261,7 @@ class GLLightmapBaker {
         static constexpr uint8_t SUN_METER       = 10;  ///< Texels shaded by the sun,
         static constexpr uint8_t LOCAL_METER     = 11;  ///< by a spot or a point light,
         static constexpr uint8_t SKY_METER       = 12;  ///< and by six directions of the sky.
-        static constexpr uint8_t LEVELS_METER    = 13;  ///< Pages leveled.
+        static constexpr uint8_t LEVELS_METER    = 13;  ///< Layers leveled.
 
     private:
         /// Note the frame's baked lights, each as it stands.
@@ -282,9 +284,6 @@ class GLLightmapBaker {
         /// The channel @p light may take, -1 for none.
         int freeChannel(const RenderView& view, const Watched& light) const;
 
-        /// Whether the fixed world as last seen is to be baked whole in play: never baked, or another one and at rest since.
-        bool fullBakeDue() const { return m_baked != m_settle.last() && (!m_baked || m_settle.settled()); }
-
         /// Begin a bake of the world as last seen, whole or of m_dueChannels alone as @p partial says.
         void begin(bool partial);
 
@@ -303,7 +302,7 @@ class GLLightmapBaker {
         /// Size each of m_squares by its surface at m_layout.detail.
         void sizeSquares();
 
-        /// Part m_squares into cells and place them on the pages an array's layers hold (GLTexturePages::MOST_LAYERS), and return how many were left without a place.
+        /// Part m_squares into cells and place them on MOST_PAGES pages at the most, and return how many were left without a place.
         uint32_t layOut();
 
         /**
@@ -385,8 +384,11 @@ class GLLightmapBaker {
         /// Make the next of them not made.
         void makeScratch();
 
-        /// Open the bake's next page and its sky: lit for a whole bake; for a partial one a copy of the shown set's, the channels baked again left lit.
-        void openPage();
+        /// The layers of the bake's pages, all told.
+        uint32_t layerCount() const { return m_layout.pages * m_pageLayers; }
+
+        /// Open the next of them: lit for a whole bake; for a partial one a copy of the shown set's, but for a channel baked again, left lit.
+        void openLayer();
 
         /// Whether the maps made are as the walk's drawing needs them.
         bool mapsFit() const;
@@ -418,7 +420,7 @@ class GLLightmapBaker {
         /// Shade the walk's run's next bands, as many as @p most texels hold, one at least, answering their texels.
         uint64_t shadeBand(uint64_t most);
 
-        /// Make the further levels of the bake's next pages, @p most at the most, and after the last show the set, answering the pages leveled.
+        /// Make the further levels of the bake's next layers, @p most at the most, and after the last show the set, answering the layers leveled.
         uint64_t finish(const GLBakeFrame& frame, uint64_t most);
 
         /// Give the shadow program what the walk's step is shaded by.
@@ -452,9 +454,8 @@ class GLLightmapBaker {
          * @param position Where each texel lies.
          * @param normal   Which way each faces.
          * @param maps     The light's maps.
-         * @param pages    The set's pages, the light's channel written.
+         * @param pages    The set's pages, the layer of the light or the sky written.
          * @param skyLeft  The sky each texel has left; null for a partial bake's, which bakes no sky.
-         * @param sky      The set's sky, written.
          */
         void shade(
             const Vkm::OpenGL::Texture& position,
@@ -462,7 +463,6 @@ class GLLightmapBaker {
             const Vkm::OpenGL::Texture& maps,
             const Vkm::OpenGL::Texture& pages,
             const Vkm::OpenGL::Texture* skyLeft,
-            const Vkm::OpenGL::Texture& sky,
             uint32_t width,
             uint32_t rows
         );
@@ -493,7 +493,7 @@ class GLLightmapBaker {
         Vkm::OpenGL::ComputeShader m_shadow;  ///< shaders/opengl/offline/lightmap/shadow
 
         Vkm::OpenGL::FrameBuffer              m_scratchTarget{"lightmap_baker.scratchTarget"};  ///< Draws into the position and normal textures.
-        Vkm::OpenGL::FrameBuffer              m_pageTarget{"lightmap_baker.pageTarget"};        ///< Clears a layer of the pages or the sky. Nothing else is attached, as a clear covers only what every attachment holds.
+        Vkm::OpenGL::FrameBuffer              m_pageTarget{"lightmap_baker.pageTarget"};        ///< Clears a layer of the pages or of the sky left. Nothing else is attached, as a clear covers only what every attachment holds.
         Vkm::OpenGL::FrameBuffer              m_mapTarget{"lightmap_baker.mapTarget"};          ///< Draws into a layer of the maps.
         std::unique_ptr<Vkm::OpenGL::Texture> m_position;                                       ///< A run's texels' positions and normals.
         std::unique_ptr<Vkm::OpenGL::Texture> m_normal;
@@ -507,14 +507,14 @@ class GLLightmapBaker {
         // The bake under way: its plan, and how far it has come.
         bool                 m_baking       = false;
         bool                 m_partial      = false;  ///< Whether it bakes some channels alone, over the shown set.
-        uint64_t             m_bakingSource = 0;      ///< What it is made from.
         uint32_t             m_planned      = 0;      ///< The plan's parts taken.
         bool                 m_begun        = true;   ///< Whether the planned set has begun.
         Layout               m_layout;                ///< Its receivers, or with none under way the shown set's.
         std::vector<Planned> m_plan;
         std::vector<Drawing> m_drawings;
         std::vector<Step>    m_steps;
-        uint32_t             m_opened       = 0;      ///< Its pages opened,
+        uint32_t             m_pageLayers   = 1;      ///< The layers a page takes (GLLightmaps::pageLayers()).
+        uint32_t             m_opened       = 0;      ///< Its pages' layers opened,
         uint32_t             m_leveled      = 0;      ///< and leveled.
         uint32_t             m_done         = 0;      ///< The units of progress() taken,
         uint32_t             m_total        = 0;      ///< of these.
@@ -547,8 +547,8 @@ class GLLightmapBaker {
         std::vector<GLLightmaps::BakedLight>   m_channels;             ///< The lights' channels, until the set begins.
         std::vector<uint32_t>                  m_chunk;                ///< The casters or receivers a piece draws.
 
-        CaptureSettle<uint64_t> m_settle;  ///< The fixed world and the detail.
-        std::optional<uint64_t> m_baked;   ///< What the lightmaps shown were made from; none before the first bake.
+        CaptureSettle<uint64_t> m_settle;     ///< The fixed world and the detail.
+        std::optional<uint64_t> m_bakedFrom;  ///< What the last bake begun is made from; none before the first.
 
         std::vector<uint32_t> m_lights;           ///< GLLightmaps::bakedLights.
         std::vector<Watched>  m_watched;          ///< One for each of m_lights.

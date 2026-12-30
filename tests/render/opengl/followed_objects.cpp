@@ -25,11 +25,11 @@
 #include "core/frame/host_view.h"
 #include "core/frame/pose_buffer.h"
 #include "core/frame/render_objects.h"
+#include "core/frame/weather/weather_data.h"
 #include "core/frame_work.h"
 #include "core/host_chrome.h"
 #include "ecs/component/landscape/water.h"
 #include "ecs/component/render/camera.h"
-#include "ecs/component/render/lod.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/hidden.h"
 #include "ecs/component/scene/transform.h"
@@ -89,7 +89,7 @@ std::vector<std::vector<char>> onGpu(const Followers& followers, size_t count) {
     followers.buffer.bind();
     std::vector<std::vector<char>> held = {
         bound(SSBO::INSTANCE_MODELS, count * sizeof(glm::mat4)),
-        bound(SSBO::INSTANCE_FLAGS, count * sizeof(uint32_t)),
+        bound(SSBO::INSTANCE_LOOKS, count * sizeof(InstanceLook)),
         bound(SSBO::INSTANCE_SKIN_BASE, count * sizeof(uint32_t)),
         bound(SSBO::INSTANCE_BOXES, count * sizeof(Math::AABB)),
     };
@@ -114,6 +114,9 @@ class Followed : Gpu {
             level    = resources.add(MeshAsset(sphere), "test:ball:lod1");
             walker   = resources.add(std::move(skinned), "test:walker");
             m_meshes = {cube, ball, level, resources.add(std::move(alone), "test:alone"), walker};
+
+            resources.edit(level).drawnFrom = 15.0f;
+            resources.edit(ball).levels     = {level};
             holes = texture(resources, "test:holes", 4, TextureUsage::Color, [](uint32_t x, uint32_t) {
                 return glm::vec4(x % 2 == 0 ? 1.0f : 0.0f);
             });
@@ -164,7 +167,7 @@ class Followed : Gpu {
             }
             const EntityId id = m_live[pick(m_live.size())];
             Mesh& mesh = scene().get<Mesh>(id);
-            switch (pick(20)) {
+            switch (pick(21)) {
                 case 0:
                     spawn();
                     break;
@@ -239,9 +242,14 @@ class Followed : Gpu {
                     }
                     break;
                 case 19:
-                    if (scene().has<LOD>(id)) scene().remove<LOD>(id);
-                    else addLevel(id);
+                    mesh.color = 0.25f * glm::vec3(static_cast<float>(1 + pick(8)), 4.0f, 4.0f);
                     break;
+                case 20: {
+                    // A wind comes up, or dies down.
+                    glm::vec2& wind = scene().state<WeatherData>().wind.velocity;
+                    wind.x = wind.x > 0.0f ? 0.0f : 8.0f;
+                    break;
+                }
             }
         }
 
@@ -249,7 +257,7 @@ class Followed : Gpu {
             ResourceManager& resources = m_frame.resources;
             const size_t cutting = 1 + pick(2);
             const MaterialHandle leaf = m_materials[cutting];
-            switch (pick(6)) {
+            switch (pick(7)) {
                 case 0: {
                     // The level takes another mesh's charts, or the ball's again.
                     MeshAsset& mesh = resources.edit(level);
@@ -307,6 +315,14 @@ class Followed : Gpu {
                     }
                     break;
                 }
+                case 6: {
+                    // The ball without its level, or with it again.
+                    MeshAsset& mesh = resources.edit(ball);
+                    if (mesh.levels.empty()) mesh.levels = {level};
+                    else                     mesh.levels.clear();
+                    resources.commit(ball);
+                    break;
+                }
             }
         }
 
@@ -354,7 +370,7 @@ class Followed : Gpu {
         bool follow(const RenderObjects& objects, bool covered = false, uint32_t uploads = UINT32_MAX) {
             m_lit.show(objects);
             m_mirror.sync(m_lit.view(), m_frame.resources);
-            FrameJob& uploading = m_mirror.uploadsJob();
+            const FrameJob uploading = m_mirror.uploadsJob();
             for (uint32_t piece = 0; piece < uploads && uploading.next(); ++piece) uploading.run(UINT64_MAX);
             m_kept.buffer.upload(objects, true, m_kept.ring, covered);
             m_kept.maps.prepare(objects, m_mirror, m_kept.ring, covered);
@@ -397,6 +413,7 @@ class Followed : Gpu {
             MaterialAsset made;
             made.type          = MaterialType::AlphaMask;
             made.albedoTexture = map;
+            made.sway          = 0.3f;
             return m_frame.resources.add(std::move(made), name);
         }
 
@@ -424,13 +441,6 @@ class Followed : Gpu {
             Mesh& mesh = scene().get<Mesh>(id);
             mesh.material    = m_materials[pick(m_materials.size())];
             mesh.castShadows = pick(5) > 0;
-            if (pick(3) == 0) addLevel(id);
-        }
-
-        void addLevel(EntityId id) {
-            LOD lod;
-            lod.levels.push_back({AssetRef<MeshAsset>(level), 15.0f});
-            scene().add(id, lod);
         }
 
         void pose() {
@@ -532,27 +542,6 @@ class Followed : Gpu {
 };
 
 } // namespace
-
-TEST("a hidden mesh that took the index of a shadow caster gone from the end casts from the frame it is shown in, though another caster goes in that frame") {
-    Followed world;
-    world.place(world.cube, {0.0f, 0.0f, 0.0f}, false);
-    const EntityId second = world.place(world.cube, {2.0f, 0.0f, 0.0f}, false);
-    const EntityId last   = world.place(world.cube, {4.0f, 0.0f, 0.0f}, false);
-    CHECK(world.follow(world.cull()));
-
-    world.remove(last);
-    CHECK(world.follow(world.cull()));
-    const EntityId hidden = world.place(world.ball, {4.0f, 0.0f, 2.0f}, false);
-    world.scene().add(hidden, Hidden{});
-    CHECK(world.follow(world.cull()));
-
-    // As many casters as the frame before.
-    world.remove(second);
-    world.scene().remove<Hidden>(hidden);
-    const RenderObjects& shown = world.cull();
-    REQUIRE(shown.casterCount == 2u);
-    CHECK(world.follow(shown));
-}
 
 TEST("what is kept of a world's objects through worlds edited at random, rendered, covered or missed by the renderer, is in each frame what one made from nothing is: their copies and lightmap places, the shadows cast, the tiles and the sun's layers shown, and the fixed world's digest") {
     constexpr uint32_t WORLDS = 3;

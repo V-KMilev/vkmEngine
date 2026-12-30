@@ -32,6 +32,8 @@ struct LightData {
     float        sourceRadius   = 0.0f;                ///< Light::sourceRadius; zero is a point.
 
     bool inCaptures = true;  ///< Light::inCaptures. False for a particle emitter's light (ParticleEmitter::lightIntensity), which is gone in a moment.
+
+    float captureShare = 1.0f;  ///< The share of intensity that captures take: of a directional light, what the clouds let through on average (Clouds::sunlight()), in steps, as a capture shows no single cloud.
 };
 
 /**

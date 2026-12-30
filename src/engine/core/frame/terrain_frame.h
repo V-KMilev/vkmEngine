@@ -66,9 +66,10 @@ struct TerrainPlantDraw {
     glm::mat4      model{1.0f};          ///< In its terrain.
     Math::AABB     bounds;               ///< In its terrain.
     float          maxDistance = 0.0f;   ///< Meters from the eye past which it is not drawn.
+    float          sway        = 0.0f;   ///< Its material's (MaterialAsset::sway).
     bool           castShadows = false;  ///< Its layer's; it casts only where its terrain does too.
 
-    std::array<MeshHandle, PLANT_LEVELS> levels{};     ///< Its mesh's coarser levels (LOD::levelName), those it has first.
+    std::array<MeshHandle, PLANT_LEVELS> levels{};     ///< Its mesh's coarser levels that are drawn, near to far.
     std::array<float, PLANT_LEVELS>      levelFrom{};  ///< Meters from the eye past which each is drawn.
 
     /**

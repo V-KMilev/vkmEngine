@@ -9,6 +9,7 @@
 
 #include "convention/gl_bindings.h"
 #include "convention/gl_depth.h"
+#include "offline/capture/gl_capture_shadow.h"
 #include "offline/capture/gl_scene_capture.h"
 #include "offline/gl_bake_frame.h"
 #include "storage/light/gl_probe_array.h"
@@ -47,14 +48,20 @@ class LayerTarget final : public GLCubeConvolver::Target {
 
 } // namespace
 
-GLProbeBaker::GLProbeBaker(GLSceneCapture& capture, GLCubeConvolver& convolver)
+GLProbeBaker::GLProbeBaker(GLSceneCapture& capture, GLCaptureShadow& shadow, GLCubeConvolver& convolver)
     : m_capture(capture)
+    , m_shadow(shadow)
     , m_convolver(convolver)
     , m_sky("offline/probe_sky") {}
 
 GLProbeBaker::~GLProbeBaker() = default;
 
-void GLProbeBaker::begin(const GLProbeArray& arr, int layer, const ProbeData& probe) {
+void GLProbeBaker::begin(
+    const GLBakeFrame& frame,
+    const GLProbeArray& arr,
+    int layer,
+    const ProbeData& probe
+) {
     // Cut once a resolution: a sun that never stops starts a bake after every one.
     if (m_steps.empty() || m_steps.front().size != arr.prefilterSize()) {
         m_steps = GLCubeConvolver::slices(arr.prefilterSize(), GLProbeArray::PREFILTER_MIPS);
@@ -62,6 +69,12 @@ void GLProbeBaker::begin(const GLProbeArray& arr, int layer, const ProbeData& pr
     m_next  = 0;
     m_layer = layer;
     m_probe = probe;
+    // Over the influence box, which the reflection is parallax-corrected to.
+    m_shadow.setLights(frame, {probe.position - probe.halfExtents, probe.position + probe.halfExtents});
+}
+
+std::optional<GLLampCubes::Step> GLProbeBaker::nextCube() const {
+    return m_next < CAPTURE_STEPS ? m_shadow.nextStep() : std::nullopt;
 }
 
 bool GLProbeBaker::advance(
@@ -71,13 +84,17 @@ bool GLProbeBaker::advance(
     const GLIrradianceVolume* volume
 ) {
     if (!baking()) return false;
+    if (nextCube()) {
+        m_shadow.step(frame);
+        return false;
+    }
 
     // A face of the capture a step, then the convolution's, into the staging layer.
     const int step = m_next++;
     if (step < CAPTURE_STEPS) {
-        // Begun first, as it may draw the sun's map through a framebuffer of its own. Its region is the influence box, which the reflection is parallax-corrected to.
-        const Math::AABB box{m_probe.position - m_probe.halfExtents, m_probe.position + m_probe.halfExtents};
-        m_capture.begin(frame, globalIBL, static_cast<float>(arr.resolution()), box);
+        // Before the capture's framebuffer is bound, as it may draw the sun's map through one of its own.
+        m_shadow.bind(frame);
+        m_capture.begin(frame, globalIBL, static_cast<float>(arr.resolution()));
         m_capture.setAmbientVolume(
             volume,
             frame.view.lists.irradianceVolume.value_or(IrradianceVolumeData{})
@@ -88,7 +105,7 @@ bool GLProbeBaker::advance(
         m_capture.captureFace(capture, step, m_probe.position, attach);
         // Before the next face draws over the depth: what of the sky this one shows.
         arr.bindDepth(GLBindings::BakeTextureSlots::SOURCE);
-        arr.bindSky();
+        arr.bindSkyToMeasure();
         if (step > 0) Vkm::OpenGL::memoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
         measureSky(step, arr.stagingLayer());
     } else {
@@ -103,6 +120,8 @@ bool GLProbeBaker::advance(
 }
 
 FrameJob::Piece GLProbeBaker::nextPiece() const {
+    const std::optional<GLLampCubes::Step> cube = nextCube();
+    if (cube) return {cube->makes ? MAKE_METER : CUBE_METER, cube->units, true};
     if (m_next < CAPTURE_STEPS) return {FACE_METER, 1, true};
     return GLCubeConvolver::pieceOf(m_steps[static_cast<size_t>(m_next - CAPTURE_STEPS)]);
 }
@@ -112,7 +131,7 @@ void GLProbeBaker::warm() {
     nearest.minFilter = GL_NEAREST;
     nearest.magFilter = GL_NEAREST;
     const Vkm::OpenGL::Texture depth("probe_warm_depth", {GL_TEXTURE_2D, GLDepth::EYE_FORMAT, 1, 1}, nearest);
-    const Vkm::OpenGL::Buffer  sums("probe_warm_sky", static_cast<uint32_t>(sizeof(glm::vec2)));
+    const Vkm::OpenGL::Buffer  sums("probe_warm_sky", static_cast<uint32_t>(sizeof(glm::vec4)));
     depth.bindSlot(GLBindings::BakeTextureSlots::SOURCE);
     Vkm::OpenGL::bindRange(GL_SHADER_STORAGE_BUFFER, GLBindings::SSBOBindingPoints::PROBE_SKY, sums.span());
     measureSky(0, 0);

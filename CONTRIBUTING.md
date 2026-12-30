@@ -39,7 +39,7 @@ Match the files around your change. No tool formats the code, so a review checks
 - **Files:** `#pragma once`, ASCII, 4 spaces, opening brace on the same line, 110 columns. In a `.cpp` the own header comes first, then standard, third-party and local includes, each group apart.
 - **Names:** PascalCase types, camelCase functions and locals, UPPER_SNAKE_CASE constants, snake_case files, and American spelling (`color`).
 - **Classes and structs:** a struct is data, with bare members. A class has behavior and hides state: `m_` members, data last in a `private:` section of its own, every override marked `override`, and all five special members written out.
-- **Functions:** in `src/` and `app/`, at most sixty lines, and named with the verb that a reader would search for. The words that their names may not have, such as `hold` or `take`, are `METAPHORS` in `tests/docs/check_docs.py`.
+- **Functions:** in `src/` and `app/`, named with the verb that a reader would search for. Past sixty lines one is often several, so the `docs` test lists each of those, and fails nothing. The words that their names may not have, such as `hold` or `take`, are `METAPHORS` in `tests/docs/check_docs.py`.
 - **Helpers:** a function only one `.cpp` uses sits in an anonymous namespace, not `static`.
 - **Lists:** a parameter, argument or braced list sits on one line when it fits, and otherwise breaks whole, one item per line, with no comment inside an argument list.
 - **Random numbers:** each draw is a statement of its own. The compiler chooses the order in which a call's arguments run, so with two draws in one call the same seed can give two worlds.

@@ -15,7 +15,6 @@
 #include "core/frame_job.h"
 #include "core/graphics.h"
 #include "core/host_chrome.h"
-#include "core/member_job.h"
 #include "core/system.h"
 #include "ecs/scene.h"
 #include "resource/resource_manager.h"
@@ -168,10 +167,12 @@ class Probes {
 
 class OffscreenBackend;  ///< The editor's backend, drawing into the off-screen surface.
 
+inline constexpr int UNDER_WAY = 44;  ///< Frames of 16 ticks a world plays before its picture is taken; the reference pictures hold it there.
+
 /**
  * @brief A headless game drawn on the GPU through the editor's backend, at the off-screen surface's size.
  *
- * It has no splash unless a test adds SplashSystem.
+ * It has no splash unless a test adds SplashSystem, and draws no stand-ins with VKM_NO_STAND_INS=1. A test in which the driver logged an error fails as it ends.
  */
 class Screen {
     public:
@@ -216,13 +217,18 @@ class Screen {
         Picture shot(const std::function<void(int frame)>& before = {});
 
         /**
-         * @brief Take a frame under way, then for each of @p changes make it, wait until ready, play @p settle frames and take another.
+         * @brief Take a frame once the world has played @p first of them, then for each of @p changes make it, freezeUntilReady(), play @p settle frames and take another.
          *
          * @param changes What to change before each frame after the first.
          * @param settle  Frames played after a change is ready, before its frame.
+         * @param first   Frames played before the first is taken.
          * @return The frames, the first before any change.
          */
-        std::vector<Picture> shots(const std::vector<std::function<void()>>& changes, int settle = 4);
+        std::vector<Picture> shots(
+            const std::vector<std::function<void()>>& changes,
+            int settle = 4,
+            int first = UNDER_WAY
+        );
 
         /**
          * @brief Have the game's look be what @p tier draws.
@@ -232,11 +238,22 @@ class Screen {
         void drawAt(Engine::GraphicsPreset tier);
 
         /**
-         * @brief From play's next frame, freeze the world until what it loads has landed and the renderer is ready again.
+         * @brief From play's next frame, freeze the world until what it loads has landed, and the renderer is ready again and has no light left to bake.
          *
          * Call it from `each` after a change that loads or bakes.
          */
         void freezeUntilReady() { m_frozen = true; }
+
+        /**
+         * @brief From play's next frame, give the work ahead of need more of each frame, for a test that waits until the renderer rests.
+         *
+         * @param hurries Whether it does; false gives the work the engine's share again.
+         * @param least   Seconds: what a frame gives it at the least, for a test of bakes that end in one frame.
+         */
+        void hurry(bool hurries, float least = 0.0f) {
+            m_hurries = hurries;
+            m_least   = least;
+        }
 
         /**
          * @brief The frame just drawn, read back as a screenshot is.
@@ -244,6 +261,9 @@ class Screen {
          * Also written to the test's directory as frame_<n>.png.
          */
         Picture picture() const;
+
+        /// Has the stand-ins drawn where VKM_NO_STAND_INS=1 leaves them out: for a test about them, before its world runs.
+        void drawStandIns();
 
         /// The renderer's readiness, as its last frame left it.
         Engine::RenderReadiness readiness() const;
@@ -265,10 +285,10 @@ class Screen {
         OffscreenBackend* m_backend  = nullptr;
         mutable int       m_taken    = 0;      ///< Frames picture() has kept.
         bool              m_frozen   = false;  ///< Asked by freezeUntilReady; play clears it once ready.
+        bool              m_hurries  = false;
+        float             m_least    = 0.0f;
         bool              m_finished = false;
 };
-
-inline constexpr int UNDER_WAY = 44;  ///< Frames of 16 ticks a world plays before its picture is taken; the reference pictures hold it there.
 
 /**
  * @brief Spends a covered frame's work budget before the renderer runs, as a large terrain being made does, so each of the backend's jobs takes its smallest piece once every FrameWork::PROGRESS_FRAMES + 1 frames on any machine.
@@ -277,7 +297,7 @@ inline constexpr int UNDER_WAY = 44;  ///< Frames of 16 ticks a world plays befo
  */
 class SlowWork : public Engine::System {
     public:
-        SlowWork() { m_lane.add(m_job, 0, "Test/SlowWork"); }
+        SlowWork() { m_lane.add({*this, &SlowWork::next, &SlowWork::rest}, 0, "Test/SlowWork"); }
         ~SlowWork() override = default;
 
         SlowWork(const SlowWork& other) = delete;
@@ -297,10 +317,9 @@ class SlowWork : public Engine::System {
         uint64_t rest(uint64_t most);
 
     private:
-        bool                        m_slow  = true;
-        Engine::FrameContext*       m_frame = nullptr;  ///< The frame still to rest in, or null.
-        Engine::MemberJob<SlowWork> m_job{*this, &SlowWork::next, &SlowWork::rest};
-        Engine::FrameLane           m_lane;
+        bool                  m_slow  = true;
+        Engine::FrameContext* m_frame = nullptr;  ///< The frame still to rest in, or null.
+        Engine::FrameLane     m_lane;
 };
 
 /// Whether this process is a fresh start that freshStart() launched; it then keeps its frame with keepFreshStart.

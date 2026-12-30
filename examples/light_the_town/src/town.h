@@ -36,6 +36,15 @@ struct LevelLit {
     Medal medal   = Medal::None;
 };
 
+/// One of the town's levels, as the menus list it.
+struct Level {
+    std::string title;
+    std::string scene;
+    float       gold   = 60.0f;
+    float       silver = 80.0f;
+    float       bronze = 110.0f;
+};
+
 /// @p seconds as a clock shows them: minutes, then seconds in two places.
 inline std::string clockText(float seconds) {
     const int whole = static_cast<int>(seconds);
@@ -78,3 +87,11 @@ inline std::string medalText(Medal medal) {
 }
 
 } // namespace Town
+
+VKM_REFLECT_BEGIN(::Town::Level)
+    VKM_F(title, "Its round's title, which its bests are kept under")
+    VKM_F(scene, "Its scene, relative to the project")
+    VKM_F(gold, 0.0f, 600.0f, "The most seconds it may take for gold")
+    VKM_F(silver, 0.0f, 600.0f, "For silver")
+    VKM_F(bronze, 0.0f, 600.0f, "For bronze")
+VKM_REFLECT_END()

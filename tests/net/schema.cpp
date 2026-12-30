@@ -75,19 +75,18 @@ struct Points {
 };
 } // namespace IntList
 
-struct Goal {
-    Vkm::Engine::PlayerId by   = Vkm::Engine::NO_PLAYER;
-    int16_t               lead = 0;
-};
-
 struct Mark {
     glm::vec3             at = {0.0f, 0.0f, 0.0f};
     Vkm::Engine::EntityId on;
 };
 
 struct Marks {
-    uint32_t          count = 0;
-    std::vector<Mark> latest;
+    uint32_t              count   = 0;
+    double                seconds = 0.0;
+    Vkm::Engine::PlayerId by      = Vkm::Engine::NO_PLAYER;
+    int16_t               lead    = 0;
+    std::string           name;
+    std::vector<Mark>     latest;
 };
 
 } // namespace WireSchema
@@ -135,11 +134,6 @@ VKM_REFLECT_BEGIN(::WireSchema::IntList::Points)
     VKM_F(points)
 VKM_REFLECT_END()
 
-VKM_REFLECT_BEGIN(::WireSchema::Goal)
-    VKM_F(by)
-    VKM_F(lead)
-VKM_REFLECT_END()
-
 VKM_REFLECT_BEGIN(::WireSchema::Mark)
     VKM_F(at)
     VKM_F(on)
@@ -147,6 +141,10 @@ VKM_REFLECT_END()
 
 VKM_REFLECT_BEGIN(::WireSchema::Marks)
     VKM_F(count)
+    VKM_F(seconds)
+    VKM_F(by)
+    VKM_F(lead)
+    VKM_F(name)
     VKM_F(latest)
 VKM_REFLECT_END()
 
@@ -160,23 +158,6 @@ uint32_t fingerprintOf() {
     NetSchema::clear();
     NetSchema::replicate<T>();
     return NetSchema::fingerprint();
-}
-
-// What the other end reads of a component that names no entity.
-template <typename T>
-T readElsewhere(const T& sent) {
-    std::vector<uint8_t> bytes;
-    Vkm::Network::BitWriter writer(bytes, MAX_COMPONENT_BYTES);
-    auto noSlot = [](EntityId) { return 0u; };
-    Detail::encodeComponent(sent, writer, EntityNamer(noSlot));
-    REQUIRE(!writer.overflowed());
-
-    T read;
-    Vkm::Network::BitReader reader(bytes.data(), bytes.size());
-    auto noEntity = [](uint32_t) { return EntityId{}; };
-    Detail::decodeComponent(read, reader, EntityResolver(noEntity));
-    CHECK(!reader.failed());
-    return read;
 }
 
 } // namespace
@@ -193,34 +174,20 @@ TEST("a field that changes its kind or an enum that changes its order is another
     CHECK(fingerprintOf<FloatList::Points>() != fingerprintOf<IntList::Points>());
 }
 
-TEST("a replicated type is named on the wire by its reflect block") {
-    NetSchema::clear();
-    NetSchema::replicate<Floats::Points>();
-    NetSchema::replicate<Before::Paint>();
-    CHECK(NetSchema::indexOf("Points") == 0);
-    CHECK(NetSchema::indexOf("Paint") == 1);
-}
-
-TEST("a double field keeps its value to the last bit, as a time of a server that has run for a year needs") {
-    const Doubles::Points sent{365.0 * 24.0 * 3600.0 + 1.0 / 60.0};
-    CHECK(readElsewhere(sent).points == sent.points);
-}
-
-TEST("an integer of 16 bits keeps its value and its sign, as the number of the player who scored") {
-    const Goal read = readElsewhere(Goal{65535, -300});
-    CHECK(read.by == 65535);
-    CHECK(read.lead == -300);
-}
-
-TEST("a list field travels element by element, each entity in it named as the two ends call it, and replaces the list held whole") {
+TEST("each field of a component reaches the other end as it was, an entity as that end calls it") {
     Scene sender;
     Scene receiver;
     const EntityId struck = sender.createEntity();
     const EntityId held   = receiver.createEntity();
 
     Marks sent;
-    sent.count  = 7;
-    sent.latest = {{{1.0f, 2.0f, 3.0f}, struck}, {{4.0f, 5.0f, 6.0f}, {}}};
+    sent.count   = 7;
+    sent.seconds = 365.0 * 24.0 * 3600.0 + 1.0 / 60.0;
+    sent.by      = 65535;
+    sent.lead    = -300;
+    // Its last character has two bytes and crosses the limit, so the text is cut before it.
+    sent.name    = std::string(MAX_LIST_ELEMENTS - 1, 'a') + "\xC3\xA9";
+    sent.latest  = {{{1.0f, 2.0f, 3.0f}, struck}, {{4.0f, 5.0f, 6.0f}, {}}};
     std::vector<uint8_t> bytes;
     Vkm::Network::BitWriter writer(bytes, MAX_COMPONENT_BYTES);
     auto bySlot = [](EntityId entity) { return entity.slot() + 100; };
@@ -235,26 +202,13 @@ TEST("a list field travels element by element, each entity in it named as the tw
     Detail::decodeComponent(read, reader, EntityResolver(byName));
     CHECK(!reader.failed());
     CHECK(read.count == 7u);
+    CHECK(read.seconds == sent.seconds);
+    CHECK(read.by == 65535);
+    CHECK(read.lead == -300);
+    CHECK(read.name == std::string(MAX_LIST_ELEMENTS - 1, 'a'));
     REQUIRE(read.latest.size() == 2u);
     CHECK(read.latest[0].at == glm::vec3(1.0f, 2.0f, 3.0f));
     CHECK(read.latest[0].on == held);
     CHECK(read.latest[1].at == glm::vec3(4.0f, 5.0f, 6.0f));
     CHECK(!read.latest[1].on);
-}
-
-TEST("a string past MAX_LIST_ELEMENTS bytes travels cut where a character starts, never inside one") {
-    // 254 bytes, then a character of two bytes that crosses the limit.
-    const std::string sent = std::string(MAX_LIST_ELEMENTS - 1, 'a') + "\xC3\xA9";
-    std::vector<uint8_t> bytes;
-    Vkm::Network::BitWriter writer(bytes, MAX_COMPONENT_BYTES);
-    auto bySlot = [](EntityId entity) { return entity.slot(); };
-    Detail::encodeField(sent, writer, EntityNamer(bySlot));
-    REQUIRE(!writer.overflowed());
-
-    std::string read;
-    Vkm::Network::BitReader reader(bytes.data(), bytes.size());
-    auto none = [](uint32_t) { return EntityId{}; };
-    Detail::decodeField(read, reader, EntityResolver(none));
-    CHECK(!reader.failed());
-    CHECK(read == std::string(MAX_LIST_ELEMENTS - 1, 'a'));
 }

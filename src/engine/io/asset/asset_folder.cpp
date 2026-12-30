@@ -31,7 +31,7 @@ namespace Vkm::Engine {
 
 namespace {
 
-constexpr int TABLE_VERSION = 1;
+constexpr int TABLE_VERSION = 2;
 
 constexpr const char*      TABLE_FILE       = "table";
 constexpr const char*      CLAIM_FILE       = "table.lock";
@@ -56,7 +56,10 @@ nlohmann::json rowJson(const TableRow& row, bool withInputs) {
         {"cooked", hex(row.cooked)},
     };
     if (!row.use.empty()) json["use"] = row.use;
-    if (withInputs) json["inputs"] = row.inputs;
+    if (withInputs) {
+        json["inputs"] = row.inputs;
+        json["read"]   = hex(row.read);
+    }
     return json;
 }
 
@@ -66,7 +69,8 @@ std::optional<TableRow> rowFrom(const nlohmann::json& json) {
     row.name = json.value("name", std::string{});
     row.use  = json.value("use", std::string{});
     if (row.name.empty() || !Reflect::enumFromNameChecked(json.value("kind", std::string{}), row.kind)
-        || !fromHex(json.value("cooked", std::string{}), row.cooked)) {
+        || !fromHex(json.value("cooked", std::string{}), row.cooked)
+        || (json.contains("inputs") && !fromHex(json.value("read", std::string{}), row.read))) {
         return std::nullopt;
     }
     row.inputs = json.value("inputs", std::vector<std::string>{});
@@ -78,7 +82,8 @@ bool readsInput(const TableRow& row, const std::string& file) {
 }
 
 bool sameRow(const TableRow& a, const TableRow& b) {
-    return a.name == b.name && a.use == b.use && a.kind == b.kind && a.cooked == b.cooked && a.inputs == b.inputs;
+    return a.name == b.name && a.use == b.use && a.kind == b.kind && a.cooked == b.cooked && a.inputs == b.inputs
+        && a.read == b.read;
 }
 
 template<typename Rows>
@@ -138,26 +143,67 @@ std::optional<uint64_t> hashOf(const std::filesystem::path& path) {
     return hash;
 }
 
+// Whether a file holds the start of another and then nothing but zeros, as a copy that was stopped or a power cut leaves it.
+bool isBrokenCopy(const std::filesystem::path& file, const std::filesystem::path& whole) {
+    std::ifstream held(file, std::ios::binary);
+    std::ifstream needed(whole, std::ios::binary);
+    if (!held || !needed) return false;
+    using Bytes = std::istreambuf_iterator<char>;
+    const auto [rest, missing] = std::mismatch(Bytes(held), Bytes(), Bytes(needed), Bytes());
+    return missing != Bytes() && std::all_of(rest, Bytes(), [](char byte) { return byte == 0; });
+}
+
+nlohmann::json tableJson(
+    const std::map<std::pair<std::string, std::string>, TableRow>& rows,
+    const std::map<std::pair<std::string, std::string>, TableRow>& failed,
+    const std::unordered_map<std::string, FileStamp>& taken
+) {
+    // Only the stamps of files that a row still reads.
+    std::set<std::string> read;
+    std::set<std::string> served;
+    nlohmann::json assets = nlohmann::json::array();
+    for (const auto& [key, row] : rows) {
+        assets.push_back(rowJson(row, true));
+        read.insert(row.inputs.begin(), row.inputs.end());
+        served.insert(AssetName::fileOf(row.name));
+    }
+    // A file without any row is cooked again anyway.
+    std::vector<std::string> incomplete;
+    for (const auto& [key, row] : failed) {
+        if (row.use.empty() && served.count(row.name) > 0) incomplete.push_back(row.name);
+    }
+    nlohmann::json stamps = nlohmann::json::object();
+    for (const std::string& file : read) {
+        const auto it = taken.find(file);
+        if (it != taken.end()) stamps[file] = {it->second.size, it->second.time, hex(it->second.hash)};
+    }
+    nlohmann::json doc;
+    doc["version"] = TABLE_VERSION;
+    doc["stamps"]  = std::move(stamps);
+    doc["assets"]  = std::move(assets);
+    if (!incomplete.empty()) doc["incomplete"] = std::move(incomplete);
+    return doc;
+}
+
 } // namespace
 
 std::string rowUse(AssetType kind, const TextureUse& use) {
     return kind == AssetType::Texture ? use.spelled() : std::string{};
 }
 
-uint64_t cookedKey(const TableRow& row, const std::unordered_map<std::string, FileStamp>& stamps) {
-    const std::string file = AssetName::fileOf(row.name);
-    const uint16_t tag[2] = {cookedKindOf(row.kind), AssetCook::COOKER_VERSION};
-    uint64_t key = fnv1a64Bytes(tag, sizeof(tag));
-    if (AssetName::isModel(file)) key = fnv1a64(file, key);
-    key = fnv1a64(AssetName::partOf(row.name), key);
-    key = fnv1a64(row.use, key);
+uint64_t cookedKey(AssetType kind, const std::string& use, const std::vector<uint64_t>& from) {
+    const uint16_t tag[2] = {cookedKindOf(kind), AssetCook::COOKER_VERSION};
+    const uint64_t key    = fnv1a64(use, fnv1a64Bytes(tag, sizeof(tag)));
+    return fnv1a64Bytes(from.data(), from.size() * sizeof(uint64_t), key);
+}
+
+uint64_t inputsKey(const TableRow& row, const std::unordered_map<std::string, FileStamp>& stamps) {
+    std::vector<uint64_t> from;
     for (const std::string& input : row.inputs) {
         const auto read = stamps.find(input);
-        key = read == stamps.end()
-            ? fnv1a64("vkm:absent", key)
-            : fnv1a64Bytes(&read->second.hash, sizeof(read->second.hash), key);
+        from.push_back(read == stamps.end() ? 0 : read->second.hash);
     }
-    return key;
+    return cookedKey(row.kind, row.use, from);
 }
 
 std::optional<FileStamp> FileStamp::of(const std::filesystem::path& path) {
@@ -214,8 +260,9 @@ void AssetFolder::open() {
     m_savedRows   = m_rows;
     m_savedFailed = m_failed;
     m_savedTable  = table;
-    m_unsaved     = false;
+    m_table       = Table::Saved;
     ++m_revision;
+    ++m_namesRevision;
 }
 
 void AssetFolder::mergeSaved() {
@@ -238,6 +285,7 @@ void AssetFolder::mergeSaved() {
     m_savedFailed = std::move(failed);
     m_savedTable  = table;
     ++m_revision;
+    ++m_namesRevision;
 }
 
 void AssetFolder::readTable(
@@ -345,8 +393,21 @@ std::optional<TableRow> AssetFolder::find(const std::string& name, const std::st
 
 bool AssetFolder::contains(const std::string& name) const {
     const std::shared_lock<std::shared_mutex> lock(m_lock);
+    return hasRow(name);
+}
+
+bool AssetFolder::hasRow(const std::string& name) const {
     const auto it = m_rows.lower_bound({name, std::string{}});
     return it != m_rows.end() && it->first.first == name;
+}
+
+bool AssetFolder::serves(const std::string& name, uint64_t cooked) const {
+    const std::shared_lock<std::shared_mutex> lock(m_lock);
+    // The rows of one name are next to each other.
+    for (auto it = m_rows.lower_bound({name, std::string{}}); it != m_rows.end() && it->first.first == name; ++it) {
+        if (it->second.cooked == cooked) return true;
+    }
+    return false;
 }
 
 std::vector<std::string> AssetFolder::namesOf(AssetType kind) const {
@@ -377,9 +438,19 @@ bool AssetFolder::hasTable() const {
     return m_savedTable.has_value();
 }
 
-void AssetFolder::changed() {
+uint64_t AssetFolder::namesRevision() const {
+    const std::shared_lock<std::shared_mutex> lock(m_lock);
+    return m_namesRevision;
+}
+
+void AssetFolder::rowsChanged() {
     ++m_revision;
-    m_unsaved = true;
+    m_table = Table::Changed;
+}
+
+void AssetFolder::namesChanged() {
+    ++m_namesRevision;
+    rowsChanged();
 }
 
 std::optional<FileStamp> AssetFolder::stampNow(const std::string& input) {
@@ -394,7 +465,7 @@ std::optional<FileStamp> AssetFolder::stampNow(const std::string& input) {
     if (!now) return std::nullopt;
     const std::unique_lock<std::shared_mutex> lock(m_lock);
     m_stamps[input] = *now;
-    m_unsaved       = true;
+    m_table         = Table::Changed;
     return now;
 }
 
@@ -407,7 +478,7 @@ std::unordered_map<std::string, FileStamp> AssetFolder::stampsNow(const std::vec
 }
 
 bool AssetFolder::isCurrent(const TableRow& row) {
-    return keyNow(row) == row.cooked && AssetCook::isCookedCurrent(row.kind, cookedFile(row.cooked));
+    return isAsRead(row) && AssetCook::isCookedCurrent(row.kind, cookedFile(row.cooked));
 }
 
 std::error_code AssetFolder::putCooked(
@@ -417,11 +488,10 @@ std::error_code AssetFolder::putCooked(
 ) {
     const std::lock_guard<std::mutex> saving(m_saving);
     const std::optional<Platform::FileLock> claim = claimTable(path.parent_path() / CLAIM_FILE);
-    std::error_code refused;
-    if (!AssetCook::isCookedCurrent(kind, path)) std::filesystem::rename(made, path, refused);
+    if (!AssetCook::isCookedCurrent(kind, path)) return WholeFileWrite::putInPlace(made, path);
     std::error_code ec;
     std::filesystem::remove(made, ec);
-    return refused;
+    return {};
 }
 
 void AssetFolder::addRows(
@@ -430,12 +500,15 @@ void AssetFolder::addRows(
 ) {
     const std::unique_lock<std::shared_mutex> lock(m_lock);
     for (const auto& [file, stamp] : stamps) m_stamps[file] = stamp;
+    bool named = false;
     for (TableRow& row : rows) {
+        named = named || !hasRow(row.name);
         RowKey key{row.name, row.use};
         m_failed.erase(key);
         m_rows[std::move(key)] = std::move(row);
     }
-    changed();
+    if (named) namesChanged();
+    else       rowsChanged();
 }
 
 void AssetFolder::replaceFileRows(
@@ -445,19 +518,12 @@ void AssetFolder::replaceFileRows(
 ) {
     {
         const std::unique_lock<std::shared_mutex> lock(m_lock);
-        const auto isSame = [&](const std::string& name) {
-            const auto plain = m_rows.find({name, {}});
-            return plain != m_rows.end() && std::any_of(rows.begin(), rows.end(), [&](const TableRow& made) {
-                return made.name == name && made.cooked == plain->second.cooked;
-            });
-        };
-        eraseWhere(m_rows, [&](const TableRow& row) {
-            return row.use == LIGHTMAP_USE && AssetName::fileOf(row.name) == file && !isSame(row.name);
-        });
-        eraseWhere(m_rows, [&](const TableRow& row) {
-            return row.use.empty() && AssetName::fileOf(row.name) == file;
+        const bool had = eraseWhere(m_rows, [&](const TableRow& row) {
+            return row.kind != AssetType::Texture && AssetName::fileOf(row.name) == file;
         });
         m_failed.erase({file, {}});
+        // The new rows may lack a name that these had, and addRows() sees only names that come.
+        if (had) namesChanged();
     }
     addRows(std::move(rows), stamps);
 }
@@ -465,8 +531,9 @@ void AssetFolder::replaceFileRows(
 void AssetFolder::fail(TableRow row) {
     const std::unique_lock<std::shared_mutex> lock(m_lock);
     RowKey key{row.name, row.use};
-    if (m_rows.erase(key) > 0) changed();
+    if (m_rows.erase(key) > 0) namesChanged();
     m_failed[std::move(key)] = std::move(row);
+    m_table = Table::Changed;
 }
 
 bool AssetFolder::failsStill(const std::string& name, const std::string& use) {
@@ -475,7 +542,7 @@ bool AssetFolder::failsStill(const std::string& name, const std::string& use) {
         const std::shared_lock<std::shared_mutex> lock(m_lock);
         if (const auto it = m_failed.find({name, use}); it != m_failed.end()) failed = it->second;
     }
-    return failed && keyNow(*failed) == failed->cooked;
+    return failed && isAsRead(*failed);
 }
 
 bool AssetFolder::isIncomplete(const std::string& file) const {
@@ -492,7 +559,7 @@ bool AssetFolder::dropFile(const std::string& file) {
     m_stamps.erase(file);
     m_stamps.erase(AssetName::settingsOf(file));
     if (!served && !failed) return false;
-    changed();
+    namesChanged();
     return true;
 }
 
@@ -529,7 +596,7 @@ void AssetFolder::moveFile(const std::string& from, const std::string& to) {
         stamp.key() = now;
         m_stamps.insert(std::move(stamp));
     }
-    changed();
+    namesChanged();
 }
 
 bool AssetFolder::copyFileFrom(AssetFolder& from, const std::string& file) {
@@ -538,29 +605,31 @@ bool AssetFolder::copyFileFrom(AssetFolder& from, const std::string& file) {
         return false;
     }
     std::error_code ec;
-    if (std::filesystem::exists(resolve(file), ec)) return true;
+    const auto isThere = [&](const std::string& input) {
+        return std::filesystem::exists(resolve(input), ec) && !isBrokenCopy(resolve(input), from.resolve(input));
+    };
+    if (isThere(file)) return true;
 
     std::vector<TableRow> rows;
-    std::set<std::string> inputs{file};
+    std::set<std::string> inputs;
     for (TableRow& row : from.rows()) {
         if (AssetName::fileOf(row.name) != file || !from.isCurrent(row)) continue;
         inputs.insert(row.inputs.begin(), row.inputs.end());
         rows.push_back(std::move(row));
     }
+    // The file itself comes last, because the next call copies nothing once it is there.
+    inputs.erase(file);
+    std::vector<std::string> files(inputs.begin(), inputs.end());
+    files.push_back(file);
     // An input that does not exist gets no stamp.
     std::unordered_map<std::string, FileStamp> stamps;
-    for (const std::string& input : inputs) {
+    for (const std::string& input : files) {
         const std::filesystem::path source = from.resolve(input);
         const std::filesystem::path target = resolve(input);
         if (!std::filesystem::exists(source, ec)) continue;
-        std::filesystem::create_directories(target.parent_path(), ec);
-        if (!std::filesystem::exists(target, ec) && !std::filesystem::copy_file(source, target, ec)) {
-            LOG_ERROR(
-                "Could not copy %s to %s: %s",
-                source.string().c_str(),
-                target.string().c_str(),
-                ec.message().c_str()
-            );
+        const std::error_code refused = isThere(input) ? std::error_code() : WholeFileWrite::copy(source, target);
+        if (refused) {
+            LOG_ERROR("Could not copy %s to %s: %s", source.string().c_str(), target.string().c_str(), refused.message().c_str());
             return false;
         }
         if (const std::optional<FileStamp> stamp = FileStamp::of(target)) stamps[input] = *stamp;
@@ -574,24 +643,25 @@ bool AssetFolder::copyFileFrom(AssetFolder& from, const std::string& file) {
     std::filesystem::create_directories(cookedDir(), ec);
     const auto uncopied = [&](const TableRow& row) {
         const std::filesystem::path target = cookedFile(row.cooked);
-        return !std::filesystem::exists(target, ec) && !std::filesystem::copy_file(
-            from.cookedFile(row.cooked),
-            target,
-            ec
-        );
+        if (AssetCook::isCookedCurrent(row.kind, target)) return false;
+        const std::filesystem::path made = WholeFileWrite::temporaryFor(target);
+        std::error_code refused;
+        std::filesystem::copy_file(from.cookedFile(row.cooked), made, refused);
+        if (!refused) refused = putCooked(made, target, row.kind);
+        if (!refused) return false;
+        LOG_WARNING("%s: its cooked file could not be copied (%s), so it has to be cooked again", row.name.c_str(), refused.message().c_str());
+        std::filesystem::remove(made, ec);
+        return true;
     };
     rows.erase(std::remove_if(rows.begin(), rows.end(), uncopied), rows.end());
-    if (rows.empty()) return true;
-    addRows(std::move(rows), stamps);
-    // When the save fails, the rows still serve this session.
-    save();
+    if (!rows.empty()) addRows(std::move(rows), stamps);
     return true;
 }
 
 void AssetFolder::saveChanges() {
     {
         const std::shared_lock<std::shared_mutex> lock(m_lock);
-        if (!m_unsaved) return;
+        if (m_table != Table::Changed) return;
     }
     save();
 }
@@ -603,46 +673,39 @@ bool AssetFolder::save() {
         return false;
     }
     const std::lock_guard<std::mutex> saving(m_saving);
+    {
+        const std::shared_lock<std::shared_mutex> lock(m_lock);
+        if (m_table == Table::Saved) return true;
+    }
     const std::optional<Platform::FileLock> claim = claimTable(claimFile());
     mergeSaved();
-    nlohmann::json doc;
-    std::map<RowKey, TableRow> rows;
-    std::map<RowKey, TableRow> failed;
+    std::map<RowKey, TableRow>                 rows;
+    std::map<RowKey, TableRow>                 failed;
+    std::unordered_map<std::string, FileStamp> taken;
     {
         const std::unique_lock<std::shared_mutex> lock(m_lock);
-        rows      = m_rows;
-        failed    = m_failed;
-        m_unsaved = false;
-        // Only the stamps of files that a row still reads.
-        std::set<std::string> read;
-        std::set<std::string> served;
-        nlohmann::json assets = nlohmann::json::array();
-        for (const auto& [key, row] : m_rows) {
-            assets.push_back(rowJson(row, true));
-            read.insert(row.inputs.begin(), row.inputs.end());
-            served.insert(AssetName::fileOf(row.name));
-        }
-        // A file without any row is cooked again anyway.
-        std::vector<std::string> incomplete;
-        for (const auto& [key, row] : m_failed) {
-            if (row.use.empty() && served.count(row.name) > 0) incomplete.push_back(row.name);
-        }
-        nlohmann::json stamps = nlohmann::json::object();
-        for (const std::string& file : read) {
-            const auto it = m_stamps.find(file);
-            if (it != m_stamps.end()) stamps[file] = {it->second.size, it->second.time, hex(it->second.hash)};
-        }
-        doc["version"] = TABLE_VERSION;
-        doc["stamps"]  = std::move(stamps);
-        doc["assets"]  = std::move(assets);
-        if (!incomplete.empty()) doc["incomplete"] = std::move(incomplete);
+        m_table = Table::Saved;
     }
-    if (!writeJsonFileIfChanged(tableFile(), doc, "Asset table")) return false;
+    {
+        // Copied under a shared lock and written out after it, because a frame reads this folder and may not wait for a large table.
+        const std::shared_lock<std::shared_mutex> lock(m_lock);
+        rows   = m_rows;
+        failed = m_failed;
+        taken  = m_stamps;
+    }
+    nlohmann::json doc = tableJson(rows, failed, taken);
+    if (!writeJsonFileIfChanged(tableFile(), doc, "Asset table")) {
+        const std::unique_lock<std::shared_mutex> lock(m_lock);
+        if (m_table == Table::Saved) m_table = Table::Refused;
+        return false;
+    }
     const std::optional<uint64_t> table = hashOf(tableFile());
+
+    // Swapped, so that the old rows are freed after the lock.
     const std::unique_lock<std::shared_mutex> lock(m_lock);
-    m_savedRows   = std::move(rows);
-    m_savedFailed = std::move(failed);
-    m_savedTable  = table;
+    m_savedRows.swap(rows);
+    m_savedFailed.swap(failed);
+    m_savedTable = table;
     return true;
 }
 
@@ -673,7 +736,7 @@ size_t AssetFolder::removeUnnamedCooked() const {
     size_t removed = 0;
     for (const std::filesystem::path& file : *files) {
         const bool cooked = file.extension() == COOKED_EXTENSION;
-        const bool left   = WholeFileWrite::isLeftover(file, COOKED_EXTENSION);
+        const bool left   = WholeFileWrite::isLeftover(file);
         if (!(cooked || left) || named.count(file) > 0) continue;
         const auto written = std::filesystem::last_write_time(file, ec);
         if (!ec && written < lastSave && std::filesystem::remove(file, ec)) ++removed;

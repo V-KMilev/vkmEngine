@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .build import build_module, build_shipping_engine, cook, module_file
+from .build import build_module, build_shipping_engine, cook, module_file, module_libraries
 from .engine import ENGINE_FILE, Engine, development, shipping
 from .project import Project, describe
 from .shell import EXE, capture, die, megabytes, note, platform_tag, program, say, size_of, step, typed
@@ -62,13 +62,17 @@ def borrowed_on_linux(bindir: Path) -> list[str]:
         rc, out = capture([ldd, f"./{binary.name}"], cwd=here, env=env)
         if rc:
             die(f"ldd could not read {binary.name}:\n{out}")
-        # A line is "name => /path/to/library (0x...)" or "name => not found". The loader's own name can be a path.
-        for library, found in re.findall(r"^\s*(.+?) => (.*?)(?: \(0x[0-9a-fA-F]+\))?$", out, re.MULTILINE):
-            name = Path(library).name
+        # A line is "name => /path/to/library (0x...)", "name => not found", or "/path/to/library (0x...)" for a library that is asked for by its path, as the loader itself is.
+        for library, found in re.findall(r"^\s*(?:(.+?) => )?(.+?)(?: \(0x[0-9a-fA-F]+\))?$", out, re.MULTILINE):
+            name = Path(library or found).name
             carried = found != "not found" and (here / found).parent == here
             if not carried and name.partition(".so")[0] not in LINUX_LIBRARIES:
                 bad.append(f"{binary.name} -> {name} ({found})")
     return bad
+
+
+# Microsoft's C++ runtime. Windows does not bring it, though a developer's own System32 has it.
+VISUAL_CPP_RUNTIME = re.compile(r"(msvc[pr]\d|vcruntime|vccorlib|vcomp|concrt|mfc\d{3})", re.IGNORECASE)
 
 
 def borrowed_on_windows(bindir: Path) -> list[str]:
@@ -86,7 +90,7 @@ def borrowed_on_windows(bindir: Path) -> list[str]:
             # Windows resolves the API sets itself.
             if dll.lower() in carried or dll.lower().startswith(("api-ms-", "ext-ms-")):
                 continue
-            if not (system / dll).exists():
+            if VISUAL_CPP_RUNTIME.match(dll) or not (system / dll).exists():
                 bad.append(f"{binary.name} -> {dll}")
     return bad
 
@@ -410,7 +414,7 @@ def assemble(choices: Package, engine: Engine, module: Path, out: Path) -> Path:
     (programs / ENGINE_FILE).write_text(json.dumps(said, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
 
     game_exe = programs / hosts["runtime"]
-    finish_programs(choices, game_exe, symbols_of(out))
+    finish_programs(choices, game_exe, module_libraries(module, engine), symbols_of(out))
     return game_exe
 
 
@@ -468,8 +472,8 @@ def copy_files(project: Project, engine: Engine, out: Path):
     copy_listed("project files, as its cook lists them", project.root, project.package_list, out)
 
 
-def finish_programs(choices: Package, game_exe: Path, symbols: Path):
-    """Move the programs' debug info to `symbols`, stamp the executable for Explorer on Windows, and check that it loads no library the package does not carry."""
+def finish_programs(choices: Package, game_exe: Path, libraries: list[Path], symbols: Path):
+    """Move the programs' debug info to `symbols`, stamp the executable for Explorer on Windows, add the game's own `libraries`, and check that the game loads no library the package does not carry."""
     with step("debug info, moved out beside the package", symbols):
         split = split_debug_info(game_exe.parent, symbols)
     if not split:
@@ -482,10 +486,15 @@ def finish_programs(choices: Package, game_exe: Path, symbols: Path):
         if unstamped:
             say(f"{game_exe.name}: {unstamped}")
 
+    # After the split too, because another maker's library goes out as they signed it.
+    for library in libraries:
+        with step(f"the game's own {library.name}", game_exe.with_name(library.name)):
+            shutil.copy2(library, game_exe.with_name(library.name))
+
     with step("checking it carries every library it loads"):
         borrowed = borrowed_libraries(game_exe.parent)
     if borrowed:
         die(
             "the package borrows libraries it does not carry, so it would run only on this machine. "
-            "Link a library of the game's own as a static one.\n  " + "\n  ".join(borrowed)
+            "It carries each shared library that CMakeLists.txt links as a target (docs/recipes/bring-a-library.md).\n  " + "\n  ".join(borrowed)
         )

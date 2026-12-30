@@ -43,22 +43,17 @@ std::optional<BuildProgress> buildProgressOf(std::string_view line) {
     return progress;
 }
 
-void BuildController::run(
-    EditorState& state,
-    std::vector<std::string> args,
-    std::string openWhenDone,
-    std::string doneSays
-) {
+void BuildController::run(EditorState& state, VkmRun asked) {
     const fs::path& vkm = Roots::vkmTool();
     m_lines.clear();
     m_partial.clear();
     m_progress.reset();
+    m_run     = std::move(asked);
     m_command = "vkm";
-    for (const std::string& arg : args) m_command += " " + typed(arg);
-    m_openWhenDone = std::move(openWhenDone);
-    m_doneSays     = std::move(doneSays);
+    for (const std::string& word : m_run.words) m_command += " " + typed(word);
     ++m_runs;
-    showConsole(state, ConsoleView::Build);
+    state.shell.toasts.dismiss(ConsoleView::Build);
+    if (!m_run.quiet) showConsole(state, ConsoleView::Build);
 
     if (vkm.empty()) {
         m_lines.push_back("This engine has no vkm beside it to run.");
@@ -66,35 +61,37 @@ void BuildController::run(
         return;
     }
     LOG_INFO("Running %s", m_command.c_str());
-    m_status = m_process.start(vkm, args) ? Status::Running : Status::Failed;
+    m_status = m_process.start(vkm, m_run.words) ? Status::Running : Status::Failed;
     append(m_process.takeOutput());
 }
 
 void BuildController::update(EditorState& state, const fs::path& modulePath) {
-    if (m_status == Status::Succeeded && !m_openWhenDone.empty()) {
-        state.shell.changes.request(WorldChange::OpenProject, std::exchange(m_openWhenDone, {}));
+    if (m_status == Status::Succeeded && !m_run.opens.empty()) {
+        state.shell.changes.request(WorldChange::OpenProject, std::exchange(m_run.opens, {}));
     }
 
     if (std::optional<VkmRun> asked = state.shell.requests.consume<VkmRun>()) {
         // Two runs could work on the same project at once.
-        if (busy()) {
+        if (isBusy()) {
+            // From here on the person waits for an agent's run too.
+            if (std::exchange(m_run.quiet, false)) showConsole(state, ConsoleView::Build);
             state.shell.toasts.push(ToastKind::Warning, m_command + " is still running", ConsoleView::Build);
         } else {
-            run(state, std::move(asked->words), std::move(asked->opens), std::move(asked->done));
+            run(state, std::move(*asked));
         }
     }
 
     // vkm builds into the project's bin/, so an example whose module is in the engine's own build tree is not built. A project that opens while another run goes is looked at once that run has ended.
-    if (state.project.open && !busy() && Roots::projectRoot() != m_checkedRoot) {
+    if (state.project.open && !isBusy() && Roots::projectRoot() != m_checkedRoot) {
         m_checkedRoot = Roots::projectRoot();
         std::error_code ec;
         const bool buildable = fs::exists(m_checkedRoot / "CMakeLists.txt", ec)
             && modulePath.parent_path() == Roots::bin();
         const bool unbuilt = !modulePath.empty() && !fs::exists(modulePath, ec);
-        if (buildable && unbuilt) run(state, {"build", m_checkedRoot.string()});
+        if (buildable && unbuilt) run(state, {{"build", m_checkedRoot.string()}, {}, {}});
     }
 
-    if (!busy()) return;
+    if (!isBusy()) return;
     append(m_process.takeOutput());
     const bool stopping = m_status == Status::Stopping;
     const bool going    = stopping
@@ -113,15 +110,14 @@ void BuildController::update(EditorState& state, const fs::path& modulePath) {
     m_status  = code == 0 ? Status::Succeeded : Status::Failed;
     m_endedAt = std::chrono::steady_clock::now();
     if (code != 0) {
-        // Only the first two words, such as "vkm build".
-        const std::string named = m_command.substr(0, m_command.find(' ', m_command.find(' ') + 1));
-        state.shell.toasts.push(ToastKind::Error, named + " failed", ConsoleView::Build);
+        const ToastKind kind = m_run.quiet ? ToastKind::Warning : ToastKind::Error;
+        state.shell.toasts.push(kind, "vkm " + m_run.words.front() + " failed", ConsoleView::Build);
         return;
     }
-    if (m_doneSays.empty()) return;
+    if (m_run.done.empty()) return;
     std::string answer = m_process.answer();
     while (!answer.empty() && (answer.back() == '\n' || answer.back() == '\r')) answer.pop_back();
-    const std::string says = answer.empty() ? m_doneSays : m_doneSays + " " + answer;
+    const std::string says = answer.empty() ? m_run.done : m_run.done + " " + answer;
     state.shell.toasts.push(ToastKind::Done, says, ConsoleView::Build);
 }
 
@@ -138,15 +134,19 @@ bool BuildController::succeededWithin(double seconds) const {
 }
 
 void BuildController::append(const std::string& text) {
+    const auto returned = [this] { return !m_partial.empty() && m_partial.back() == '\r'; };
     for (const char c : text) {
         if (c == '\n') {
+            // Windows ends a line with "\r\n".
+            if (returned()) m_partial.pop_back();
             if (const std::optional<BuildProgress> at = buildProgressOf(m_partial)) m_progress = at;
             m_lines.push_back(std::move(m_partial));
             m_partial.clear();
-        } else if (c == '\r') {
-            m_partial.clear();
-        } else {
+        } else if (!returned()) {
             m_partial += c;
+        } else if (c != '\r') {
+            // A program that goes back to the start of its line writes over it.
+            m_partial = c;
         }
     }
 }

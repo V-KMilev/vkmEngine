@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -11,17 +12,19 @@
 #include <vector>
 
 #include <imgui.h>
-#include <glm/glm.hpp>
 
 #include "panels/asset_browser/asset_kinds.h"
 #include "system/render/editor_render_hooks.h"
 #include "core/frame_context.h"
+#include "ecs/scene.h"
 #include "ui/editor_context.h"
 #include "editor_state.h"
 #include "resource/resource_manager.h"
 #include "ui/asset/asset_drag.h"
+#include "search.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
@@ -31,7 +34,7 @@
 #include "actions/create_entity.h"
 #include "actions/asset_actions.h"
 #include "actions/prefab_actions.h"
-#include "preview/asset_pictures.h"
+#include "preview/preview_cache.h"
 #include "session/asset/editor_cook.h"
 #include "session/asset/file_import.h"
 #include "system/audio/audio_system.h"
@@ -41,34 +44,14 @@
 #include "io/project/roots.h"
 #include "ui/editor_dialogs.h"
 #include "asset_labels.h"
-#include "view/view_placement.h"
 
 namespace Vkm::Engine {
 
 namespace {
 
-std::vector<std::string> projectNames(
-    AssetType type,
-    const std::vector<std::string>& table,
-    const std::vector<std::string>& files,
-    bool walked
-) {
-    if (!walked) return table;
-    std::vector<std::string> names;
-    const std::filesystem::path folder = Roots::assets().lexically_relative(Roots::projectRoot());
-    const std::string assets = folder.generic_string() + "/";
-    for (const std::string& name : table) {
-        const std::string file = AssetName::fileOf(name);
-        const bool under = file.rfind(assets, 0) == 0;
-        if (!under || std::binary_search(files.begin(), files.end(), file)) names.push_back(name);
-    }
-    // The extension of a file tells its kind. A model file is not an asset itself: the table lists its parts.
-    for (const std::string& file : files) {
-        if (AssetName::kindOf(file) == type) names.push_back(file);
-    }
-    std::sort(names.begin(), names.end());
-    names.erase(std::unique(names.begin(), names.end()), names.end());
-    return names;
+// Plus one, because 0 means never read.
+uint64_t namesAt(const EditorCook& cook) {
+    return AssetFolder::project().namesRevision() + (cook.filesRevision() << 32) + 1;
 }
 
 } // namespace
@@ -76,15 +59,9 @@ std::vector<std::string> projectNames(
 const std::vector<std::string>& AssetBrowserPanel::libraryNames(EditorContext& ec, AssetType type) {
     const size_t at = static_cast<size_t>(type);
     const EditorCook& cook = *ec.state.project.cook;
-    // Plus one, because 0 means never read.
-    const uint64_t now = AssetFolder::project().revision() + (cook.filesRevision() << 32) + 1;
+    const uint64_t now = namesAt(cook);
     if (m_libraryAt[at] != now) {
-        m_library[at]   = projectNames(
-            type,
-            AssetFolder::project().namesOf(type),
-            cook.files(),
-            cook.filesRevision() > 0
-        );
+        m_library[at]   = cook.namesOf(type);
         m_libraryAt[at] = now;
     }
     return m_library[at];
@@ -121,34 +98,39 @@ void AssetBrowserPanel::draw(EditorContext& ec) {
     drawDeleteModal(ec);
 }
 
+void AssetBrowserPanel::countKind(EditorContext& ec) {
+    const uint64_t library = namesAt(*ec.state.project.cook);
+    for (size_t i = 0; i < m_counts.size(); ++i) {
+        const size_t at = (m_countNext + i) % m_counts.size();
+        const BrowserKind& kind = BROWSER_KINDS[at];
+        ListedAt now{kind.revision(ec.frame.resources), library, m_filter};
+        if (m_counts[at].at == now) continue;
+        const size_t count = countRows(kind, ec.frame.resources, libraryNames(ec, kind.type), m_filter);
+        m_counts[at] = {std::move(now), count};
+        m_countNext  = at + 1;
+        return;
+    }
+}
+
 void AssetBrowserPanel::drawRail(EditorContext& ec) {
     beginRail("##abRail");
+    countKind(ec);
 
-    const ListedAt key{
-        ec.frame.resources.revision(),
-        AssetFolder::project().revision() + (ec.state.project.cook->filesRevision() << 32),
-        m_filter
-    };
-    if (key != m_railKey) {
-        std::vector<AssetRow> rows;
-        for (const BrowserKind& kind : BROWSER_KINDS) {
-            listRows(kind, ec.frame.resources, libraryNames(ec, kind.type), m_filter, rows);
-            m_railCounts[static_cast<size_t>(kind.type)] = rows.size();
-        }
-        m_prefabCount = 0;
-        for (const PrefabTile& prefab : m_prefabs) {
-            m_prefabCount += matchesFilter(prefab.path.c_str(), m_filter);
-        }
-        m_railKey = key;
-    }
+    // The prefabs are the last kind. In a low window the rows close up, so that it stays in view.
+    const auto  kinds = static_cast<float>(std::size(BROWSER_KINDS) + 1);
+    const float share = std::floor(ImGui::GetContentRegionAvail().y / kinds);
+    const float high  = std::clamp(share, ImGui::GetTextLineHeight(), EditorStyle::px(EditorStyle::LIST_ROW));
     char count[16];
-    for (const BrowserKind& kind : BROWSER_KINDS) {
-        snprintf(count, sizeof(count), "%zu", m_railCounts[static_cast<size_t>(kind.type)]);
-        if (railRow(assetIcon(kind.type), kind.label, m_kind == kind.type, count)) m_kind = kind.type;
+    for (size_t at = 0; at < m_counts.size(); ++at) {
+        const BrowserKind& kind = BROWSER_KINDS[at];
+        snprintf(count, sizeof(count), "%zu", m_counts[at].count);
+        if (railRow(assetIcon(kind.type), kind.label, m_kind == kind.type, count, high)) m_kind = kind.type;
     }
+    size_t prefabs = 0;
+    for (const PrefabTile& prefab : m_prefabs) prefabs += matchesFilter(prefab.path.c_str(), m_filter);
     // Picking the prefabs lists them again, because a file may have come or gone outside the editor.
-    snprintf(count, sizeof(count), "%zu", m_prefabCount);
-    if (railRow(EditorIcon::Prefab, PrefabsRow::LABEL, !m_kind, count)) {
+    snprintf(count, sizeof(count), "%zu", prefabs);
+    if (railRow(EditorIcon::Prefab, PrefabsRow::LABEL, !m_kind, count, high)) {
         m_kind.reset();
         if (m_prefabsAt) (*m_prefabsAt)[1] = ~0ull;
     }
@@ -176,17 +158,17 @@ void AssetBrowserPanel::drawToolbar(EditorContext& ec) {
     if (kind) {
         flowTo(pillSize(kind->action.label).x);
         if (ImGui::Button(kind->action.label)) runVerb(ec, *kind);
-        ImGui::SetItemTooltip("%s", kind->action.hint);
+        itemTip("%s", kind->action.hint);
         if (m_kind == AssetType::Material) {
             constexpr const char* FROM_FOLDER = "From Folder...";
             flowTo(pillSize(FROM_FOLDER).x);
             if (ImGui::Button(FROM_FOLDER)) openMaterialFolder();
-            ImGui::SetItemTooltip("Build a material from a folder of maps named the usual way, and open it");
+            itemTip("Build a material from each set of maps in a folder, named the usual way, and open the first");
         }
         constexpr const char* UNUSED = "Unused";
         flowTo(pillSize(UNUSED).x);
         toggleChip(UNUSED, &m_unusedOnly, EditorStyle::ACCENT);
-        ImGui::SetItemTooltip("Only what nothing in this scene uses");
+        itemTip("Only what nothing in this scene uses");
     }
 
     const float glyph   = ImGui::GetTextLineHeight();
@@ -209,7 +191,7 @@ void AssetBrowserPanel::drawToolbar(EditorContext& ec) {
     drawEditorIcon(ImGui::GetWindowDrawList(), EditorIcon::Texture, center, glyph * 0.40f, ink);
     ImGui::SameLine(0.0f, gap);
     trackSlider("##tileSize", &m_cell, MIN_CELL, MAX_CELL, sizeWidth);
-    ImGui::SetItemTooltip("Tile size; Ctrl+wheel over the tiles too");
+    itemTip("Tile size; Ctrl+wheel over the tiles too");
 }
 
 void AssetBrowserPanel::runVerb(EditorContext& ec, const BrowserKind& kind) {
@@ -220,7 +202,7 @@ void AssetBrowserPanel::runVerb(EditorContext& ec, const BrowserKind& kind) {
             }
             break;
         case BrowserKind::Verb::NewTerrain:
-            EditorActions::createEntity(ec, EditorActions::EntityKind::Terrain);
+            EditorActions::createEntity(ec, EditorActions::EntityKind::Terrain, ec.state.shell.viewAim);
             break;
         case BrowserKind::Verb::ImportModel: ec.state.shell.requests.post(Request::ImportModel); break;
         case BrowserKind::Verb::ImportTexture:
@@ -249,11 +231,8 @@ void AssetBrowserPanel::drawGrid(EditorContext& ec) {
 }
 
 void AssetBrowserPanel::listPrefabs(EditorContext& ec) {
-    const ResourceManager& resources = ec.frame.resources;
-    const std::array<uint64_t, 2> at = {resources.epoch(), ec.state.document.commands.revision()};
+    const std::array<uint64_t, 2> at = {ec.world().epoch(), ec.state.document.commands.revision()};
     if (m_prefabsAt == at || (m_prefabsAt && ec.state.document.commands.inGesture())) return;
-    // A prefab whose file has not changed keeps its figure, as long as the same set of assets is loaded.
-    const bool sameGraph = m_prefabsAt && (*m_prefabsAt)[0] == at[0];
     m_prefabsAt = at;
 
     std::vector<PrefabTile> listed;
@@ -266,14 +245,11 @@ void AssetBrowserPanel::listPrefabs(EditorContext& ec) {
         const auto was = std::find_if(m_prefabs.begin(), m_prefabs.end(), [&](const PrefabTile& old) {
             return old.path == path;
         });
-        if (sameGraph && was != m_prefabs.end() && was->written == prefab.written) {
-            prefab.figure  = std::move(was->figure);
-            prefab.figured = was->figured;
-        }
+        // It keeps its figure, which refreshFigure() builds again once an asset in it is gone.
+        if (was != m_prefabs.end() && was->written == prefab.written) prefab.figure = std::move(was->figure);
         listed.push_back(std::move(prefab));
     }
     m_prefabs = std::move(listed);
-    m_railKey = ListedAt{};
 }
 
 void AssetBrowserPanel::drawPrefabs(EditorContext& ec) {
@@ -299,22 +275,13 @@ void AssetBrowserPanel::drawPrefabs(EditorContext& ec) {
 }
 
 bool AssetBrowserPanel::drawPrefabTile(EditorContext& ec, PrefabTile& prefab, float face, bool mayBuild) {
-    // The figure is made by building the prefab in a scene of its own, at most one in a frame.
     ResourceManager& resources = ec.frame.resources;
-    const bool stands = figureStands(resources, prefab.figure);
-    const bool builds = mayBuild && !(prefab.figured && stands);
-    if (builds) {
-        prefab.figure  = prefabFigure(resources, prefab.path);
-        prefab.figured = true;
-    }
+    const bool built = mayBuild && refreshFigure(prefab.figure, *ec.state.project.cook, resources, prefab.path);
     TileFace look;
-    look.glyph = EditorIcon::Prefab;
-    // A figure that has lost an asset refers to something that does not exist.
-    if (prefab.figured && (builds || stands)) {
-        look.picture = prefabPicture(ec.previews, resources, prefab.path, prefab.figure);
-    }
+    look.glyph   = EditorIcon::Prefab;
+    look.picture = prefabPicture(ec.previews, resources, prefab.path, prefab.figure);
     // Faint while the picture is still to come. A prefab without meshes never gets one.
-    const bool none = prefab.figured && prefab.figure.empty();
+    const bool none = prefab.figure.built && prefab.figure.draws.empty();
     if (!look.picture && !none) look.tint.w = FAINT_GLYPH;
 
     ImGui::PushID(prefab.path.c_str());
@@ -326,21 +293,20 @@ bool AssetBrowserPanel::drawPrefabTile(EditorContext& ec, PrefabTile& prefab, fl
         ImGui::TextUnformatted(prefab.caption.c_str());
         ImGui::EndDragDropSource();
     }
-    ImGui::SetItemTooltip("%s\nDrag it into the view, or double-click, to place one", prefab.path.c_str());
+    itemTip("%s\nDrag it into the view, or double-click, to place one", prefab.path.c_str());
     if (faceHovered && !ec.input.playing && renameKeyPressed()) m_modals.openRename({}, {}, prefab.path);
     if (ImGui::BeginPopupContextItem("##tilectx")) {
         drawPrefabMenu(ec, prefab.path);
         ImGui::EndPopup();
     }
     if (faceHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-        const ViewAim&  aim = ec.state.shell.viewAim;
-        const glm::vec3 at  = ViewPlacement::placeInView(ec.world(), ec.frame.resources, aim, 0.0f);
-        EditorActions::placePrefab(ec, prefab.path, at);
+        EditorActions::placePrefab(ec, prefab.path, ec.state.shell.viewAim);
     }
     clippedLine(prefab.caption.c_str(), face, false);
+    itemTip("%s", prefab.path.c_str());
     ImGui::EndGroup();
     ImGui::PopID();
-    return builds;
+    return built;
 }
 
 void AssetBrowserPanel::drawPrefabMenu(EditorContext& ec, const std::string& path) {
@@ -383,12 +349,15 @@ void AssetBrowserPanel::serviceMaterialFolder(EditorContext& ec) {
     std::string folder;
     if (!m_folderPicker.draw(folder)) return;
 
-    const MaterialHandle built = loadMaterialFromFolder(folder, ec.frame.resources);
-    if (!built) {
+    const std::vector<MaterialHandle> built = loadMaterialsFromFolder(folder, ec.frame.resources);
+    if (built.empty()) {
         ec.state.shell.toasts.push(ToastKind::Error, "Could not build a material from " + folder + ": the Console says why");
         return;
     }
-    ec.state.shell.openAssetEditor(AssetType::Material, built.key);
+    if (built.size() > 1) {
+        ec.state.shell.toasts.push(ToastKind::Done, "Built " + std::to_string(built.size()) + " materials, one from each set of maps in " + folder);
+    }
+    ec.state.shell.openAssetEditor(AssetType::Material, built.front().key);
 }
 
 void AssetBrowserPanel::drawRenameModal(EditorContext& ec) {

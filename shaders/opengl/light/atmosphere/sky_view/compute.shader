@@ -21,5 +21,5 @@ void main() {
     vec3  sunDir     = vec3(sqrt(max(1.0 - u_sunZenithCos * u_sunZenithCos, 0.0)), u_sunZenithCos, 0.0);
 
     vec3 radiance = u_sunIlluminance * skyRadiance(u_transmittance, u_multiScattering, dir, sunDir);
-    imageStore(u_skyView, texel, vec4(radiance, 1.0));
+    imageStore(u_skyView, texel, vec4(underCover(radiance, 1.0), 1.0));
 }

@@ -1,6 +1,6 @@
-"""Writes docs/reference/ from the code. Run `python3 tests/docs/reference.py [engine root]`; check_docs.py fails when a page there differs."""
+"""Writes docs/reference/ from the code. Run `python3 tests/docs/reference.py`; check_docs.py fails when a page there differs."""
+import argparse
 import re
-import sys
 from collections import namedtuple
 from decimal import Decimal
 from pathlib import Path
@@ -171,14 +171,15 @@ def reflected_types(path, root, enums, declared):
         name = scope.split('::')[-1]
         start, body = body_of(source, name)
         members, fields = declared_fields(body), []
-        for row in re.finditer(r'VKM_F\(', block.group(2)):
+        nested = re.findall(r'\benum class (\w+)', body)
+        for row in re.finditer(r'VKM_F(?:_COLOR)?\(', block.group(2)):
             given = arguments_after(block.group(2), row.end() - 1)
             kind, default = members.get(given[0], ('', ''))
             if kind.split('::')[-1] not in enums:  # The default of an enum is the name of one of its values.
                 default = valued(default, scope, declared)
             tip = STRING.fullmatch(given[-1]) if len(given) > 1 else None
             lowest, highest = [spelled(valued(limit, scope, declared)) for limit in given[1:3]] if len(given) >= 3 else (None, None)
-            fields.append(Field(given[0], spelled(kind), spelled(default), lowest, highest,
+            fields.append(Field(given[0], f'{name}::{kind}' if kind in nested else spelled(kind), spelled(default), lowest, highest,
                                 tip.group(1).replace('\\"', '"') if tip else '', listed.get(given[0], '')))
         found.append(Reflected(name, path.relative_to(root / 'src/engine').as_posix(), brief_before(source, start), fields))
     return found
@@ -290,6 +291,24 @@ def settings_page(root):
     return lines
 
 
+MATERIAL_MAP = re.compile(r'X\((\w+),\s*\w+,\s*\w+,\s*(\w+)\)')
+
+
+def materials_page(root):
+    header = root / 'src/engine/resource/asset/material_asset.h'
+    material, = reflected_types(header, root, enum_names(root), declared_in(root))
+    held = {'Color': 'colors', 'Normal': 'the direction of the surface', 'Data': 'numbers'}
+    maps = [(code(key), held[usage]) for key, usage in MATERIAL_MAP.findall(header.read_text(encoding='utf-8'))]
+    return ['# Materials', '', 'Every value and every map that the file of a material may hold. Look here when you write one by hand. The editor makes one with **New** in the Assets window, and shows the same values.', '', NOTE, '',
+            'A material is a `.material` file under `assets/`: a JSON object with the values below by name. A value that it leaves out has its default. So this is a whole material:', '',
+            '```json', '{"albedo": [0.8, 0.1, 0.1, 1.0], "roughness": 0.3, "textures": {"normal": "assets/dents.png"}}', '```', '',
+            'The colors are linear, as in glTF: the middle gray of a picture, 128 of 255, is about 0.22 here. The code has the same values in `MaterialAsset` (`resource/asset/material_asset.h`).', '',
+            '## Values', '', *table(('Name', 'Type', 'Default', 'Range or names', 'What it is for'), field_rows(material, enum_names(root))),
+            '## Maps', '', '`textures` names the images, each by its path in the project. A value above multiplies its map.', '',
+            *table(('Name', 'The image holds'), maps),
+            'A `metallicRoughness` map has the roughness in green and the metalness in blue, as in glTF, and an `aoMetallicRoughness` map has the occlusion in red as well. Each other map of numbers is read from its red channel.', '']
+
+
 ADD_SYSTEM = re.compile(r'addSystem<(?:[\w:]+::)?(\w+)>\(\s*((?:[\w:]+::)?\w+)')
 
 
@@ -326,29 +345,16 @@ def systems_page(root):
     return lines
 
 
-LANE_ADD = re.compile(r'(\w*[Ll]ane)\.add\((\*this|[\w.]+)(?:\(\))?,\s*(\d+),\s*"([^"]+)"\)')
+LANE_ADD = re.compile(r'(\w*[Ll]ane)\.add\((?:\{[*\w.()]+, &(\w+)::(\w+), &\w+::\w+\}|\w+\.(\w+)\(\)), (\d+), "([^"]+)"\)')
 
 
-def next_piece(job, sources, adder):
-    """The first sentence of the comment at the method or the class that returns the next piece of @p job. @p adder is the file that adds the job to a lane, and @p sources has the text of every file by its path."""
-    if job == '*this':  # The job is the class that adds itself, declared in its header.
-        header = sources[adder.with_suffix('.h')]
-        return brief_before(header, re.search(r'\bclass \w+[^;{]*: public FrameJob\b', header).start())
-    name = job.split('.')[-1]
-    for source in sources.values():  # The job belongs to another object, and a method in a header returns it.
-        lent = re.search(rf'FrameJob& {name}\(\)\s*\{{ return (\w+); \}}', source)
-        if lent:
-            name = lent.group(1)
-            break
-    for path, source in sources.items():  # The job is made of two methods of its owner, declared in its header.
-        method = re.search(rf'\b{name}[({{]\*this, &\w+::(\w+)', source)
-        if method:
-            declared = re.compile(rf'^[ \t]*std::optional<FrameJob::Piece> {method.group(1)}\(', re.M)
-            owner = (sources.get(path.with_suffix('.h'), ''), source)
-            return next((brief_before(text, m.start()) for text in owner for m in declared.finditer(text)), '')
-    kind = re.search(rf'^\s+(\w+)\s+{name}(?:\{{[^;]*)?;', sources[adder.with_suffix('.h')], re.M).group(1)
-    source, declared = next((text, m) for text in sources.values() for m in re.finditer(rf'\bclass {kind}\b[^;{{]*\{{', text))
-    return brief_before(source, declared.start())
+def next_piece(owner, method, lent, sources):
+    """The first sentence of the comment at @p owner's @p method, which names a job's next piece. The method @p lent of another object answers a job with both in it. @p sources has the text of every file."""
+    if lent:
+        owner, method = next(m.groups() for source in sources for m in re.finditer(rf'FrameJob {lent}\(\)\s*\{{ return \{{\*this, &(\w+)::(\w+)', source))
+    declared = re.compile(rf'\bclass {owner}\b[^;{{]*\{{.*?(?=^[ \t]*std::optional<FrameJob::Piece> {method}\()', re.M | re.S)
+    source, end = next((source, m.end()) for source in sources for m in declared.finditer(source))
+    return brief_before(source, end)
 
 
 def jobs_page(root):
@@ -358,8 +364,8 @@ def jobs_page(root):
         added = LANE_ADD.findall(source)
         if len(added) != len(re.findall(r'[Ll]ane\.add\(', source)):
             raise ValueError(f'{path.relative_to(root).as_posix()} adds a job to a lane in words that LANE_ADD does not read')
-        for lane, job, priority, name in added:
-            lanes.setdefault((path.relative_to(root).as_posix(), lane), []).append((int(priority), name, next_piece(job, sources, path)))
+        for lane, owner, method, lent, priority, name in added:
+            lanes.setdefault((path.relative_to(root).as_posix(), lane), []).append((int(priority), name, next_piece(owner, method, lent, sources.values())))
     lines = ['# Jobs', '', 'Every kind of work that the engine does a little at a time, before anything needs it: assets sent to the graphics card, light baked, ground built. Each place in the frame that has such work keeps its jobs in one list, called a lane, and the lanes share one budget a frame. Look here for a job\'s name as the profiler shows it, and for what goes before what.', '', NOTE, '',
              'A lane runs its jobs from the lowest priority number to the highest. Jobs with the same number take turns at going first. The last column is the first sentence of the code\'s own comment.', '']
     for (path, lane), jobs in lanes.items():
@@ -368,7 +374,7 @@ def jobs_page(root):
     return lines
 
 
-PAGES = {'systems.md': systems_page, 'components.md': components_page, 'settings.md': settings_page, 'jobs.md': jobs_page}
+PAGES = {'systems.md': systems_page, 'components.md': components_page, 'settings.md': settings_page, 'materials.md': materials_page, 'jobs.md': jobs_page}
 
 
 def made(root):
@@ -377,8 +383,10 @@ def made(root):
 
 
 if __name__ == '__main__':
-    top = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[2]).resolve()
-    (top / FOLDER).mkdir(parents=True, exist_ok=True)
+    parser = argparse.ArgumentParser(description='Write docs/reference/ from the code.')
+    parser.add_argument('root', nargs='?', type=Path, default=Path(__file__).resolve().parents[2], help='the root of an engine tree (default: this one)')
+    top = parser.parse_args().root.resolve()
+    (top / FOLDER).mkdir(exist_ok=True)
     for name, page in made(top).items():
         # As bytes, because text gets CRLF line ends on Windows.
         (top / name).write_bytes(page.encode('utf-8'))

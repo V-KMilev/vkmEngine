@@ -23,13 +23,12 @@ void Flame::onStart() {
     }
     if (const ParticleEmitter* emitter = tryGet<ParticleEmitter>(fire)) {
         m_size = emitter->size;
-        m_rise = emitter->acceleration;
     }
 }
 
 void Flame::onFixedUpdate(float dt) {
     const Walker* walker = findBehavior<Walker>();
-    if (!walker || isCovered()) return;
+    if (!walker) return;
     const EntityId fire   = findPart("Fire");
     const bool     wasOut = m_left <= 0.0f;
 
@@ -53,7 +52,7 @@ void Flame::onFixedUpdate(float dt) {
     ParticleEmitter* smoke = tryGet<ParticleEmitter>(findPart("Smoke"));
     if (smoke && out && !wasOut) smoke->bursting = true;
 
-    // Smaller and redder as it burns down, and leaning in a gust.
+    // Smaller and redder as it burns down, and blown over in a gust.
     const float share = m_left / seconds;
     const float scale = out ? 0.0f : glm::mix(dying, 1.0f, share);
     if (Light* light = tryGet<Light>(fire)) {
@@ -61,9 +60,9 @@ void Flame::onFixedUpdate(float dt) {
         light->color     = glm::mix(ember, m_color, share);
     }
     if (ParticleEmitter* emitter = tryGet<ParticleEmitter>(fire)) {
-        emitter->emitting     = !out;
-        emitter->size         = {m_size.min * scale, m_size.max * scale};
-        emitter->acceleration = m_rise + (gust ? wind->toward() * lean : glm::vec3(0.0f));
+        emitter->emitting = !out;
+        emitter->size     = {m_size.min * scale, m_size.max * scale};
+        emitter->wind     = gust ? 1.0f : leans;
     }
 }
 

@@ -1,10 +1,12 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/constants.hpp>
 
 #include "base/math/aabb.h"
 
@@ -41,6 +43,9 @@ struct SkinVertex {
  * @brief A mesh on the CPU: vertices, the triangles that index them, and a bounding box.
  */
 struct MeshAsset : public Resource {
+    static inline const float REFERENCE_P11    = glm::root_three<float>();  ///< projection[1][1], 1 / tan(30 degrees), for the vertical field of view of 60 degrees that `drawnFrom` is meant for.
+    static constexpr float    REFERENCE_HEIGHT = 1080.0f;                   ///< The height in pixels of the image that `drawnFrom` is meant for.
+
     static constexpr uint32_t LIGHTMAP_PACK_TEXELS  = 256;  ///< The side that the pack of the charts of lightmapUVs aims for, in texels. A mesh with many charts takes a larger one (lightmapSide).
     static constexpr uint32_t LIGHTMAP_PACK_PADDING = 4;    ///< The texels kept empty between charts in a lightmap of the side that they were packed for.
 
@@ -63,7 +68,14 @@ struct MeshAsset : public Resource {
 
     Math::AABB bounds;  ///< In model space (computeAndSetBounds).
 
+    std::vector<Handle<MeshAsset>> levels = {};  ///< Its coarser copies, near to far, each drawn from its own `drawnFrom` on. The load of a model's mesh fills them in, and no file holds them.
+
+    float drawnFrom = std::numeric_limits<float>::infinity();  ///< For a mesh in the `levels` of another one: how far away it is drawn in its place, in meters, on an object of scale 1. Infinity for never, as for a copy that is hardly coarser.
+
     bool loading = false;  ///< True while a worker reads the mesh.
+
+    /// How far away one pixel of the image that `drawnFrom` is meant for spans @p size meters: where a level whose error is that size starts.
+    static float distanceSpanning(float size) { return size * (REFERENCE_HEIGHT * REFERENCE_P11 * 0.5f); }
 
     /**
      * @brief Set bounds to the box around every vertex.

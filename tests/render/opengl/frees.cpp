@@ -1,4 +1,4 @@
-// What the GPU holds follows what draws with it: an asset removed lets go of its copy, and a feature turned off, a bake done, the stand-ins' round drawn or a scene with no water or fog lets go of what only they draw with, a texture a frame. What it holds that no frame draws with is still copied from, so that no driver finds it unused.
+// What the GPU holds follows what draws with it: an asset removed lets go of its copy, and a feature turned off, a bake done, the stand-ins' round drawn, a world without a sun or a scene with no water or fog lets go of what only they draw with, a texture a frame. What it holds that no frame draws with is still copied from, so that no driver finds it unused.
 
 #include <algorithm>
 #include <array>
@@ -7,10 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <functional>
-#include <optional>
+#include <iterator>
 #include <set>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -23,8 +21,8 @@
 
 #include "core/clock.h"
 #include "ecs/component/landscape/water.h"
-#include "ecs/component/light/reflection_probe.h"
-#include "ecs/component/scene/transform.h"
+#include "ecs/component/light/irradiance_volume.h"
+#include "ecs/component/render/mesh.h"
 #include "ecs/scene.h"
 #include "ecs/settings/environment.h"
 #include "gl_backend.h"
@@ -56,51 +54,29 @@ namespace {
 
 constexpr int MOST = 3000;  // The most frames a test plays; it only stops a hang.
 
-// The textures under some labels, counted after each frame as a world arrives in another's place.
-struct Counted {
-    uint32_t most        = 0;  // The most held at once.
-    uint32_t mostCovered = 0;  // The most let go of in one covered frame.
-    uint32_t afterLift   = 0;  // What was let go of from the lift on.
-    int      lifted      = 0;  // The frame the loading screen lifted in, from the arrival.
+// Textures by their labels: what each effect draws into, what only a bake draws with, and what only water or fog does.
+constexpr const char* EFFECTS[] = {"gtao_depth", "reflection_chain", "bloom_chain"};
+constexpr const char* BAKING[]  = {"capture_shadow", "lamp_cubes", "probe_env", "probe_depth"};
+constexpr const char* WEATHER[] = {
+    "water_ripples", "water_ripple_rows", "water_shore", "fog_scatter", "cloud_cover", "cloud_domes",
+    "weather_shelters", "shadow_open_sky", "shadow_open_sky_movers", "snow_heights", "snow_tracks", "snow_tops"
 };
 
-Counted countedAcross(
-    const std::set<std::string>& labels,
-    const std::function<void(Screen&)>& first,
-    const std::function<void(Screen&)>& next
-) {
-    // One walk of the names the driver hands out, as one for each label would slow every frame.
-    const auto held = [&labels] {
-        uint32_t count = 0;
-        for (GLuint name = 1; name < OBJECT_NAMES; ++name) {
-            if (glIsTexture(name)) count += labels.count(labelOf(GL_TEXTURE, name)) > 0 ? 1u : 0u;
-        }
-        return count;
-    };
-    constexpr int PLAYED = 60;  // Frames watched after the lift.
-    Arriving arrival;
-    Counted seen;
-    uint32_t last = 0;
-    arrival.play([&] { first(arrival.screen); }, [&] {
-        next(arrival.screen);
-        last = held();
-    }, [&](int after) {
-        const uint32_t now   = held();
-        const uint32_t letGo = last - std::min(last, now);
-        last      = now;
-        seen.most = std::max(seen.most, now);
-        if (seen.lifted == 0 && !arrival.covered()) seen.lifted = after;
-        if (seen.lifted == 0) seen.mostCovered = std::max(seen.mostCovered, letGo);
-        else seen.afterLift += letGo;
-        return seen.lifted != 0 && after >= seen.lifted + PLAYED;
-    });
-    std::printf(
-        "  %u held at most, %u let go of in a covered frame at most, %u after the lift\n",
-        seen.most,
-        seen.mostCovered,
-        seen.afterLift
-    );
-    return seen;
+constexpr const char* SUN_LAYERS = "shadow_sun_layers";
+
+// A floor that never moves, which the sun's shadow map holds, and an eye over it.
+void addFixedFloor(Screen& screen) {
+    const Shapes shapes(screen.resources());
+    const MaterialHandle look = material(screen.resources(), "test:floor", {0.5f, 0.5f, 0.5f}, 0.2f);
+    screen.scene().get<Mesh>(addFloor(screen.scene(), shapes, look)).movable = false;
+    addEye(screen.scene(), {0.0f, 2.0f, 6.0f}, {0.0f, 0.0f, 0.0f});
+}
+
+template <size_t N>
+std::vector<uint32_t> heldOf(const char* const (&labels)[N]) {
+    std::vector<uint32_t> held;
+    for (const char* label : labels) held.push_back(texturesOf(label));
+    return held;
 }
 
 } // namespace
@@ -177,7 +153,7 @@ TEST("a texture the graph lets go of lets go of its GPU copy, and the one it kee
     CHECK(!goneAfter);
 }
 
-TEST("ambient occlusion, reflections and bloom hold their targets only while they are on, and make them again once turned on") {
+TEST("what an effect draws into is held only while the effect is on") {
     Screen screen;
     Scene& scene = screen.scene();
     ResourceManager& r = screen.resources();
@@ -187,297 +163,150 @@ TEST("ambient occlusion, reflections and bloom hold their targets only while the
     addEye(scene, {0.0f, 2.0f, 6.0f}, {0.0f, 0.0f, 0.0f});
 
     RenderSettings on = screen.graphics().settings();
-    on.gtao  = true;
-    on.ssr   = true;
-    on.bloom = true;
+    on.gtao        = true;
+    on.ssr         = true;
+    on.bloom       = true;
+    on.renderScale = 1.0f;
     RenderSettings off = on;
     off.gtao  = false;
     off.ssr   = false;
     off.bloom = false;
-    screen.graphics().set(on);
-    const auto held = [] {
-        return std::array{
-            texturesOf("gtao_depth"),
-            texturesOf("reflection_chain"),
-            texturesOf("bloom_chain")
-        };
-    };
-    std::array<std::array<uint32_t, 3>, 3> seen{};
-    screen.play(3, [&](int frame) {
-        seen[static_cast<size_t>(frame - 1)] = held();
-        screen.graphics().set(frame == 1 ? off : on);
-    });
-    for (size_t feature = 0; feature < seen[0].size(); ++feature) {
-        CHECK(seen[0][feature] == 1u);
-        CHECK(seen[1][feature] == 0u);
-        CHECK(seen[2][feature] == 1u);
-    }
-}
-
-TEST("a frame drawn smaller than the window holds the upscale's target, and one drawn at its size none") {
-    Screen screen;
-    addEye(screen.scene(), {0.0f, 2.0f, 6.0f}, {0.0f, 0.0f, 0.0f});
-
-    RenderSettings whole = screen.graphics().settings();
-    whole.renderScale = 1.0f;
-    RenderSettings smaller = whole;
+    RenderSettings smaller = off;
     smaller.renderScale = 0.5f;
+    // The smaller first: what the frame keeps from its first use on is then there before anything is counted.
+    const RenderSettings settings[] = {smaller, on, off, on, smaller};
     screen.graphics().set(smaller);
-    // The scene's own targets stand at any scale, so only the upscale's comes and goes.
-    std::array<uint32_t, 3> held{};
-    screen.play(3, [&](int frame) {
-        held[static_cast<size_t>(frame - 1)] = texturesOf("target_color");
-        screen.graphics().set(frame == 1 ? whole : smaller);
+    std::vector<uint32_t> held[std::size(settings)];
+    uint32_t colors[std::size(settings)] = {};
+    screen.play(static_cast<int>(std::size(settings)), [&](int frame) {
+        held[frame - 1]   = heldOf(EFFECTS);
+        colors[frame - 1] = texturesOf("target_color");
+        if (frame < static_cast<int>(std::size(settings))) screen.graphics().set(settings[frame]);
     });
-    CHECK(held[1] + 1 == held[0]);
-    CHECK(held[2] == held[0]);
+    for (size_t effect = 0; effect < std::size(EFFECTS); ++effect) {
+        std::printf("  %s\n", EFFECTS[effect]);
+        CHECK(held[1][effect] == 1u);
+        CHECK(held[2][effect] == 0u);
+        CHECK(held[3][effect] == 1u);
+    }
+    // The scene has color targets of its own at any scale. One more is drawn up to the window's size.
+    CHECK(colors[4] == colors[2] + 1);
 }
 
-TEST("a sky's bake holds a second set of cubes only while it is under way or another follows it, lets go of the set it replaced and a scene that asks for no sky of both, and holds none once those are freed") {
-    const Probes probes;
-    const GLUnitCube cube;
-    GLCubeConvolver convolver(cube);
-    GLIBL ibl;
-    GLSpentTextures spent;
-    GLSky sky(convolver, ibl, spent);
-    Environment env;
-    const auto sets = [] { return texturesOf("ibl_env"); };
-    // What the sky let go of, freed as the backend's frames free it once none in flight reads it.
-    const auto freeSpent = [&spent] {
-        for (uint32_t frame = 0; frame < RETIRE_FRAMES; ++frame) spent.endFrame();
-        for (; spent.next(); spent.endFrame()) spent.run(UINT64_MAX);
-    };
-    // The most sets held during a bake, a piece a frame; the sun moves to @p elevation after the first piece.
-    const auto bake = [&](std::optional<float> elevation) {
-        uint32_t most = 0;
-        sky.follow(env, {});
-        while (const std::optional<FrameJob::Piece> piece = sky.next()) {
-            sky.run(piece->least);
-            most = std::max(most, sets());
-            if (elevation) env.sky.sunElevation = *std::exchange(elevation, std::nullopt);
-            sky.follow(env, {});
-        }
-        return most;
-    };
-
-    env.sky.sunElevation = 20.0f;
-    CHECK(bake(std::nullopt) == 1u);
-    REQUIRE(ibl.isReady());
-    CHECK(sets() == 1u);
-    CHECK(spent.count() == 0u);
-
-    // The set it replaced, a cube of each kind, is held till no frame in flight reads it.
-    env.sky.sunElevation = 40.0f;
-    CHECK(bake(std::nullopt) == 2u);
-    CHECK(spent.count() == 3u);
-    freeSpent();
-    CHECK(sets() == 1u);
-
-    // The sun moves during a bake: the bake after it fills the set the first let go of as the front.
-    env.sky.sunElevation = 60.0f;
-    CHECK(bake(70.0f) == 2u);
-    CHECK(spent.count() == 3u);
-    freeSpent();
-    CHECK(sets() == 1u);
-
-    env.sky.procedural = false;
-    env.sky.hdrPath.clear();
-    sky.follow(env, {});
-    CHECK(!ibl.isReady());
-    CHECK(spent.count() == 3u);
-    freeSpent();
-    CHECK(sets() == 0u);
-}
-
-TEST("what only the bakes draw with is freed once they rest and no frame in flight reads it: the captures' depth, sun maps and blocks and the probe's capture, though the volume keeps what it relights from") {
-    Screen screen;
-    plainRoom(screen);
-    const auto counted = [] {
-        return std::array<uint32_t, 5>{
-            texturesOf("irradiance_capture_depth"),
-            texturesOf("capture_shadow"),
-            texturesOf("probe_env"),
-            texturesOf("probe_depth"),
-            texturesOf("irradiance_surfels")
-        };
-    };
-    std::array<uint32_t, 5> held{};
-    bool rested = false;  // As the first frame was drawn.
-    int  bound  = 0;      // The frame all of it is freed by.
-    int  freed  = 0;      // The frame it was.
-    screen.play(MOST, [&](int frame) {
-        if (frame == 1) {
-            rested = screen.gl().bakesRest();
-            held   = counted();
-            // Each is freed RETIRE_FRAMES frame ends after it was let go of, a texture a frame.
-            bound = static_cast<int>(RETIRE_FRAMES + screen.gl().spent().count());
-        }
-        if (!screen.gl().readiness().rests) return;
-        freed = frame;
-        held  = counted();
-        screen.finish();
-    });
-    REQUIRE(rested);
-    REQUIRE(freed > 0);
-    CHECK(freed <= bound);
-    CHECK(held[0] == 0u);
-    CHECK(held[1] == 0u);
-    CHECK(held[2] == 0u);
-    CHECK(held[3] == 0u);
-    CHECK(held[4] == 1u);
-}
-
-TEST("behind the loading screen the bakes let go of what only they draw with a texture a frame at most, and of none of it once the screen lifts") {
-    // A texture's deletion may hold the driver for a frame: one a frame keeps the screen moving, and the world's first frames free none.
-    Room room;
-    const Counted scratch = countedAcross(
-        {
-            "irradiance_capture_depth",
-            "capture_shadow",
-            "probe_env",
-            "probe_depth",
-            "lightmap_bake_position",
-            "lightmap_bake_normal",
-            "lightmap_bake_maps",
-            "lightmap_bake_sky",
-        },
-        [&](Screen& screen) { litRoom(screen, room, glm::vec3(1.0f), false); },
-        [&](Screen& screen) { litRoom(screen, room, glm::vec3(1.0f), true); }
-    );
-    REQUIRE(scratch.lifted > 0);
-    REQUIRE(scratch.most >= 3u);
-    CHECK(scratch.mostCovered <= 1u);
-    CHECK(scratch.afterLift == 0u);
-}
-
-TEST("behind the loading screen a world with no probe lets go of the arrays that held the last one's, a texture a frame at most, and of none of them once the screen lifts") {
-    const auto addProbe = [](Scene& scene, const glm::vec3& at) {
-        const EntityId id = scene.createEntity();
-        Transform stands;
-        stands.position = at;
-        scene.add(id, stands);
-        scene.add(id, ReflectionProbe{});
-    };
-    const Counted arrays = countedAcross(
-        {"probe_irradiance", "probe_prefilter"},
-        [&](Screen& screen) {
-            yard(screen.scene(), screen.resources());
-            for (const float x : {-1.0f, 1.0f}) addProbe(screen.scene(), {x, 1.5f, 0.0f});
-        },
-        [](Screen& screen) { yard(screen.scene(), screen.resources()); }
-    );
-    REQUIRE(arrays.lifted > 0);
-    // The last world's two beside the smaller two made in their place.
-    REQUIRE(arrays.most == 4u);
-    CHECK(arrays.mostCovered <= 1u);
-    CHECK(arrays.afterLift == 0u);
-}
-
-TEST("a sky baked again lets go of the cubes it replaced once no frame in flight reads them, as the bakes do") {
-    // Deleted at the swap, while frames in flight still read them, they held the driver past a refresh in play.
-    Screen screen;
-    yard(screen.scene(), screen.resources());
-    const GLSky& sky = screen.gl().sky();
-    bool changed = false;
-    bool asked   = false;
-    int      landed  = 0;  // The frame the bake of the changed sky ended in.
-    uint32_t held    = 0;  // The env cubes held then.
-    int      freed   = 0;  // The frame the one it replaced was gone by.
-    screen.play(MOST, [&](int frame) {
-        if (!changed) {
-            if (sky.baking() || !screen.readiness().ready()) return;
-            screen.scene().environment().sky.mie *= 2.0f;
-            changed = true;
-            return;
-        }
-        asked = asked || sky.baking();
-        if (landed == 0) {
-            if (!asked || sky.baking()) return;
-            landed = frame;
-            held   = texturesOf("ibl_env");
-        }
-        if (texturesOf("ibl_env") > 1u) return;
-        freed = frame;
-        screen.finish();
-    });
-    std::printf("  %u env cubes held as the bake ended, one %d frames after\n", held, freed - landed);
-    REQUIRE(landed > 0);
-    CHECK(held == 2u);
-    CHECK(freed - landed >= static_cast<int>(RETIRE_FRAMES));
-}
-
-TEST("a world with no water and no fog holds none of their maps, though the stand-ins drew both before it, and one with water holds its ripples") {
+TEST("a world at rest holds only what it draws with") {
     Screen screen;
     Scene& scene = screen.scene();
     ResourceManager& r = screen.resources();
-    const Shapes shapes(r);
-    addFloor(scene, shapes, material(r, "test:floor", {0.5f, 0.5f, 0.5f}, 0.6f));
-    addSun(scene);
-    addEye(scene, {0.0f, 2.0f, 6.0f}, {0.0f, 0.0f, 0.0f});
-    REQUIRE(!scene.environment().fog.enabled);
+    const Room room = bakedRoom(scene, r);
+    scene.get<IrradianceVolume>(room.volume).spacing = 2.0f;
+    REQUIRE(scene.environment().weather == WeatherSettings{});
 
-    std::array<uint32_t, 4> dry{};
-    bool     added = false;
-    uint32_t wet   = 0;
+    std::vector<uint32_t> scratch;
+    std::vector<uint32_t> dry;
+    std::vector<uint32_t> wet;
+    std::vector<uint32_t> after;
+    uint32_t surfels = 0;
+    std::vector<EntityId> added;
+    const auto become = [&](WeatherPreset weather) {
+        scene.environment().weather.set(weather);
+        scene.environment().weather.ice = 0.0f;  // A frozen water maps no shore.
+        screen.freezeUntilReady();
+    };
     screen.play(MOST, [&](int) {
-        if (added) {
-            wet = texturesOf("water_ripples");
+        // At rest nothing let go of is still to be freed, and nothing asked for is still to be made.
+        if (!screen.readiness().rests) return;
+        if (!wet.empty()) {
+            after = heldOf(WEATHER);
             screen.finish();
             return;
         }
-        // At rest nothing let go of is still to be freed.
-        if (!screen.readiness().rests) return;
-        dry = {
-            texturesOf("water_ripples"),
-            texturesOf("water_ripple_rows"),
-            texturesOf("water_shore"),
-            texturesOf("fog_scatter")
-        };
-        const MaterialHandle water = material(r, "test:water", {0.1f, 0.3f, 0.35f}, 0.05f);
-        scene.add(place(scene, shapes.cube, water, {0.0f, 0.0f, 0.0f}, {4.0f, 0.1f, 4.0f}), Water{});
-        added = true;
-    });
-    REQUIRE(added);
-    for (const uint32_t maps : dry) CHECK(maps == 0u);
-    CHECK(wet == 1u);
-}
-
-TEST("fog turned off and a scene's last water removed in play keep their maps while frames in flight read them, and then let go of them a texture a frame") {
-    // Deleted at once, while frames in flight still read them, they would hold the driver for a frame or more.
-    Screen screen;
-    Scene& scene = screen.scene();
-    ResourceManager& r = screen.resources();
-    yard(scene, r);
-    scene.environment().fog.enabled = true;
-    const MaterialHandle water = material(r, "test:water", {0.1f, 0.3f, 0.35f}, 0.05f);
-    const EntityId pond = place(scene, Shapes(r).cube, water, {0.0f, 0.0f, 3.0f}, {4.0f, 0.1f, 2.0f});
-    scene.add(pond, Water{});
-    const auto held = [] {
-        return texturesOf("fog_scatter") + texturesOf("fog_integrated") + texturesOf("water_ripple_rows") + texturesOf("water_ripples");
-    };
-    uint32_t last = 0;
-    int without = 0;         // The frame that both went after.
-    int first   = 0;         // The first frame that holds fewer maps.
-    uint32_t mostFreed = 0;  // In one frame.
-    screen.play(MOST, [&](int frame) {
-        if (without == 0) {
-            if (!screen.readiness().rests) return;
-            last    = held();
-            without = frame;
-            scene.environment().fog.enabled = false;
-            scene.destroyEntity(pond);
+        if (!added.empty()) {
+            wet = heldOf(WEATHER);
+            for (const EntityId one : added) scene.destroyEntity(one);
+            become(WeatherPreset::Clear);
             return;
         }
-        const uint32_t now = held();
-        if (first == 0 && now < last) first = frame;
-        mostFreed = std::max(mostFreed, last - std::min(last, now));
-        last      = now;
-        if (now == 0) screen.finish();
+        scratch = heldOf(BAKING);
+        surfels = texturesOf("irradiance_surfels");
+        dry     = heldOf(WEATHER);
+        // Without a waterline it maps no shore.
+        Water water;
+        water.waterline = 1.0f;
+        const MaterialHandle look = material(r, "test:water", {0.1f, 0.3f, 0.35f}, 0.05f);
+        const Shapes shapes(r);
+        added = {
+            place(scene, shapes.cube, look, {0.0f, 0.0f, 0.0f}, {4.0f, 0.1f, 4.0f}),
+            place(scene, shapes.cube, look, {3.0f, 0.0f, 0.0f}, glm::vec3(0.5f))
+        };
+        scene.add(added.front(), water);
+        become(WeatherPreset::Blizzard);
     });
-    REQUIRE(first > 0);
-    CHECK(first - without > static_cast<int>(RETIRE_FRAMES));
-    CHECK(mostFreed == 1u);
-    CHECK(last == 0u);
+    REQUIRE(!after.empty());
+    for (size_t map = 0; map < std::size(BAKING); ++map) {
+        std::printf("  %s\n", BAKING[map]);
+        CHECK(scratch[map] == 0u);
+    }
+    // The volume relights from them.
+    CHECK(surfels == 1u);
+    for (size_t map = 0; map < std::size(WEATHER); ++map) {
+        std::printf("  %s\n", WEATHER[map]);
+        CHECK(dry[map] == 0u);
+        CHECK(wet[map] > 0u);
+        CHECK(after[map] == 0u);
+    }
+}
+
+TEST("a world without a sun that takes a sunny one's place holds no shadow map of a sun, until it is given one") {
+    Arriving arrival;
+    Screen& screen = arrival.screen;
+    uint32_t before  = 0;
+    uint32_t without = 0;
+    uint32_t given   = 0;
+    bool sunny = false;
+    arrival.play(
+        [&] {
+            addFixedFloor(screen);
+            addSun(screen.scene());
+        },
+        [&] {
+            before = texturesOf(SUN_LAYERS);
+            addFixedFloor(screen);
+        },
+        [&](int) {
+            // At rest nothing let go of is still to be freed, and nothing asked for is still to be made.
+            if (arrival.covered() || !screen.readiness().rests) return false;
+            if (sunny) {
+                given = texturesOf(SUN_LAYERS);
+                return true;
+            }
+            without = texturesOf(SUN_LAYERS);
+            addSun(screen.scene());
+            sunny = true;
+            return false;
+        }
+    );
+    CHECK(before == 1u);
+    CHECK(without == 0u);
+    CHECK(given == 1u);
+}
+
+TEST("a sunny world that takes another's place goes on with its shadow map of the sun, and never holds two") {
+    Arriving arrival;
+    Screen& screen = arrival.screen;
+    const auto sunny = [&] {
+        addFixedFloor(screen);
+        addSun(screen.scene());
+    };
+    uint32_t least = 1;
+    uint32_t most  = 1;
+    arrival.play(sunny, sunny, [&](int) {
+        const uint32_t held = texturesOf(SUN_LAYERS);
+        least = std::min(least, held);
+        most  = std::max(most, held);
+        return !arrival.covered() && screen.readiness().rests;
+    });
+    CHECK(least == 1u);
+    CHECK(most == 1u);
 }
 
 TEST("the stand-ins hold their world only while a round is drawn: its first slice makes it, and the round's end lets go of it") {

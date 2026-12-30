@@ -101,6 +101,11 @@
       "components": {
         "Mesh": {
           "castShadows": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/ghost.material",
           "mesh": "assets/character/mannequin.glb:mesh2",
           "movable": true,
@@ -135,6 +140,11 @@
       "components": {
         "Mesh": {
           "castShadows": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/ghost.material",
           "mesh": "assets/character/mannequin.glb:mesh3",
           "movable": true,
@@ -169,6 +179,11 @@
       "components": {
         "Mesh": {
           "castShadows": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/ghost.material",
           "mesh": "assets/character/mannequin.glb:mesh4",
           "movable": true,
@@ -203,6 +218,11 @@
       "components": {
         "Mesh": {
           "castShadows": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/ghost.material",
           "mesh": "assets/character/mannequin.glb:mesh5",
           "movable": true,
@@ -237,6 +257,11 @@
       "components": {
         "Mesh": {
           "castShadows": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/ghost.material",
           "mesh": "assets/character/mannequin.glb:mesh6",
           "movable": true,
@@ -271,6 +296,11 @@
       "components": {
         "Mesh": {
           "castShadows": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/ghost.material",
           "mesh": "assets/character/mannequin.glb:mesh7",
           "movable": true,
@@ -305,6 +335,11 @@
       "components": {
         "Mesh": {
           "castShadows": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/ghost.material",
           "mesh": "assets/character/mannequin.glb:mesh8",
           "movable": true,

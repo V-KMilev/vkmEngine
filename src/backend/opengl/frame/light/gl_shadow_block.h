@@ -56,30 +56,19 @@ struct alignas(16) Shadow2DGPU {
 };
 
 /**
- * @brief One cube shadow caster (std140) - a point light.
- *
- *   posRange : xyz = light world position, w = range, the faces' far plane
- *   params   : x = Light::SHADOW_BIAS and z = Light::SHADOW_NORMAL_BIAS, both in the cube's
- *              texels at the receiver; y = the faces' near plane
- */
-struct alignas(16) ShadowCubeGPU {
-    glm::vec4 posRange = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-    glm::vec4 params   = glm::vec4(0.0f, 0.0f, 0.0f, 0.0f);
-};
-
-/**
  * @brief The ShadowBlock UBO, as shaders/opengl/include/shadows.glsl reads it in std140.
  */
 struct alignas(16) ShadowUBOData {
-    glm::vec4     cascadeSplits = glm::vec4(0.0f);   ///< How far from the eye each cascade reaches.
-    int           csmBase       = -1;                ///< The first s2d slot of the sun's movers' tiles, one a cascade.
-    int           csmCount      = 0;                 ///< How many s2d slots from csmBase are the sun's.
-    int           layerCount    = 0;                 ///< How many of `layers` are read.
-    int           moverCount    = 0;                 ///< How many of the sun's s2d slots are read.
-    int           viewmodelSlot = -1;                ///< The s2d slot that a viewmodel reads in place of the movers' tiles, -1 for none.
-    Shadow2DGPU   layers[NUM_CASCADES]{};            ///< What is fixed under the sun, a layer a cascade.
-    Shadow2DGPU   s2d [SHADOW_TILES_2D]{};           ///< The sun's movers' tiles, the spots' and the viewmodel's; a light carries its slot in GpuLight.spot.w.
-    ShadowCubeGPU scube[MAX_SHADOW_CASTERS_CUBE]{};  ///< The point lights' cubes.
+    glm::vec4   cascadeSplits = glm::vec4(0.0f);  ///< How far from the eye each cascade reaches.
+    int         csmBase       = -1;               ///< The first s2d slot of the sun's movers' tiles, one a cascade.
+    int         csmCount      = 0;                ///< How many s2d slots from csmBase are the sun's.
+    int         layerCount    = 0;                ///< How many of `layers` are read.
+    int         moverCount    = 0;                ///< How many of the sun's s2d slots are read.
+    int         viewmodelSlot = -1;               ///< The s2d slot that a viewmodel reads in place of the movers' tiles, -1 for none.
+    int         openSky       = 0;                ///< 1 while `sky` is read.
+    Shadow2DGPU layers[NUM_CASCADES]{};           ///< What is fixed under the sun, a layer a cascade.
+    Shadow2DGPU s2d[SHADOW_TILES_2D]{};           ///< The sun's movers' tiles, the spots' and the viewmodel's; a light carries its slot in GpuLight.spot.w.
+    Shadow2DGPU sky{};                            ///< What is fixed as the sky sees it from straight above.
 };
 
 } // namespace Vkm::Engine

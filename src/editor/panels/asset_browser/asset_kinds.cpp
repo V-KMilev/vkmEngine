@@ -166,7 +166,7 @@ const char* textureBadge(const TileContext& tc, StorageIndex key) {
     // The colors of a data map look like a broken picture, so its tile says what it holds.
     const TextureAsset& texture = tc.ec.frame.resources.get(TextureHandle{key});
     if (texture.usage() == TextureUsage::Color) return nullptr;
-    if (texture.usage() == TextureUsage::Normal) return "Normal";
+    if (texture.usage() != TextureUsage::Data) return Reflect::enumName(texture.usage());
     const auto role = tc.roles.find(TextureHandle{key}.id());
     return role != tc.roles.end() ? role->second : "Data";
 }
@@ -178,6 +178,10 @@ struct KindOps {
             if (a.isHidden()) return;  // The editor's own helper assets.
             sink(AssetRow{h.key, a.name(), a.version()});
         });
+    }
+
+    static uint64_t revision(const ResourceManager& resources) {
+        return resources.revision<Asset>();
     }
 
     static DetailText detail(const ResourceManager& resources, StorageIndex key) {
@@ -204,6 +208,7 @@ constexpr BrowserKind kind(
         action,
         assign,
         &KindOps<Asset>::rows,
+        &KindOps<Asset>::revision,
         &KindOps<Asset>::detail,
         &KindOps<Asset>::find,
         badge
@@ -215,7 +220,7 @@ constexpr BrowserKind kind(
 const BrowserKind BROWSER_KINDS[] = {
     kind<MaterialAsset>(
         "Materials",
-        {"No materials yet", "New makes a blank one; From Folder builds one from a folder of maps."},
+        {"No materials yet", "New makes a blank one; From Folder builds one from each set of maps in a folder."},
         {"New", "Create a blank material and open it in a window of its own", Verb::NewMaterial},
         {"Assign to selected entity", "(select a mesh entity to assign)"}
     ),

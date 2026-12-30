@@ -20,7 +20,7 @@
 #include "core/frame/arrival/arrival_stages.h"
 #include "core/frame/arrival/render_readiness.h"
 #include "core/frame_work.h"
-#include "core/member_job.h"
+#include "core/frame_job.h"
 
 #include "gl_forward_programs.h"
 #include "pass/gl_frame_context.h"
@@ -30,6 +30,8 @@
 #include "asset/gl_spent_textures.h"
 #include "storage/light/gl_atmosphere.h"
 #include "frame/gl_camera.h"
+#include "frame/gl_weather.h"
+#include "frame/snow/gl_snow.h"
 #include "frame/gl_gpu_timer.h"
 #include "frame/gl_frame_times.h"
 #include "frame/gl_frame_reader.h"
@@ -50,6 +52,7 @@
 #include "offline/gl_capture_lighting.h"
 #include "offline/gl_fixed_world.h"
 #include "offline/capture/gl_caster_depth.h"
+#include "offline/capture/gl_capture_shadow.h"
 #include "offline/capture/gl_scene_capture.h"
 #include "gl_screen_triangle.h"
 #include "storage/light/gl_shadow_atlas.h"
@@ -80,7 +83,9 @@
 #include "pass/scene/gl_resolve_pass.h"
 #include "pass/scene/gl_shadow_pass.h"
 #include "pass/scene/gl_skybox_pass.h"
+#include "pass/scene/gl_under_glass_pass.h"
 #include "pass/scene/gl_water_pass.h"
+#include "pass/scene/gl_weather_pass.h"
 
 namespace Vkm::Platform {
     class WindowSurface;
@@ -116,7 +121,7 @@ class GLBackend : public RenderBackend {
          * A driver also counts the blocks that a stage never reads. The engine does not start on a GPU that allows fewer (init()), and a GPU test holds both numbers to the programs.
          */
         static constexpr uint32_t MOST_STAGE_STORAGE_BLOCKS   = 8;
-        static constexpr uint32_t MOST_PROGRAM_STORAGE_BLOCKS = 12;
+        static constexpr uint32_t MOST_PROGRAM_STORAGE_BLOCKS = 13;
 
     public:
         GLBackend();
@@ -155,15 +160,6 @@ class GLBackend : public RenderBackend {
         bool collectFrame(FramePixels& frame, bool wait) override;
 
         /**
-         * @brief The shadow plan the last frame that drew the world left.
-         *
-         * For tests.
-         *
-         * @return The backend's.
-         */
-        const GLShadowPlan& shadowPlan() const { return m_shadowPlan; }
-
-        /**
          * @brief The warming of the world drawn last.
          *
          * For tests.
@@ -180,6 +176,7 @@ class GLBackend : public RenderBackend {
          * @return The backend's.
          */
         const GLStandIns& standIns() const { return m_standIns; }
+        GLStandIns&       standIns()       { return m_standIns; }
 
         /**
          * @brief Every object's transform, as the last frame that read the world sent it.
@@ -226,7 +223,7 @@ class GLBackend : public RenderBackend {
         /// Whether no bake is under way or owed.
         bool bakesRest() const {
             return !m_sky.baking() && m_irradianceBaker.resting() && m_lightmapBaker.resting()
-                && m_probes.resting();
+                && m_probes.resting(m_irradiance.isReady() ? m_irradiance.lightId() : 0u);
         }
 
     protected:
@@ -278,7 +275,7 @@ class GLBackend : public RenderBackend {
             GLPass&     pass;
         };
 
-        static constexpr size_t PASS_COUNT    = 24;
+        static constexpr size_t PASS_COUNT    = 27;
         static constexpr size_t CHROME_PASSES = 3;  ///< The last passes: the UI, the splash and the loading screen.
 
         /// What a frame draws, decided before it draws (kindOf()).
@@ -297,6 +294,7 @@ class GLBackend : public RenderBackend {
             GLObjectBuffer&   objects;
             GLShadowPlan&     plan;
             GLLightmaps&      lightmaps;
+            ShownClouds       clouds;  ///< None over the stand-ins.
         };
 
     private:
@@ -323,18 +321,20 @@ class GLBackend : public RenderBackend {
          * The one place that does.
          *
          * @param view Carries the world epoch and the new world's objects.
-         * @param resources Carries the asset epoch.
          */
-        void onWorldReplaced(const RenderView& view, const ResourceManager& resources);
+        void onWorldReplaced(const RenderView& view);
 
         /**
          * @brief Moves a world that comes up behind the loading screen through the stages Uploads to Captures.
          *
-         * Nothing when no world comes up.
+         * As the last of them closes, it says in the log whether the graphics card ran out of memory. Nothing when no world comes up.
          *
          * @param view The frame's view, its assets synced and its sky followed. It lends the stages (RenderView::arrival).
          */
         void advance(const RenderView& view);
+
+        /// What is left of Stage::Objects: the draws up to @p mark that the copies of @p objects do not hold yet, and the room that the stream still takes.
+        uint32_t objectsLeft(const RenderObjects& objects, uint64_t mark) const;
 
         /// Whether the frame of @p view sends up the covered world (raiseWorld()): its stages have reached its objects and a camera gathered them.
         static bool raises(const RenderView& view);
@@ -494,6 +494,14 @@ class GLBackend : public RenderBackend {
         void beginProbes(const GLBakeFrame& frame);
 
         /**
+         * @brief The ambient light a capture begun now takes.
+         *
+         * @param view   Supplies the sky's strength.
+         * @param volume What lights the captured surfaces; null for the sky alone.
+         */
+        CaptureAmbient captureAmbient(const RenderView& view, const GLIrradianceVolume* volume) const;
+
+        /**
          * @brief Whether the irradiance volume has a bake under way or to begin.
          *
          * With @p covered, only what the world coming up is owed.
@@ -545,6 +553,16 @@ class GLBackend : public RenderBackend {
          * @return The objects drawn.
          */
         uint64_t warmingRun(uint64_t most);
+
+        /// The next piece, in tiles, of the ground under the snow (GLSnow::next()).
+        std::optional<FrameJob::Piece> snowNext();
+
+        /**
+         * @brief Works out that piece of at most @p most tiles.
+         *
+         * @return The tiles done.
+         */
+        uint64_t snowRun(uint64_t most);
 
         /// The irradiance volume's next piece (GLIrradianceBaker::next()).
         std::optional<FrameJob::Piece> volumeNext();
@@ -626,9 +644,7 @@ class GLBackend : public RenderBackend {
         GLLoadingPass m_loadingPass{m_uiPass};
         ChromeBuilt   m_chromeBuilt;
 
-        // What the GPU caches were built against (onWorldReplaced()).
-        uint64_t m_assetEpoch = 0;
-        uint64_t m_worldEpoch = 0;
+        uint64_t m_worldEpoch = 0;  ///< Of the world that the GPU caches were built for (onWorldReplaced()).
 
         GLInstanceBatcher m_opaqueBatcher;
         GLOcclusionCull   m_occlusion;  ///< Culls m_opaqueBatcher on the GPU when the settings ask.
@@ -642,6 +658,7 @@ class GLBackend : public RenderBackend {
         GLTarget m_scratch{GLTarget::Layout::Color};  ///< GLFrameContext::scratch, allocated by its first user.
 
         GLCamera      m_camera;
+        GLWeather     m_weather;
         GLLights      m_lights;
 
         GLShadowAtlas m_shadowAtlas;
@@ -656,6 +673,8 @@ class GLBackend : public RenderBackend {
         Vkm::OpenGL::Shader m_skyProgram{"scene/skybox"};
         GLCasterDepth       m_casterDepth{m_shadowPrograms};
         GLSceneCapture      m_sceneCapture;
+        GLCaptureShadow     m_volumeShadow{m_casterDepth};  ///< What lights the irradiance volume's captures.
+        GLCaptureShadow     m_probeShadow{m_casterDepth};   ///< What lights the reflection probes'.
         GLCubeConvolver     m_cubeConvolver;
 
         GLIBL         m_ibl;
@@ -664,14 +683,15 @@ class GLBackend : public RenderBackend {
         GLClusterGrid m_clusterGrid;                           ///< The Forward+ grid: which lights and probes reach each cluster, filled by compute.
 
         GLWater            m_water;            ///< Its block, bodies, swell, ripples, shore and grids.
+        GLSnow             m_snow;             ///< Its map and grids, where it lies deep.
         GLLightmaps        m_lightmaps;        ///< The fixed lights' shadows on fixed meshes.
         GLIrradianceVolume m_irradiance;       ///< Baked SH irradiance (GI).
         GLIrradianceBaker  m_irradianceBaker;  ///< Its bake and relight.
         GLLightmapBaker    m_lightmapBaker{m_casterDepth, m_lightmaps};  ///< Fills m_lightmaps when the fixed world changes.
         GLFixedWorld       m_fixedWorld;       ///< The fixed meshes in each bake's region.
 
-        GLProbeManager m_probes{m_sceneCapture, m_cubeConvolver, m_ibl, m_spent};  ///< Reflection-probe arrays, their bake and UBO.
-        GLFrameReader  m_frameReader;                                              ///< Frames read back for screenshots.
+        GLProbeManager m_probes{m_sceneCapture, m_probeShadow, m_cubeConvolver, m_ibl, m_spent};  ///< Reflection-probe arrays, their bake and UBO.
+        GLFrameReader  m_frameReader;                                                             ///< Frames read back for screenshots.
 
         FrameKind m_kind   = FrameKind::Empty;  ///< The last frame's; Empty again once its world is replaced.
         bool      m_raises = false;             ///< Whether the last frame raised a world (raises()).
@@ -697,28 +717,18 @@ class GLBackend : public RenderBackend {
         bool m_checksSlow    = false;  ///< A program check took longer than a frame's whole work: the driver builds programs on demand.
 
         // The jobs that work ahead of need, and their lanes. Each lane's GPU work has a GPU clock of its own.
-        FrameWork*           m_work      = nullptr;  ///< The last frame's work (RenderView::work), for a preview asked after it.
-        const RenderView*    m_lent      = nullptr;  ///< The frame's view, lent to the programs' and m_lane's jobs.
-        GLNamedImage*        m_image     = nullptr;  ///< The one imagesNext() named a piece of.
-        const GLBakeFrame*   m_bakeFrame = nullptr;  ///< The frame the bakes' jobs take their pieces in (runBakes()).
-        MemberJob<GLBackend> m_programsJob{*this, &GLBackend::programsNext, &GLBackend::programsRun};
-        MemberJob<GLBackend> m_imagesJob{*this, &GLBackend::imagesNext, &GLBackend::imagesRun};
-        MemberJob<GLBackend> m_standInsJob{*this, &GLBackend::standInsNext, &GLBackend::standInsRun};
-        MemberJob<GLBackend> m_warmingJob{*this, &GLBackend::warmingNext, &GLBackend::warmingRun};
-        MemberJob<GLBackend> m_objectsJob{*this, &GLBackend::objectsNext, &GLBackend::objectsRun};
-        MemberJob<GLBackend> m_columnsJob{*this, &GLBackend::columnsNext, &GLBackend::columnsRun};
-        MemberJob<GLBackend> m_placesJob{*this, &GLBackend::placesNext, &GLBackend::placesRun};
-        MemberJob<GLBackend> m_volumeJob{*this, &GLBackend::volumeNext, &GLBackend::volumeRun};
-        MemberJob<GLBackend> m_lightmapsJob{*this, &GLBackend::lightmapsNext, &GLBackend::lightmapsRun};
-        MemberJob<GLBackend> m_probesJob{*this, &GLBackend::probesNext, &GLBackend::probesRun};
-        FrameLane            m_programLane;               ///< Runs m_programsJob.
-        FrameLane            m_imageLane;                 ///< Runs m_imagesJob.
-        GLGpuTimer           m_assetTimer;
-        FrameLane            m_assetLane{&m_assetTimer};  ///< The mirror's jobs, Uploads and Fills, after m_spent.
-        GLGpuTimer           m_gpuTimer;
-        FrameLane            m_lane{&m_gpuTimer};         ///< The columns', the sky's, the stand-ins' and a covered world's.
-        GLGpuTimer           m_bakeTimer;
-        FrameLane            m_bakeLane{&m_bakeTimer};    ///< The captures': Volume, Lightmaps and Probes.
+        FrameWork*         m_work      = nullptr;  ///< The last frame's work (RenderView::work), for a preview asked after it.
+        const RenderView*  m_lent      = nullptr;  ///< The frame's view, lent to the programs' and m_lane's jobs.
+        GLNamedImage*      m_image     = nullptr;  ///< The one imagesNext() named a piece of.
+        const GLBakeFrame* m_bakeFrame = nullptr;  ///< The frame the bakes' jobs take their pieces in (runBakes()).
+        FrameLane          m_programLane;               ///< The programs' job alone.
+        FrameLane          m_imageLane;                 ///< The images' job alone.
+        GLGpuTimer         m_assetTimer;
+        FrameLane          m_assetLane{&m_assetTimer};  ///< The mirror's jobs, Uploads and Fills, after m_spent.
+        GLGpuTimer         m_gpuTimer;
+        FrameLane          m_lane{&m_gpuTimer};         ///< The columns', the sky's, the snow's, the stand-ins' and a covered world's.
+        GLGpuTimer         m_bakeTimer;
+        FrameLane          m_bakeLane{&m_bakeTimer};    ///< The captures': Volume, Lightmaps and Probes.
 
         // The world's passes, after what they borrow. m_passes holds their order (docs/render/inside.md, "The passes").
         GLDepthPrepass   m_depthPrepass;
@@ -730,10 +740,13 @@ class GLBackend : public RenderBackend {
         GLAtmospherePass m_atmospherePass;
         GLWaterPass      m_waterPass;
         GLSkyboxPass     m_skyboxPass{m_skyProgram};
-        GLForwardPass    m_forwardPass{m_forwardPrograms};
+        GLForwardPass    m_forwardPass{GLForwardPass::Buckets::Solid, m_forwardPrograms};
+        GLForwardPass    m_transparentPass{GLForwardPass::Buckets::Transparent, m_forwardPrograms};
         GLOutlinePass    m_outlinePass;
         GLResolvePass    m_resolveColorPass{GLResolvePass::Scope::Color};
         GLParticlePass   m_particlePass;
+        GLWeatherPass    m_weatherPass;
+        GLUnderGlassPass m_underGlassPass{m_particlePass, m_depthPrepass};
         GLReflectionPass m_reflectionPass;
         GLDecalPass      m_decalPass;
         GLExposurePass   m_exposurePass;  ///< Auto-exposure: a pass measures; the stops are read as a frame begins.

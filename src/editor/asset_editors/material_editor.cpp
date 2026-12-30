@@ -101,7 +101,7 @@ constexpr Feature FEATURES[] = {
             m.transmissionTexture = {};
         },
         [](Rows<MaterialAsset>& rows) {
-            rows.slider<&MaterialAsset::transmission>();
+            rows.row<&MaterialAsset::transmission>();
             const MaterialAsset& mat = rows.value();
             if (mat.transmission > 0.0f && mat.type != MaterialType::Transparent) {
                 rows.note(Note::Warning, "Its type is not Transparent: nothing shows through it.");
@@ -124,8 +124,8 @@ constexpr Feature FEATURES[] = {
             m.clearcoatTexture   = {};
         },
         [](Rows<MaterialAsset>& rows) {
-            rows.slider<&MaterialAsset::clearcoat>();
-            rows.slider<&MaterialAsset::clearcoatRoughness>();
+            rows.row<&MaterialAsset::clearcoat>();
+            rows.row<&MaterialAsset::clearcoatRoughness>();
         },
         &MaterialAsset::clearcoatTexture,
     },
@@ -138,7 +138,7 @@ constexpr Feature FEATURES[] = {
             m.subsurfaceColor = glm::vec3(1.0f);
         },
         [](Rows<MaterialAsset>& rows) {
-            rows.slider<&MaterialAsset::subsurface>();
+            rows.row<&MaterialAsset::subsurface>();
             rows.row<&MaterialAsset::subsurfaceColor>();
         },
     },
@@ -154,8 +154,15 @@ constexpr Feature FEATURES[] = {
         },
         [](Rows<MaterialAsset>& rows) {
             rows.row<&MaterialAsset::sheenColor>();
-            rows.slider<&MaterialAsset::sheenRoughness>();
+            rows.row<&MaterialAsset::sheenRoughness>();
         },
+    },
+    {
+        "Sway",
+        "The wind bends it: grass, leaves, branches and trunks",
+        [](const MaterialAsset& m) { return m.sway > 0.0f; },
+        [](MaterialAsset& m) { m.sway = 0.0f; },
+        [](Rows<MaterialAsset>& rows) { rows.slider<&MaterialAsset::sway>("%.3f"); },
     },
 };
 
@@ -341,7 +348,7 @@ void MaterialEditor::drawSurface(Rows<MaterialAsset>& rows) {
         const bool retyped = rows.row<&MaterialAsset::type>();
         if (retyped && mat.type == MaterialType::AlphaMask && mat.alphaCutoff <= 0.0f) mat.alphaCutoff = 0.5f;
         rows.row<&MaterialAsset::doubleSided>();
-        if (mat.type == MaterialType::AlphaMask) rows.slider<&MaterialAsset::alphaCutoff>();
+        if (mat.type == MaterialType::AlphaMask) rows.row<&MaterialAsset::alphaCutoff>();
         rows.row<&MaterialAsset::ior>();
     }
     endComponentCard();

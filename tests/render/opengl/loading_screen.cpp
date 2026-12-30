@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <string>
 #include <utility>
@@ -80,25 +81,7 @@ Project named(const std::string& name) {
 
 } // namespace
 
-TEST("the engine's loading screen draws in a game as it did: its mark in its glow, the game's name and the three steps, the one at work with its share") {
-    openProject();
-    Arriving arrival;
-    const Picture shown = covered(arrival, named("Yard"));
-    REQUIRE(!shown.rgb.empty());
-    matchesReference(shown, "loading_game", arrival.screen.device());
-}
-
-TEST("the engine's loading screen draws in an editor's view as it did: the same screen, laid out in the view alone") {
-    openProject();
-    Arriving arrival;
-    arrival.screen.chrome().viewport = {WIDTH / 8, HEIGHT / 8, WIDTH * 3 / 4, HEIGHT * 3 / 4};
-    const Picture shown = covered(arrival, named("Yard"));
-    REQUIRE(shown.width == WIDTH * 3 / 4);
-    REQUIRE(shown.height == HEIGHT * 3 / 4);
-    matchesReference(inWindow(shown, WIDTH / 8, HEIGHT / 8), "loading_view", arrival.screen.device());
-}
-
-TEST("a game's loading screen draws as it did: its picture fills the screen, cropped to its shape, and the steps stand at its foot") {
+TEST("the loading screen draws as it did: the engine's own, in a game and in an editor's view, and a game's picture") {
     // Four by three, so a wide screen crops its top and its foot; bands of color, so a crop or a stretch shows.
     const std::filesystem::path root = openCookingProject();
     constexpr int WIDE = 160, TALL = 120;
@@ -114,12 +97,27 @@ TEST("a game's loading screen draws as it did: its picture fills the screen, cro
     writeImage(root / "loading/square.png", WIDE, TALL, 4, texels);
     REQUIRE(Cook::cookAsset(AssetFolder::project(), AssetType::Texture, "loading/square.png", TextureUse{}));
 
-    Project game = named("Yard");
-    game.loading.picture = "loading/square.png";
-    Arriving arrival;
-    const Picture shown = covered(arrival, game);
-    REQUIRE(!shown.rgb.empty());
-    matchesReference(shown, "loading_picture", arrival.screen.device());
+    struct Row {
+        const char* reference;
+        const char* picture;
+        bool        inView;
+    };
+    constexpr Row ROWS[] = {
+        {"loading_game", "", false},
+        {"loading_view", "", true},
+        {"loading_picture", "loading/square.png", false}
+    };
+    for (const auto& [reference, picture, inView] : ROWS) {
+        std::printf("  %s\n", reference);
+        Arriving arrival;
+        if (inView) arrival.screen.chrome().viewport = {WIDTH / 8, HEIGHT / 8, WIDTH * 3 / 4, HEIGHT * 3 / 4};
+        Project game = named("Yard");
+        game.loading.picture = picture;
+        const Picture shown = covered(arrival, game);
+        REQUIRE(shown.width == (inView ? WIDTH * 3 / 4 : WIDTH));
+        REQUIRE(shown.height == (inView ? HEIGHT * 3 / 4 : HEIGHT));
+        matchesReference(inView ? inWindow(shown, WIDTH / 8, HEIGHT / 8) : shown, reference, arrival.screen.device());
+    }
 }
 
 TEST("a cover that shows another picture than the last begins as the shade, fades that picture in once it is up, and keeps no other") {

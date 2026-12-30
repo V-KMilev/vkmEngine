@@ -7,15 +7,30 @@
 #include <glm/glm.hpp>
 #include <imgui.h>
 
+#include "base/math/aabb.h"
+#include "core/frame/visibility.h"
 #include "ecs/component/light/irradiance_volume.h"
 #include "ecs/component/light/light.h"
 #include "ecs/component/light/reflection_probe.h"
+#include "ecs/hierarchy_operations.h"
 #include "ecs/settings/environment.h"
 #include "ui/widgets/cards.h"
 #include "entity_labels.h"
 #include "ecs/scene.h"
 
 namespace Vkm::Engine {
+
+namespace {
+
+void noteMovable(const CardContext& card, const glm::vec3& halfExtents) {
+    if (!card.ec.frame.visibility) return;
+    const glm::vec3 center = HierarchyOperations::computeWorldMatrix(card.scene(), card.id)[3];
+    const size_t movable   = card.ec.frame.visibility->objects.leftOutIn({center - halfExtents, center + halfExtents});
+    if (movable == 0) return;
+    cardNote(Note::Info, "It leaves out what may move: %zu of the meshes in its box. For a wall, a floor or furniture, turn Movable off (Mesh > More).", movable);
+}
+
+} // namespace
 
 CardInfo cardInfo(Tag<Light>) {
     return {"Light", AddSection::Light, "A sun, a lamp or a spot", EditorIcon::LightPoint};
@@ -50,7 +65,7 @@ void drawCard(Rows<Light>& c, CardContext& card) {
         // Also for a light without shadows, because the size of the source sets the size of the highlight too.
         if (sun) c.angle<&Light::sourceRadius>("%.2f deg");
         else     c.row<&Light::sourceRadius>("%.3f m");
-        if (!sun) c.slider<&Light::flicker>();
+        if (!sun) c.row<&Light::flicker>();
         c.row<&Light::inCaptures>();
     });
 }
@@ -59,9 +74,10 @@ CardInfo cardInfo(Tag<ReflectionProbe>) {
     return {"Reflection Probe", AddSection::Light, "What shiny things nearby reflect", EditorIcon::Probe};
 }
 
-void drawCard(Rows<ReflectionProbe>& c, CardContext&) {
+void drawCard(Rows<ReflectionProbe>& c, CardContext& card) {
     c.row<&ReflectionProbe::halfExtents>("%.1f m");
-    c.slider<&ReflectionProbe::falloff>();
+    c.row<&ReflectionProbe::falloff>();
+    noteMovable(card, c.value().halfExtents);
 }
 
 CardInfo cardInfo(Tag<IrradianceVolume>) {
@@ -91,6 +107,7 @@ void drawCard(Rows<IrradianceVolume>& c, CardContext& card) {
             IrradianceVolume::MAX_RESOLUTION
         );
     }
+    noteMovable(card, v.halfExtents);
 
     const EntityId lit = findIrradianceVolume(card.scene());
     if (lit && lit != card.id) {

@@ -39,6 +39,7 @@
     0.7,
     0.25
   ],
+  "sway": 0.04,
   "textures": {
     "albedo": "assets/models/tree_small_02/tree_small_02_leaves.png"
   },

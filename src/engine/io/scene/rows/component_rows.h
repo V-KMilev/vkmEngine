@@ -20,6 +20,8 @@
 #include "io/json/reflect_json.h"
 #include "io/scene/asset_refs.h"
 #include "io/scene/component_serializer.h"
+#include "io/scene/entity_places.h"
+#include "io/scene/held_json.h"
 #include "resource/resource_manager.h"
 
 namespace Vkm::Engine::ComponentSerializer {
@@ -34,7 +36,10 @@ struct RowNames {
         return ref ? namer.assets.get(ref).name() : ref.missingName.str();
     }
 
-    nlohmann::json entityToJson(EntityId entity) const { return namer.entities(entity); }
+    nlohmann::json entityToJson(EntityId entity) const {
+        const uint32_t number = namer.entities(entity);
+        return namer.overrides ? Engine::entityToJson(number) : nlohmann::json(number);
+    }
 };
 
 // A texture that is loaded after its whole component is read, because other fields can decide how it is read (textureUseOf).
@@ -66,6 +71,9 @@ struct RowLookup {
     void entityFromJson(const nlohmann::json& j, EntityId& entity) const {
         entity = resolver.entities(jsonToNumber<uint32_t>(j));
     }
+
+    // Said once for the whole file (SceneSerializer::UnreadKeys).
+    void unknownName(const char*, const std::string&) const {}
 };
 
 struct NameGathering {
@@ -83,6 +91,8 @@ struct NameGathering {
     }
 
     void entityFromJson(const nlohmann::json&, EntityId&) const {}
+
+    void unknownName(const char*, const std::string&) const {}
 };
 
 template <typename T>
@@ -92,14 +102,14 @@ inline constexpr bool WRITES_ITSELF = std::is_same_v<T, ScriptComponent>;  ///< 
 
 template <typename T>
 nlohmann::json save(const T& value, const Namer& namer) {
-    if constexpr (Detail::WRITES_ITSELF<T>) return save(value, namer.assets);
+    if constexpr (Detail::WRITES_ITSELF<T>) return save(value, namer);
     else                                    return ReflectJson::saveFields(value, Detail::RowNames{namer});
 }
 
 template <typename T>
 void load(const nlohmann::json& json, T& value, const Resolver& resolver) {
     if constexpr (Detail::WRITES_ITSELF<T>) {
-        load(json, value, resolver.assets);
+        load(json, value, resolver);
     } else {
         std::vector<Detail::PendingTexture> textures;
         const Detail::RowLookup lookup{resolver, textures};
@@ -151,8 +161,13 @@ void loadInto(
 }
 
 template <typename T>
-nlohmann::json saveShape(const Namer& namer) {
-    return save(ReflectJson::shapeOf<T>(), namer);
+nlohmann::json shape() {
+    const ResourceManager noAssets;
+    EntityPlaces          noEntities;
+    const EntityNamer     name(noEntities);
+    const Namer           namer{noAssets, name, true};
+    if constexpr (Detail::WRITES_ITSELF<T>) return save(T{}, namer);
+    else                                    return ReflectJson::shapeOf<T>(Detail::RowNames{namer});
 }
 
 template <typename T>
@@ -194,7 +209,7 @@ void addMissingNames(
     template void assetNames<Type>(const nlohmann::json&, AssetNames&);                                     \
     template void saveFrom<Type>(const Scene&, EntityId, const char*, nlohmann::json&, const Namer&);       \
     template void loadInto<Type>(const nlohmann::json&, const char*, Scene&, EntityId, const Resolver&);    \
-    template nlohmann::json saveShape<Type>(const Namer&);                                                  \
+    template nlohmann::json shape<Type>();                                                                  \
     template void addAssetRefs<Type>(const Scene&, EntityId, SceneAssets::EntityAssetRefs&);                \
     template void addMissingNames<Type>(const Scene&, EntityId, const char*, std::vector<std::pair<const char*, std::string>>&);
 

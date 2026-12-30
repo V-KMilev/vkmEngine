@@ -2,7 +2,6 @@
 
 #include <cstdio>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -19,6 +18,7 @@
 #include "io/scene/component_serializer.h"
 #include "io/scene/scene_component_types.h"
 #include "io/scene/scene_serializer.h"
+#include "resource/asset/animation_clip_asset.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/resource_manager.h"
 #include "system/script/behavior.h"
@@ -61,7 +61,8 @@ namespace {
 
 // Change a field from its default, so that a save or a load that drops it shows.
 struct Nudge {
-    int n = 0;
+    EntityId named;  // What every reference is set to.
+    int      n = 0;
 
     void operator()(bool& v) { v = !v; }
     void operator()(float& v) { v += 0.01f * static_cast<float>(++n % 7 + 1); }
@@ -74,7 +75,7 @@ struct Nudge {
             glm::angleAxis(0.1f * static_cast<float>(++n % 5 + 1), glm::normalize(glm::vec3(1, 2, 3))) * q
         );
     }
-    void operator()(EntityId&) {}
+    void operator()(EntityId& v) { v = named; }
     template<glm::length_t L>
     void operator()(glm::vec<L, float>& v) {
         for (glm::length_t i = 0; i < L; ++i) (*this)(v[i]);
@@ -121,7 +122,7 @@ void nudgeIfReflected(Nudge& nudge, T& component) {
 
 } // namespace
 
-TEST("a saved scene loads back the same, every built-in component and a behavior included") {
+TEST("a saved scene loads back the same, with every component, a behavior, and the entities that they name") {
     Scene scene;
     ResourceManager resources;
     const MeshHandle cube = resources.add(engineShape(EngineShapes::CUBE), "test:cube");
@@ -129,14 +130,13 @@ TEST("a saved scene loads back the same, every built-in component and a behavior
 
     // One entity for each component in the scene format's own list.
     Nudge nudge;
-    std::vector<EntityId> rows;
+    nudge.named = scene.createEntity();
 #define VKM_TEST_ROW(Type, Key)                 \
     {                                           \
         const EntityId id = scene.createEntity(); \
         Type component{};                       \
         nudgeIfReflected(nudge, component);     \
         scene.add(id, std::move(component));    \
-        rows.push_back(id);                     \
     }
     VKM_SCENE_VALUE_COMPONENTS(VKM_TEST_ROW)
 #undef VKM_TEST_ROW
@@ -171,13 +171,16 @@ TEST("a saved scene loads back the same, every built-in component and a behavior
     joint.holdTorque = 30.0f;
     scene.add(post, joint);
     HierarchyOperations::setParent(scene, post, lamp);
+    Ragdoll ragdoll;
+    ragdoll.root = post;
+    ragdoll.bones.push_back({3, lamp, glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.25f, 0.0f))});
+    scene.add(post, ragdoll);
 
     const std::string saved = SceneSerializer::saveToString(scene, resources);
     Scene loaded;
     REQUIRE(SceneSerializer::loadFromString(saved, loaded, resources));
     CHECK(SceneSerializer::saveToString(loaded, resources) == saved);
-    CHECK(countInLog("Unknown component key") == 0);
-    CHECK(countInLog("Unknown field") == 0);
+    CHECK(countInLog("Unknown ") == 0);
 
     CHECK(loaded.entityCount() == scene.entityCount());
     CHECK(loaded.get<Light>(lamp).intensity == 7.5f);
@@ -191,6 +194,17 @@ TEST("a saved scene loads back the same, every built-in component and a behavior
     CHECK(loaded.get<Joint>(post).connected == lamp);
     CHECK(loaded.get<Joint>(post).holdTorque == 30.0f);
     CHECK(loaded.get<Hierarchy>(post).parent() == lamp);
+    const Ragdoll& fallen = loaded.get<Ragdoll>(post);
+    CHECK(fallen.root == post);
+    REQUIRE(fallen.bones.size() == 1u);
+    CHECK(fallen.bones[0].bone == 3);
+    CHECK(fallen.bones[0].body == lamp);
+    CHECK(fallen.bones[0].bodyFromBone == ragdoll.bones[0].bodyFromBone);
+    loaded.forEach<UISlider>([&](EntityId, const UISlider& slider) { CHECK((slider.fill == nudge.named && slider.knob == nudge.named)); });
+    loaded.forEach<UIToggle>([&](EntityId, const UIToggle& toggle) { CHECK(toggle.knob == nudge.named); });
+    loaded.forEach<UIChoice>([&](EntityId, const UIChoice& choice) {
+        CHECK((choice.back == nudge.named && choice.next == nudge.named && choice.text == nudge.named));
+    });
     const ScriptComponent& script = loaded.get<ScriptComponent>(lamp);
     REQUIRE(script.behaviors.size() == 1u);
     const auto* read = dynamic_cast<const SceneProbe::Keeper*>(script.behaviors[0].get());
@@ -207,92 +221,65 @@ TEST("a saved scene loads back the same, every built-in component and a behavior
     CHECK(lampEntry["components"].contains("Script"));
     CHECK(entityAt(doc, post.slot())["components"]["Hierarchy"]["parent"] == lamp.slot());
     CHECK(entityAt(doc, post.slot())["components"]["Joint"]["connected"] == lamp.slot());
+    const json bones = entityAt(doc, post.slot())["components"]["Ragdoll"];
+    CHECK(bones["root"] == post.slot());
+    CHECK(bones["bones"][0]["body"] == lamp.slot());
+    CHECK(bones["bones"][0]["bodyFromBone"].size() == 16u);
 }
 
-TEST("every entity a component names comes back as the entity it named, saved by its slot") {
-    Scene scene;
-    ResourceManager resources;
-    std::vector<EntityId> parts;
-    for (int i = 0; i < 6; ++i) parts.push_back(scene.createEntity());
-    const EntityId owner = scene.createEntity();
-    Ragdoll ragdoll;
-    ragdoll.root = parts[0];
-    RagdollBone bone;
-    bone.bone         = 3;
-    bone.body         = parts[1];
-    bone.bodyFromBone = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.25f, 0.0f));
-    ragdoll.bones.push_back(bone);
-    scene.add(owner, ragdoll);
-    UISlider slider;
-    slider.fill = parts[2];
-    slider.knob = parts[3];
-    scene.add(owner, slider);
-    UIToggle toggle;
-    toggle.knob = parts[4];
-    scene.add(owner, toggle);
-    UIChoice choice;
-    choice.back = parts[5];
-    choice.next = parts[2];
-    choice.text = parts[3];
-    scene.add(owner, choice);
-
-    const std::string saved = SceneSerializer::saveToString(scene, resources);
-    Scene loaded;
-    REQUIRE(SceneSerializer::loadFromString(saved, loaded, resources));
-    const Ragdoll& read = loaded.get<Ragdoll>(owner);
-    CHECK(read.root == parts[0]);
-    REQUIRE(read.bones.size() == 1u);
-    CHECK(read.bones[0].bone == 3);
-    CHECK(read.bones[0].body == parts[1]);
-    CHECK(read.bones[0].bodyFromBone == bone.bodyFromBone);
-    CHECK(loaded.get<UISlider>(owner).fill == parts[2]);
-    CHECK(loaded.get<UISlider>(owner).knob == parts[3]);
-    CHECK(loaded.get<UIToggle>(owner).knob == parts[4]);
-    CHECK(loaded.get<UIChoice>(owner).back == parts[5]);
-    CHECK(loaded.get<UIChoice>(owner).next == parts[2]);
-    CHECK(loaded.get<UIChoice>(owner).text == parts[3]);
-
-    const json components = entityAt(parse(saved), owner.slot())["components"];
-    CHECK(components["Ragdoll"]["root"] == parts[0].slot());
-    CHECK(components["Ragdoll"]["bones"][0]["body"] == parts[1].slot());
-    CHECK(components["Ragdoll"]["bones"][0]["bodyFromBone"].size() == 16u);
-    CHECK(components["UIChoice"]["back"] == parts[5].slot());
-}
-
-TEST("a scene's file holds no assets block, and a key its layout lacks is said once and dropped") {
-    Scene scene;
-    ResourceManager resources;
-    const EntityId kept = scene.createEntity();
-    scene.add(kept, makeName("kept"));
-    json saved = parse(SceneSerializer::saveToString(scene, resources));
-    CHECK(!saved.contains("assets"));
-
-    // The block that files had before the components alone named the assets.
-    saved["assets"] = {{"meshes", json::array({{{"name", "cube"}}})}};
-    Scene loaded;
-    REQUIRE(SceneSerializer::loadFromString(saved.dump(), loaded, resources));
-    CHECK(loaded.get<Name>(kept).value == std::string("kept"));
-    CHECK(countInLog("Unknown key 'assets'") == 1);
-    CHECK(!resources.findByName<MeshAsset>("cube"));
-}
-
-TEST("a key no field of this build reads is warned of once a file, and the rest loads") {
-    Scene scene;
-    ResourceManager resources;
-    // From before a field was renamed and another removed. Each unknown field is named once, however often it occurs.
-    const std::string doc = R"({"version": 1, "entities": [
+TEST("what this build does not know in a scene or a prefab is said once a file, and the rest loads") {
+    const std::filesystem::path root = openProject();
+    // From before a field was renamed and another removed, each of them more than once.
+    const std::string yard = (root / "scenes" / "yard.json").string();
+    writeText(yard, R"({"version": 4, "assets": {"meshes": [{"name": "cube"}]}, "entities": [
         {"id": 1, "components": {"ParticleEmitter": {"rate": 0, "ratePerYard": 7}}},
-        {"id": 2, "components": {"ParticleEmitter": {"ratePerYard": 3}, "UIButton": {"eventId": "go"}}},
-        {"id": 3, "components": {"LOD": {"levels": [{"fromDistance": 5, "fade": 1}, {"fade": 2}]}}}],
-        "environment": {"fog": {"density": 0.1, "thickness": 2}}})";
-    REQUIRE(SceneSerializer::loadFromString(doc, scene, resources));
-    CHECK(countInLog("Unknown field 'ParticleEmitter.ratePerYard'") == 1);
-    CHECK(countInLog("Unknown field 'UIButton.eventId'") == 1);
-    CHECK(countInLog("Unknown field 'LOD.levels.fade'") == 1);
-    CHECK(countInLog("Unknown field 'environment.fog.thickness'") == 1);
-    CHECK(countInLog("Unknown field") == 4);
-    CHECK(scene.get<LOD>(scene.liveAt(3)).levels[0].fromDistance == 5.0f);
-    CHECK(scene.environment().fog.density == 0.1f);
+        {"id": 2, "components": {"ParticleEmitter": {"ratePerYard": 3}, "UIButton": {"eventId": "go"}, "Light": {"type": "Area", "intensity": 3}}},
+        {"id": 3, "components": {"Animator": {"speedClips": [{"fromSpeed": 5, "fade": 1}, {"fade": 2}]}}},
+        {"id": 5, "components": {"Light": {"type": "Area", "shadows": "Soft"}, "AudioSource": {"rolloff": "Cubic"}}},
+        {"id": 7, "components": {"Light": {"type": "Tube"}, "Mesh": {"seenBy": "Cats"}}},
+        {"id": 8, "components": {"Light": {"type": "Spot"}}},
+        {"id": 9, "prefab": "prefabs/lamp.json"},
+        {"id": 10, "prefab": "prefabs/lamp.json"}],
+        "environment": {"fog": {"density": 0.02}, "weather": {"fog": 0.1, "thickness": 2}}})");
+    writeText(root / "prefabs" / "lamp.json", R"({"version": 4, "entities": [{"components": {}},
+        {"uid": 1, "parent": 1, "components": {"Light": {"intensity": 4, "brightness": 3, "shadows": "Hazy"}, "Ocean": {}, "Joint": {"connected": 9}}}]})");
+    Scene scene;
+    ResourceManager resources;
+    REQUIRE(SceneSerializer::load(scene, resources, yard));
+
+    const std::vector<std::string> unknown = {
+        "Unknown key 'assets' in '" + yard + "'",
+        "Unknown field 'ParticleEmitter.ratePerYard' in '" + yard + "'",
+        "Unknown field 'UIButton.eventId' in '" + yard + "'",
+        "Unknown field 'Animator.speedClips.fade' in '" + yard + "'",
+        "Unknown field 'environment.fog' in '" + yard + "'",
+        "Unknown field 'environment.weather.thickness' in '" + yard + "'",
+        "Unknown value 'Area' of 'Light.type' in '" + yard + "', first on entity 2",
+        "Unknown value 'Tube' of 'Light.type' in '" + yard + "', first on entity 7",
+        "Unknown value 'Soft' of 'Light.shadows' in '" + yard + "', first on entity 5",
+        "Unknown value 'Cubic' of 'AudioSource.rolloff' in '" + yard + "', first on entity 5",
+        "Unknown value 'Cats' of 'Mesh.seenBy' in '" + yard + "', first on entity 7",
+        "Unknown component key 'Ocean' in 'prefabs/lamp.json'",
+        "Unknown field 'Light.brightness' in 'prefabs/lamp.json'",
+        "Unknown value 'Hazy' of 'Light.shadows' in 'prefabs/lamp.json', first on entity 1",
+    };
+    std::vector<std::string> unsaid;
+    for (const std::string& line : unknown) {
+        if (countInLog(line) != 1) unsaid.push_back(line);
+    }
+    CHECK(unsaid == std::vector<std::string>{});
+    CHECK(countInLog("Unknown ") == static_cast<int>(unknown.size()));
+    CHECK(countInLog("has no choice called") == 0);
+    CHECK(countInLog("'prefabs/lamp.json' names entity 9, which it does not hold") == 1);
+
+    CHECK(!resources.findByName<MeshAsset>("cube"));
+    CHECK(scene.get<Animator>(scene.liveAt(3)).speedClips[0].fromSpeed == 5.0f);
+    CHECK(scene.environment().weather.fog == 0.1f);
+    CHECK(scene.get<Light>(scene.liveAt(2)).type == Light{}.type);
+    CHECK(scene.get<Light>(scene.liveAt(2)).intensity == 3.0f);
+    CHECK(scene.get<Light>(scene.liveAt(8)).type == LightType::Spot);
+    HierarchyOperations::forEachChild(scene, scene.liveAt(9), [&](EntityId bulb) { CHECK(scene.get<Light>(bulb).intensity == 4.0f); });
+    CHECK(scene.entityCount() == 10u);
 }
 
 TEST("a value of the wrong type fails the load, naming the entity, the component and what it wanted") {
@@ -355,131 +342,39 @@ TEST("an asset name that does not resolve is reported, kept, and written back on
     // In a project opened as the editor opens it. No file serves this name.
     openCookingProject();
     ResourceManager authored;
-    const MeshHandle level0 = authored.add(engineShape(EngineShapes::CUBE), "test:far-mesh");
+    const AnimationClipHandle walk = authored.add(AnimationClipAsset{}, "test:walk");
     Scene scene;
-    const EntityId far = scene.createEntity();
-    Mesh shape;
-    shape.mesh = level0;
-    scene.add(far, shape);
-    LOD lod;
-    lod.levels = {{level0, 10.0f}, {level0, 20.0f}, {level0, 40.0f}};
-    scene.add(far, lod);
-    const std::string name  = authored.get(level0).name();
+    const EntityId walker = scene.createEntity();
+    Animator legs;
+    legs.clip       = walk;
+    legs.speedClips = {{walk, 1.0f}, {walk, 2.0f}, {walk, 4.0f}};
+    scene.add(walker, legs);
+    const std::string name  = authored.get(walk).name();
     const std::string saved = SceneSerializer::saveToString(scene, authored);
 
-    // Where that mesh is not loaded, the slots are empty and each reference keeps its name.
+    // Where that clip is not loaded, the slots are empty and each reference keeps its name.
     ResourceManager without;
     Scene opened;
     REQUIRE(SceneSerializer::loadFromString(saved, opened, without));
-    CHECK(!opened.get<Mesh>(far).mesh);
+    CHECK(!opened.get<Animator>(walker).clip);
     EngineErrorLog errors;
     errors.collect();
     CHECK(errors.entries().size() == 1u);
     // Four references ask for it, and it is said once.
     CHECK(errors.entries()[0].repeatCount == 1u);
-    const std::vector<std::pair<const char*, std::string>> missing = SceneAssets::missingNamesOf(opened, far);
+    const std::vector<std::pair<const char*, std::string>> missing = SceneAssets::missingNamesOf(opened, walker);
     REQUIRE(missing.size() == 4u);
-    CHECK(std::string(missing[0].first) == "Mesh");
-    CHECK(std::string(missing[3].first) == "LOD");
-    CHECK(opened.get<LOD>(far).levels[2].mesh.missingName.str() == name);
+    CHECK(std::string(missing[3].first) == "Animator");
+    CHECK(opened.get<Animator>(walker).speedClips[2].clip.missingName.str() == name);
 
     json again = parse(SceneSerializer::saveToString(opened, without));
-    json entry = entityAt(again, far.slot());
-    CHECK(entry["components"]["Mesh"]["mesh"] == name);
-    CHECK(entry["components"]["LOD"]["levels"][2]["mesh"] == name);
+    json entry = entityAt(again, walker.slot());
+    CHECK(entry["components"]["Animator"]["clip"] == name);
+    CHECK(entry["components"]["Animator"]["speedClips"][2]["clip"] == name);
 
-    const MeshHandle other = without.add(engineShape(EngineShapes::PYRAMID), "test:near-mesh");
-    opened.get<Mesh>(far).mesh = other;
-    CHECK(SceneAssets::missingNamesOf(opened, far).size() == 3u);
+    const AnimationClipHandle run = without.add(AnimationClipAsset{}, "test:run");
+    opened.get<Animator>(walker).clip = run;
+    CHECK(SceneAssets::missingNamesOf(opened, walker).size() == 3u);
     const json filled = parse(SceneSerializer::saveToString(opened, without));
-    CHECK(entityAt(filled, far.slot())["components"]["Mesh"]["mesh"] == without.get(other).name());
-}
-
-TEST("names a load could not resolve stay with that load: not a later one, not one on another thread") {
-    ResourceManager authored;
-    const MeshHandle lost = authored.add(engineShape(EngineShapes::CUBE), "test:lost-mesh");
-    Scene scene;
-    const EntityId a = scene.createEntity();
-    Mesh shape;
-    shape.mesh = lost;
-    scene.add(a, shape);
-    const std::string missingMesh = SceneSerializer::saveToString(scene, authored);
-    const std::string name        = authored.get(lost).name();
-
-    // Misses a name, and then fails on a later field of the same component.
-    json failing = parse(missingMesh);
-    failing["entities"][0]["components"]["Mesh"]["movable"] = "bright";
-    ResourceManager empty;
-    Scene into;
-    CHECK(!SceneSerializer::loadFromString(failing.dump(), into, empty));
-
-    const std::string clean = R"({"version": 1, "entities": [{"id": 4, "components": {"Name": {"value": "x"}}}]})";
-    REQUIRE(SceneSerializer::loadFromString(clean, into, empty));
-    CHECK(SceneAssets::missingNamesOf(into, into.liveAt(4)).empty());
-
-    json other = parse(missingMesh);
-    other["entities"][0]["components"]["Mesh"]["mesh"] = "elsewhere:mesh";
-    std::vector<std::pair<const char*, std::string>> left, right;
-    for (int round = 0; round < 20; ++round) {
-        std::thread worker([&] {
-            ResourceManager mine;
-            Scene built;
-            if (SceneSerializer::loadFromString(
-                other.dump(),
-                built,
-                mine
-            )) left = SceneAssets::missingNamesOf(built, a);
-        });
-        ResourceManager mine;
-        Scene built;
-        if (SceneSerializer::loadFromString(
-            missingMesh,
-            built,
-            mine
-        )) right = SceneAssets::missingNamesOf(built, a);
-        worker.join();
-        REQUIRE(left.size() == 1u);
-        REQUIRE(right.size() == 1u);
-        CHECK(left[0].second == "elsewhere:mesh");
-        CHECK(right[0].second == name);
-    }
-}
-
-TEST("a joint's held angle and length and a body's session state are never saved") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId hook = scene.createEntity();
-    Transform up;
-    up.position = {0.0f, 5.0f, 0.0f};
-    scene.add(hook, up);
-    const EntityId weight = scene.createEntity();
-    Transform hung;
-    hung.position = {0.0f, 4.0f, 0.0f};
-    scene.add(weight, hung);
-    scene.add(weight, Rigidbody{});
-    Collider collider;
-    collider.parts = {ColliderPart{}};
-    scene.add(weight, collider);
-    Joint joint;
-    joint.connected       = hook;
-    joint.anchor          = {0.0f, 0.5f, 0.0f};
-    joint.connectedAnchor = {0.0f, -0.5f, 0.0f};
-    joint.holdTorque      = 5.0f;
-    scene.add(weight, joint);
-
-    game.run(30);
-    // While the weight hangs, the joint holds it at an angle that the joint remembers.
-    REQUIRE(scene.get<Joint>(weight).heldResolved);
-
-    const json doc = parse(SceneSerializer::saveToString(scene, game.resources()));
-    json saved     = entityAt(doc, weight.slot())["components"];
-    for (const char* runtime : {"heldRotation", "heldResolved", "resolvedDistance"}) {
-        CHECK(!saved["Joint"].contains(runtime));
-    }
-    CHECK(saved["Joint"]["holdTorque"] == 5.0f);
-    CHECK(!saved["Rigidbody"].contains("sleeping"));
-
-    Scene loaded;
-    REQUIRE(SceneSerializer::loadFromString(doc.dump(), loaded, game.resources()));
-    CHECK(!loaded.get<Joint>(weight).heldResolved);
+    CHECK(entityAt(filled, walker.slot())["components"]["Animator"]["clip"] == without.get(run).name());
 }

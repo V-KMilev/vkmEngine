@@ -15,7 +15,6 @@
 #include "io/json/reflect_json.h"
 #include "io/scene/component_serializer.h"
 #include "io/scene/scene_components.h"
-#include "resource/resource_manager.h"
 
 namespace Vkm::Engine::SceneSerializer {
 
@@ -25,14 +24,8 @@ using nlohmann::json;
 
 const std::map<std::string, json>& componentShapes() {
     static const std::map<std::string, json> shapes = [] {
-        // Never used, because default values refer to nothing.
-        const ResourceManager noAssets;
-        auto noEntity = [](EntityId) { return 0u; };
-        const EntityNamer name(noEntity);
-
-        const ComponentSerializer::Namer namer{noAssets, name};
         std::map<std::string, json> out;
-#define VKM_SCENE_SHAPE(Type, Key) out[Key] = ComponentSerializer::saveShape<Type>(namer);
+#define VKM_SCENE_SHAPE(Type, Key) out[Key] = ComponentSerializer::shape<Type>();
         VKM_SCENE_COMPONENTS(VKM_SCENE_SHAPE)
 #undef VKM_SCENE_SHAPE
         out[sceneKey<Hierarchy>()] = ComponentSerializer::save(Hierarchy{});
@@ -49,22 +42,23 @@ const json* componentShape(const std::string& component) {
     return shape == shapes.end() ? nullptr : &shape->second;
 }
 
-void collectUnread(const json& components, UnreadKeys& unread) {
+void collectUnread(const json& components, uint32_t entity, UnreadKeys& unread) {
     if (!components.is_object()) return;
+    ReflectJson::UnknownNames names;
     for (const auto& [key, block] : components.items()) {
         const json* shape = componentShape(key);
         if (!shape) unread.components.insert(key);
-        else        ReflectJson::unreadKeys(block, *shape, key, unread.fields);
+        else        ReflectJson::unreadKeys(block, *shape, key, unread.fields, &names);
     }
     // A default ScriptComponent does not show the fields of a behavior.
     const auto script = components.find(sceneKey<ScriptComponent>());
-    if (script != components.end()) ComponentSerializer::unreadBehaviors(*script, unread.behaviors, unread.fields);
+    if (script != components.end()) ComponentSerializer::unreadBehaviors(*script, unread.behaviors, unread.fields, names);
+    for (const auto& name : names) unread.names.emplace(name, entity);
 }
 
 template<typename Settings>
 void collectUnreadSettings(const json& block, const char* name, UnreadKeys& unread) {
-    const json shape = ReflectJson::toJson(ReflectJson::shapeOf<Settings>());
-    ReflectJson::unreadKeys(block, shape, name, unread.fields);
+    ReflectJson::unreadKeys(block, ReflectJson::shapeOf<Settings>(ReflectJson::PlainData{}), name, unread.fields);
 }
 
 template void collectUnreadSettings<Environment>(const json&, const char*, UnreadKeys&);
@@ -92,6 +86,10 @@ void warnUnread(const UnreadKeys& unread, const char* source) {
     }
     for (const std::string& field : unread.fields) {
         LOG_WARNING("Unknown field '%s' in '%s' (schema drift; dropped)", field.c_str(), source);
+    }
+    for (const auto& [unknown, entity] : unread.names) {
+        const auto& [field, name] = unknown;
+        LOG_WARNING("Unknown value '%s' of '%s' in '%s', first on entity %u (schema drift; read as the default)", name.c_str(), field.c_str(), source, entity);
     }
 }
 

@@ -8,8 +8,10 @@ Short answers to "how do I". Each page does one task, step by step, and links to
 |---|---|
 | Make the ground of an outdoor level | [Make a terrain](recipes/make-a-terrain.md) |
 | Light a level, outdoors and indoors | [Light a scene](recipes/light-a-scene.md) |
+| Give a level its weather, and change it while the game runs | [Weather](weather.md#changing-it) |
 | Bring in a person who walks and runs | [Add a character](recipes/add-a-character.md) |
 | Let several people play together | [Make it multiplayer](recipes/make-it-multiplayer.md) |
+| Use a library that somebody else wrote, such as one for voice chat | [Bring a library](recipes/bring-a-library.md) |
 | Give the game to players | [Ship a game](recipes/ship-a-game.md) |
 | Find out why the game does what you did not mean, or crashes | [When something goes wrong](recipes/when-something-goes-wrong.md) |
 
@@ -30,7 +32,7 @@ A file includes the header of each component it names, and the [reference](refer
 
 The answers are for a game played alone. In one for several players, ask `isSimulated()` before you move something, and `isAuthority()` before you decide something ([The five questions](net/using.md#the-five-questions)).
 
-**A level already plays before the player sees it**, for the seconds that the splash covers it at every start of the game, and behind each loading screen. So an enemy that hunts asks `isCovered()` first and waits while it is true, and a clock that the player sees counts by `playTime()` ([Time and pause](script/using.md#time-and-pause)).
+**A level played alone waits for the player.** Its behaviors start behind the splash or the loading screen, and it plays on from the moment that the screen begins to lift. An online one is the server's and does not wait, so there a clock that the player sees counts by `playTime()` ([Time and pause](script/using.md#time-and-pause)).
 
 ## Working on the engine
 

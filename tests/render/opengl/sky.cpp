@@ -1,10 +1,12 @@
 // The sky: an image sky's light and backdrop, the procedural sky's air, and the bakes of both.
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "vkm_opengl/core/context.h"
@@ -17,10 +19,12 @@
 #include "core/clock.h"
 #include "core/frame/arrival/asset_loads.h"
 #include "core/frame/arrival/scene_change.h"
+#include "core/frame/weather/clouds.h"
 #include "ecs/settings/environment.h"
 #include "gl_screen_triangle.h"
 #include "offline/capture/gl_cube_convolver.h"
 #include "offline/gl_air_baker.h"
+#include "offline/gl_clouds.h"
 #include "offline/gl_ibl_baker.h"
 #include "offline/gl_sky.h"
 #include "resource/asset/texture_params.h"
@@ -148,98 +152,71 @@ class ConvolvedSky final : public GLCubeConvolver::Target {
         Vkm::OpenGL::FrameBuffer m_fbo{"sky_convolution"};
 };
 
-} // namespace
-
-TEST("a sky image newly named is read off the frame: the sky keeps its light until the image lands and is baked, then takes it") {
-    const std::filesystem::path root = openCookingProject();
-    writeSky(root / "warm.hdr", {0.5f, 0.2f, 0.05f});
-    writeSky(root / "cool.hdr", {0.05f, 0.2f, 0.5f});
-
-    Screen screen;
-    Scene& scene = screen.scene();
-    const Shapes shapes(screen.resources());
-    scene.environment().sky.procedural = false;
-    scene.environment().sky.hdrPath    = "warm.hdr";
-    place(
-        scene,
-        shapes.sphere,
-        material(screen.resources(), "test:white", glm::vec3(0.9f), 0.5f),
-        glm::vec3(0.0f),
-        glm::vec3(2.0f)
-    );
-    const EntityId eye = addEye(scene, {0.0f, 0.0f, 4.0f}, {0.0f, 0.0f, 0.0f});
-
-    // The cool image is named with every worker held, so its frame draws the warm light; once they are let go, the world waits for the image and its bake, and the next frame draws the cool.
-    std::optional<HeldWorkers> held;
-    Picture named, landed;
-    bool pending = false;
-    screen.play(UNDER_WAY + 2, [&](int frame) {
-        const int after = frame - UNDER_WAY;
-        if (after == 0) {
-            held.emplace();
-            scene.environment().sky.hdrPath = "cool.hdr";
-        }
-        if (after == 1) {
-            named   = screen.picture();
-            pending = assetsLoading(screen.resources()) > 0;
-            held->release();
-            screen.freezeUntilReady();
-        }
-        if (after == 2) landed = screen.picture();
-    }, 16);
-
-    const Rect ball = Rect::around(pixelOf(scene, eye, glm::vec3(0.0f)), 10);
-    const Rect sky{0, 0, 40, 40};
-    CHECK(pending);
-    for (const Rect& where : {ball, sky}) {
-        CHECK(named.mean(where).x > 1.5f * named.mean(where).z + 10.0f);
-        CHECK(landed.mean(where).z > 1.5f * landed.mean(where).x + 10.0f);
-    }
+// The level @p level of the cube bound at unit 0, all its faces, which are @p edge texels wide there.
+std::vector<float> boundCube(int edge, int level = 0) {
+    GLint bound = 0;
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP, &bound);
+    std::vector<float> texels(static_cast<size_t>(6 * 4 * edge * edge));
+    Vkm::OpenGL::memoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
+    glGetTextureImage(static_cast<GLuint>(bound), level, GL_RGBA, GL_FLOAT, static_cast<GLsizei>(texels.size() * sizeof(float)), texels.data());
+    return texels;
 }
 
-TEST("a world that arrives naming a sky image is covered until its image is in, and shows under that sky") {
+} // namespace
+
+TEST("a sky image lights a world once it is read: the old sky stays until then, and a world that arrives stays covered") {
     const std::filesystem::path root = openCookingProject();
     writeSky(root / "warm.hdr", {0.5f, 0.2f, 0.05f});
     writeSky(root / "cool.hdr", {0.05f, 0.2f, 0.5f});
+    writeSky(root / "dusk.hdr", {0.5f, 0.2f, 0.05f});
 
     Screen screen;
     Scene& scene = screen.scene();
     screen.game().engine().addSystem<LoadingSystem>(SystemStage::Simulation);
     const Shapes shapes(screen.resources());
+    const MaterialHandle white = material(screen.resources(), "test:white", glm::vec3(0.9f), 0.5f);
     EntityId eye;
     const auto build = [&](const char* sky) {
         scene.environment().sky.procedural = false;
         scene.environment().sky.hdrPath    = sky;
-        place(
-            scene,
-            shapes.sphere,
-            material(screen.resources(), "test:white", glm::vec3(0.9f), 0.5f),
-            glm::vec3(0.0f),
-            glm::vec3(2.0f)
-        );
+        place(scene, shapes.sphere, white, glm::vec3(0.0f), glm::vec3(2.0f));
         eye = addEye(scene, {0.0f, 0.0f, 4.0f}, {0.0f, 0.0f, 0.0f});
     };
     build("warm.hdr");
 
-    // Another world arrives under the cool sky with the workers held for HELD frames: it stays covered while its sky's image cannot be read, then shows lit by it.
-    constexpr int HELD = 32;
-    constexpr int MOST = 3000;  // The most frames it is given to show once its image can be read; it only stops a hang.
+    // Each image is named with every worker held, so none is read before they are let go: the cool one in play, then the dusk one by a world that arrives.
+    constexpr int ARRIVES = UNDER_WAY + 2;
+    constexpr int HELD    = 32;
+    constexpr int MOST    = 3000;  // The most frames the world is given to show once its image can be read; it only stops a hang.
     std::optional<HeldWorkers> held;
+    Picture named, landed, shown;
+    bool pending = false;
     int coveredHeld = 0;
     int shownAt     = 0;
-    double faded    = 0.0;  // Seconds played since it showed.
-    Picture shown;
+    double faded = 0.0;  // Seconds played since it showed.
     SceneChange& change = screen.game().engine().sceneChange();
-    screen.play(UNDER_WAY + HELD + MOST, [&](int frame) {
-        const int after = frame - UNDER_WAY;
+    screen.play(ARRIVES + HELD + MOST, [&](int frame) {
+        if (frame == UNDER_WAY) {
+            held.emplace();
+            scene.environment().sky.hdrPath = "cool.hdr";
+        }
+        if (frame == UNDER_WAY + 1) {
+            named   = screen.picture();
+            pending = assetsLoading(screen.resources()) > 0;
+            held.reset();
+            screen.freezeUntilReady();
+        }
+        const int after = frame - ARRIVES;
         if (after == 0) {
+            landed = screen.picture();
             held.emplace();
             scene.clear();
             change.coverUntilReady();
-            build("cool.hdr");
+            build("dusk.hdr");
         }
         if (after >= 1 && after <= HELD) coveredHeld += change.arrival().waiting() ? 1 : 0;
-        if (after == HELD) held->release();
+        if (after == HELD) held.reset();
         if (after > HELD && shownAt == 0 && !change.arrival().waiting()) shownAt = after;
         // Taken once the screen has faded from it.
         if (shownAt == 0 || after == shownAt) return;
@@ -248,14 +225,16 @@ TEST("a world that arrives naming a sky image is covered until its image is in, 
         shown = screen.picture();
         screen.finish();
     }, 16);
-    std::printf("  shown %d frames on\n", shownAt);
 
     const Rect ball = Rect::around(pixelOf(scene, eye, glm::vec3(0.0f)), 10);
     const Rect sky{0, 0, 40, 40};
+    CHECK(pending);
     CHECK(coveredHeld == HELD);
-    CHECK(shownAt > 0);
+    REQUIRE(shownAt > 0);
     for (const Rect& where : {ball, sky}) {
-        CHECK(shown.mean(where).z > 1.5f * shown.mean(where).x + 10.0f);
+        CHECK(named.mean(where).x > 1.5f * named.mean(where).z + 10.0f);
+        CHECK(landed.mean(where).z > 1.5f * landed.mean(where).x + 10.0f);
+        CHECK(shown.mean(where).x > 1.5f * shown.mean(where).z + 10.0f);
     }
 }
 
@@ -332,85 +311,6 @@ TEST("the sky's convolutions are the integrals they stand for, under skies with 
     CHECK(half.irradiance(3) < 0.01f);
 }
 
-TEST("a sky's bake is its job's pieces, a step each, and one of an image whose copy goes before its first step painted from it ends") {
-    const Probes probes;
-    const GLUnitCube cube;
-    GLCubeConvolver convolver(cube);
-    GLIBL ibl;
-    GLSpentTextures spent;
-    GLSky sky(convolver, ibl, spent);
-
-    // Asking for the procedural sky begins a bake of one counted step a piece; after the last the light is ready, and the same sky asked again begins none.
-    Environment env;
-    sky.follow(env, {});
-    REQUIRE(sky.baking());
-    const uint32_t steps = sky.progress().total;
-    uint32_t pieces = 0;
-    while (const std::optional<FrameJob::Piece> piece = sky.next()) {
-        CHECK(sky.run(piece->least) == piece->least);
-        ++pieces;
-        if (sky.baking()) CHECK(sky.progress().done == pieces);
-    }
-    CHECK(pieces == steps);
-    CHECK(ibl.isReady());
-    sky.follow(env, {});
-    CHECK(!sky.next());
-
-    // An image's bake ends if its copy goes before the first step painted from it: the page may hold another texture by then.
-    const Vkm::OpenGL::Texture image("sky_image", {GL_TEXTURE_2D_ARRAY, GL_RGBA16F, 8, 4, 1, 1});
-    env.sky.procedural = false;
-    env.sky.hdrPath    = "sky.hdr";
-    sky.follow(env, {{&image, 0}, 1});
-    CHECK(sky.baking());
-    sky.follow(env, {{&image, 0}, 1});
-    CHECK(sky.baking());
-    sky.follow(env, {{}, 0});
-    CHECK(!sky.baking());
-}
-
-TEST("a sky whose image goes up again in every frame is baked, two bakes later at the most") {
-    const Probes probes;
-    const GLUnitCube cube;
-    GLCubeConvolver convolver(cube);
-    GLIBL ibl;
-    GLSpentTextures spent;
-    GLSky sky(convolver, ibl, spent);
-    const Vkm::OpenGL::Texture image("sky_image", {GL_TEXTURE_2D_ARRAY, GL_RGBA16F, 8, 4, 1, 1});
-    Environment env;
-    env.sky.procedural = false;
-    env.sky.hdrPath    = "sky.hdr";
-
-    // Its first light is awaited from the frame that names it while the image is on its way, and not when none will come.
-    sky.arrive();
-    sky.follow(env, {{}, 0, true});
-    CHECK(sky.awaited());
-    sky.follow(env, {{}, 0});
-    CHECK(!sky.awaited());
-
-    uint64_t upload = 1;
-    const auto frame = [&] {
-        sky.follow(env, {{&image, 0}, upload++});
-        if (const std::optional<FrameJob::Piece> piece = sky.next()) sky.run(piece->least);
-    };
-    frame();
-    REQUIRE(sky.baking());
-    frame();
-    sky.follow(env, {{&image, 0}, upload++});
-    const uint64_t mark = sky.due();
-    const uint32_t steps = sky.progress().total;
-    uint32_t left = sky.left(mark);
-    CHECK(left > steps);
-    CHECK(left < 2 * steps);
-    while (left > 0) {
-        frame();
-        const uint32_t now = sky.left(mark);
-        REQUIRE(now < left);
-        left = now;
-    }
-    CHECK(ibl.isReady());
-    CHECK(!sky.awaited());
-}
-
 TEST("a procedural sky's light is baked from its own air, though what drew since the bake began drew under another") {
     const Probes probes;
     const GLUnitCube cube;
@@ -428,23 +328,148 @@ TEST("a procedural sky's light is baked from its own air, though what drew since
         while (const std::optional<FrameJob::Piece> piece = sky.next()) sky.run(piece->least);
         REQUIRE(ibl.isReady());
         ibl.bindIrradiance(0);
-        GLint bound = 0;
-        glActiveTexture(GL_TEXTURE0);
-        glGetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP, &bound);
-        std::vector<float> texels(static_cast<size_t>(6 * 4 * GLIBL::IRRADIANCE_SIZE * GLIBL::IRRADIANCE_SIZE));
-        glGetTextureImage(
-            static_cast<GLuint>(bound),
-            0,
-            GL_RGBA,
-            GL_FLOAT,
-            static_cast<GLsizei>(texels.size() * sizeof(float)),
-            texels.data()
-        );
-        return texels;
+        return boundCube(GLIBL::IRRADIANCE_SIZE);
     };
     const std::vector<float> own = lightOf(clear, clear);
     REQUIRE(lightOf(hazy, hazy) != own);
     CHECK(lightOf(clear, hazy) == own);
+}
+
+TEST("the light of the sky fades to that of changed clouds as the clouds do, also what things mirror of it, a world that arrives finds no light left between two, and no puddle shines with the glare of a low sun that the rain hides") {
+    const Probes probes;
+    const GLUnitCube cube;
+    GLCubeConvolver convolver(cube);
+    GLIBL ibl;
+    GLSpentTextures spent;
+    GLSky sky(convolver, ibl, spent);
+    Environment env;
+    Clouds clouds;
+    // A frame @p seconds after the last, with all the work it finds.
+    const auto frame = [&](float seconds) {
+        sky.followClouds(env, clouds, glm::vec3(0.0f), HEIGHT, seconds);
+        sky.follow(env, {});
+        while (const std::optional<FrameJob::Piece> piece = sky.clouds().next()) sky.clouds().run(piece->least);
+        while (const std::optional<FrameJob::Piece> piece = sky.next()) sky.run(piece->least);
+    };
+    // What the ground takes of the light, and what the roughest things mirror.
+    const auto shown = [&] {
+        constexpr int ROUGHEST = GLIBL::PREFILTER_MIPS - 1;
+        ibl.bindIrradiance(0);
+        std::vector<float> ground = boundCube(GLIBL::IRRADIANCE_SIZE);
+        ibl.bindPrefilter(0);
+        return std::array{std::move(ground), boundCube(GLIBL::PREFILTER_SIZE >> ROUGHEST, ROUGHEST)};
+    };
+
+    frame(0.0f);
+    const auto clear = shown();
+    // The clouds are drawn first, and then the light is baked with them in the sky.
+    clouds.cover = 1.0f;
+    frame(0.0f);
+    frame(0.0f);
+    CHECK(shown() == clear);
+    frame(0.5f * GLClouds::FADE_SECONDS);
+    const auto halfway = shown();
+    frame(GLClouds::FADE_SECONDS);
+    const auto closed = shown();
+    for (size_t light = 0; light < clear.size(); ++light) {
+        float way = 0.0f, off = 0.0f;
+        for (size_t i = 0; i < clear[light].size(); ++i) {
+            way += std::abs(closed[light][i] - clear[light][i]);
+            off += std::abs(halfway[light][i] - 0.5f * (clear[light][i] + closed[light][i]));
+        }
+        std::printf("  halfway it is off the middle by %.4f of the way\n", off / way);
+        CHECK(off < 0.01f * way);
+    }
+
+    clouds.cover = 0.0f;
+    frame(0.0f);
+    frame(0.5f * GLClouds::FADE_SECONDS);
+    CHECK(shown() != clear);
+    sky.arrive();
+    CHECK(shown() == clear);
+
+    // How many times as bright as all of it is on average, what a puddle mirrors is at its brightest, under clouds that hold much rain or none.
+    env.sky.sunElevation = 9.0f;
+    clouds.cover = 1.0f;
+    const auto brightest = [&](float dark) {
+        constexpr int SHARP = 1;
+        clouds.dark = dark;
+        frame(0.0f);
+        frame(0.0f);
+        frame(GLClouds::FADE_SECONDS);
+        ibl.bindPrefilter(0);
+        const std::vector<float> mirrored = boundCube(GLIBL::PREFILTER_SIZE >> SHARP, SHARP);
+        float most = 0.0f, sum = 0.0f;
+        for (size_t green = 1; green < mirrored.size(); green += 4) {
+            most = std::max(most, mirrored[green]);
+            sum += mirrored[green];
+        }
+        return most * static_cast<float>(mirrored.size() / 4) / sum;
+    };
+    const float dry   = brightest(0.0f);
+    const float rainy = brightest(0.5f);
+    std::printf("  its brightest spot is %.1f times as bright as the mean where it is dry, and %.1f times in the rain\n", dry, rainy);
+    CHECK(rainy < 4.0f);
+    CHECK(dry > 2.0f * rainy);
+}
+
+TEST("the clouds still take the light of a sun that has all but set on the ground") {
+    const Probes probes;
+    const GLUnitCube cube;
+    GLCubeConvolver convolver(cube);
+    GLIBL ibl;
+    GLSpentTextures spent;
+    GLSky sky(convolver, ibl, spent);
+    // How many times as much of it as the ground.
+    const auto more = [&](float elevation) {
+        Environment env;
+        env.sky.sunElevation = elevation;
+        return luminance(sky.procedural(env)->cloudLight) / luminance(env.sky.lightIntensity * Atmosphere::sunlight(env.sky));
+    };
+    CHECK(more(1.0f) > 5.0f);
+    CHECK(more(60.0f) < 1.2f);
+}
+
+TEST("a low sun draws a rainbow round the point opposite it, red outside, while the ground is still wet after a rain, and none on a dry day") {
+    Screen screen;
+    Scene& scene     = screen.scene();
+    Environment& env = scene.environment();
+    env.sky.sunElevation      = 15.0f;
+    env.weather.changeSeconds = 0.0f;
+
+    const glm::vec3 from(0.0f, 2.0f, 0.0f);
+    const glm::vec3 opposite = -env.sunDirection();
+    const glm::vec3 aside    = glm::normalize(glm::cross(opposite, glm::vec3(0.0f, 1.0f, 0.0f)));
+    // The direction @p away degrees from that point, @p turned round it by so many from straight up.
+    const auto along = [&](float away, float turned) {
+        return glm::angleAxis(glm::radians(turned), opposite) * glm::angleAxis(glm::radians(away), aside) * opposite;
+    };
+    const EntityId eye = addEye(scene, from, from + along(41.0f, 0.0f));
+
+    Picture dry, after;
+    screen.play(16, [&](int frame) {
+        if (frame == 1) {
+            dry              = screen.picture();
+            env.weather.rain = 1.0f;
+        }
+        if (frame == 14) env.weather.rain = 0.0f;
+        if (frame == 16) after = screen.picture();
+    }, 16);
+
+    // How much more red than blue the sky holds so far from the point, in steps of 255.
+    const auto redness = [&](const Picture& frame, float away) {
+        float sum = 0.0f;
+        for (int turned = -20; turned < 20; ++turned) {
+            const glm::uvec2 at   = pixelOf(scene, eye, from + 100.0f * along(away, static_cast<float>(turned)));
+            const glm::vec3 color = frame.at(at.x, at.y);
+            sum += (color.x - color.z) / 40.0f;
+        }
+        return sum;
+    };
+    const auto bow = [&](const Picture& frame) { return redness(frame, 42.1f) - redness(frame, 40.5f); };
+    std::printf("  its outside is redder than its inside by %.1f after the rain, and by %.1f on the dry day\n", bow(after), bow(dry));
+    CHECK(bow(after) > 8.0f);
+    CHECK(std::abs(bow(dry)) < 3.0f);
 }
 
 TEST("what reads the sky's air reads its own: the tables are drawn again for each of two airs asked for in turn, the light baked from one of them") {

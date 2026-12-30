@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 #include "base/reflect/reflect.h"
 #include "core/player_settings.h"
 #include "input/editor_keybinds.h"
@@ -12,11 +14,6 @@ namespace Vkm::Engine {
  * @brief The settings that belong to the person and not to a project.
  */
 struct Preferences {
-    // The bits of hiddenGrid.
-    static constexpr int GRID_X = 1;
-    static constexpr int GRID_Y = 2;
-    static constexpr int GRID_Z = 4;
-
     EditorKeybinds keybinds;
 
     bool  snapEnabled   = false;
@@ -31,7 +28,8 @@ struct Preferences {
     int                  fpsCap     = 0;
     Platform::WindowMode windowMode = Platform::WindowMode::Windowed;
 
-    int hiddenGrid = 0;
+    bool        letAgentsIn = false;
+    std::string chatCommand;
 };
 
 } // namespace Vkm::Engine
@@ -46,5 +44,6 @@ VKM_REFLECT_BEGIN(::Vkm::Engine::Preferences)
     VKM_F(vsync, "Sync to the display's refresh")
     VKM_F(fpsCap, 0.0f, 1000.0f, "Frames a second the window is held to; 0 is unlimited")
     VKM_F(windowMode)
-    VKM_F(hiddenGrid, 0.0f, 7.0f, "The grid's axes the grid key hid, to bring back, as GRID_X, GRID_Y and GRID_Z bits; 0 when it hid none")
+    VKM_F(letAgentsIn, "Lets AI agents that you run on this computer see the open project and work in it")
+    VKM_F(chatCommand)
 VKM_REFLECT_END()

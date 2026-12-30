@@ -9,7 +9,7 @@ The editor is the program you make a game in. You place things in a scene, tune 
 - **The Inspector** shows what you selected, one card for each component. Drag a number and the scene changes at once.
 - **The Assets window** lists the project's art. You drop files on the editor to bring them in.
 - **Play** runs the game on the scene as it is. **Stop** puts the scene back as Play found it, so you can try anything while the game runs.
-- **Every edit of the scene or of the project's settings is one step of undo.** A drag of any length is one step. Saving a prefab and deleting a file are no steps, so Undo cannot bring the old file back.
+- **Every edit of the scene or of the project's settings is one step of undo.** A drag of any length is one step. Undo takes back a saved prefab with its file. Deleting a file is no step, so Undo cannot bring it back.
 - **Three things are saved apart.** The scene holds its entities. The project holds the settings of the whole game. Your own preferences follow you from project to project, and no game sees them.
 - **The editor is not in your game.** It is another program that opens the same project. The game that players get holds none of it.
 
@@ -41,6 +41,7 @@ Its source has two halves. The core holds what the editor does: the history, the
 | Change the editor: where its code is, its state, its frame, its look | [Inside the editor](editor/inside.md) |
 | Change how it opens scenes, plays the game, or undoes a step | [Worlds and undo](editor/worlds-and-undo.md) |
 | Change the card of a component, the window of an asset, or the pictures | [Cards and previews](editor/cards-and-previews.md) |
+| Talk to an AI agent in the editor, let one of yours work in it, or give the agents a new tool | [AI agents](editor/agents.md) |
 | Make your first project in it | [Getting started](getting-started.md) |
 | Show the fields of a component you add to the engine | [Add a component to the engine](recipes/add-a-component.md) |
 
@@ -49,6 +50,6 @@ In the editor itself, **Help > Keys & Mouse** lists the keys, and the controls h
 ## Where the code is
 
 - `src/editor/` holds both halves.
-  - `actions`, `undo`, `session`, `input` and `view` are the core. Start with `editor_state.h` and `actions/editor_commands.h`.
+  - `actions`, `undo`, `session`, `input`, `view`, `agent`, `chat` and `terminal` are the core. Start with `editor_state.h` and `actions/editor_commands.h`.
   - `panels`, `overlays`, `asset_editors`, `preview`, `chrome` and `ui` are the UI. Start with `chrome/editor_system.h`, which runs a frame of it.
 - `app/editor/main.cpp` is the program.

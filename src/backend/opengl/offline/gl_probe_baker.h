@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "vkm_opengl/shader/compute_shader.h"
@@ -8,10 +9,12 @@
 #include "core/frame_job.h"
 
 #include "offline/capture/gl_cube_convolver.h"
+#include "offline/capture/gl_lamp_cubes.h"
 #include "system/render/data/probe_data.h"
 
 namespace Vkm::Engine {
 
+class GLCaptureShadow;
 class GLIBL;
 class GLIrradianceVolume;
 class GLProbeArray;
@@ -29,15 +32,18 @@ class GLProbeBaker {
     public:
         static constexpr int     CAPTURE_STEPS = 6;                        ///< A bake's steps before the convolution's: one a cube face.
         static constexpr uint8_t FACE_METER    = GLCubeConvolver::METERS;  ///< The meter of a face's step, a face a unit. Its sky measure goes with it, as the next face draws over the depth it reads.
+        static constexpr uint8_t CUBE_METER    = FACE_METER + 1;           ///< The cube of a lamp that casts drawn (GLLampCubes), a cube a piece.
+        static constexpr uint8_t MAKE_METER    = CUBE_METER + 1;           ///< Bytes of a target made, whole.
 
     public:
         /**
          * @brief Binds the shared capture and convolution rig this baker draws with.
          *
          * @param capture   Scene capture; the backend's, and outlives this baker.
+         * @param shadow    The lights of its captures and what casts for them, which no other baker takes; the backend's, and outlives this baker.
          * @param convolver Cube convolver; the backend's, and outlives this baker.
          */
-        GLProbeBaker(GLSceneCapture& capture, GLCubeConvolver& convolver);
+        GLProbeBaker(GLSceneCapture& capture, GLCaptureShadow& shadow, GLCubeConvolver& convolver);
         ~GLProbeBaker();
 
         GLProbeBaker(const GLProbeBaker& other) = delete;
@@ -50,18 +56,19 @@ class GLProbeBaker {
         /**
          * @brief Starts baking @p probe into @p layer of @p arr, ending any bake under way.
          *
-         * Every face is captured from where @p probe stands now, however it moves before the bake ends.
+         * Every face is captured from where @p probe stands now and under the lights of @p frame, however they move before the bake ends.
          *
+         * @param frame The frame: its lights and their casters.
          * @param arr   The shared arrays, at the resolution the bake is cut for.
          * @param layer The probe's layer, which the finished bake replaces.
          * @param probe Where it stands and what box it covers.
          */
-        void begin(const GLProbeArray& arr, int layer, const ProbeData& probe);
+        void begin(const GLBakeFrame& frame, const GLProbeArray& arr, int layer, const ProbeData& probe);
 
         /**
          * @brief Takes the next step of the bake under way.
          *
-         * @param frame     The frame: the scene and its lights, and what the capture draws through.
+         * @param frame     The frame: the scene, and what the capture draws through.
          * @param arr       The shared arrays.
          * @param globalIBL The environment, the capture's backdrop and ambient.
          * @param volume    The baked irradiance volume, at the view's box, lighting the captured surfaces it covers; null for none.
@@ -101,8 +108,12 @@ class GLProbeBaker {
         /// m_next past the last step: the faces', then m_steps.
         int idle() const { return CAPTURE_STEPS + static_cast<int>(m_steps.size()); }
 
+        /// The first piece the faces wait for, the cubes of the lamps that light them; none once each is drawn, or past the faces.
+        std::optional<GLLampCubes::Step> nextCube() const;
+
     private:
         GLSceneCapture&  m_capture;    ///< Scene -> the six env-cube faces.
+        GLCaptureShadow& m_shadow;     ///< What the faces are lit by.
         GLCubeConvolver& m_convolver;  ///< Env cube -> irradiance + prefilter.
 
         Vkm::OpenGL::ComputeShader m_sky;  ///< A face's depth -> the sky it shows, into the layer's sums.

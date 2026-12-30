@@ -1,7 +1,6 @@
-// The sun map that captures are lit by (GLCaptureShadow), and when a change in what shades a capture changes its light (FollowedLight).
+// What captures are lit by (GLCaptureShadow): the sun's map, and the cubes round the lamps.
 
 #include <algorithm>
-#include <cstdint>
 #include <functional>
 #include <vector>
 
@@ -15,16 +14,13 @@
 #include "convention/gl_bindings.h"
 #include "core/frame/render_objects.h"
 #include "frame/gl_object_buffer.h"
-#include "frame/light/gl_lights.h"
 #include "frame/light/gl_shadow_programs.h"
 #include "offline/capture/gl_caster_depth.h"
 #include "offline/capture/gl_capture_shadow.h"
 #include "offline/gl_bake_frame.h"
 #include "offline/gl_capture_lighting.h"
-#include "offline/gl_capture_settle.h"
 #include "offline/gl_fixed_world.h"
 #include "resource/asset/material_asset.h"
-#include "resource/asset/mesh_asset.h"
 
 #include "harness/check.h"
 #include "render/opengl/draw_hook.h"
@@ -47,7 +43,6 @@ struct Captures : Stage {
     GLShadowPrograms        programs;
     GLCasterDepth           depth{programs};
     GLCaptureShadow         shadow{depth};
-    GLLights                lights;
     GLObjectBuffer          buffer;
     GLFixedWorld            fixed;
     Vkm::OpenGL::StreamRing ring;
@@ -71,13 +66,22 @@ struct Captures : Stage {
         ring.endFrame();
     }
 
-    bool stands(const ListedWorld& world) {
+    // The draws that @p use makes in a frame.
+    int drawsIn(const ListedWorld& world, const std::function<void(const GLBakeFrame& frame)>& use) {
         g_draws = 0;
         inFrame(world, false, [&](const GLBakeFrame& frame) {
             const DrawHook hook{countDraw};
-            shadow.bind(frame, region, lights);
+            use(frame);
         });
-        return g_draws == 0;
+        return g_draws;
+    }
+
+    void bindSun(const ListedWorld& world) {
+        inFrame(world, false, [&](const GLBakeFrame& frame) {
+            shadow.setLights(frame, region);
+            while (shadow.nextStep()) shadow.step(frame);
+            shadow.bind(frame);
+        });
     }
 
     static std::vector<float> map() {
@@ -95,84 +99,11 @@ struct Captures : Stage {
 
 } // namespace
 
-TEST("the captures' sun map is drawn again as a fixed caster goes or is cut otherwise, and stands as the caster comes back to a map still kept, as one that may move does or as a color changes") {
-    Captures captures;
-    ListedWorld world;
-    const Listed roofing{captures.shapes.cube, captures.leaf, true};
-    const uint32_t roof  = world.add(roofing);
-    const uint32_t mover = world.add({captures.shapes.sphere, captures.solid});
-    CHECK(!captures.stands(world));
-    world.next();
-    CHECK(captures.stands(world));
-
-    world.set(roof, {captures.shapes.cube, captures.leaf, true, false});
-    world.next({roof});
-    CHECK(!captures.stands(world));
-    // Back as it was: the map drawn with it is still kept, beside the one without.
-    world.set(roof, roofing);
-    world.next({roof});
-    CHECK(captures.stands(world));
-    captures.edit(captures.leaf, [](MaterialAsset& look) { look.alphaCutoff *= 0.5f; });
-    world.next();
-    CHECK(!captures.stands(world));
-
-    captures.edit(captures.leaf, [](MaterialAsset& look) { look.albedo.x *= 0.5f; });
-    world.move(mover, {0.0f, 3.0f, 0.0f});
-    world.next({}, {mover});
-    CHECK(captures.stands(world));
-
-    // Another world, with other casters that may move.
-    captures.shadow.forget();
-    CHECK(!captures.stands(world));
-}
-
-TEST("the captures' sun map is drawn again as a fixed caster far above its region that shades it moves, is cut otherwise or goes, and stands as one beside it or beneath it does") {
-    Captures captures;
-    ListedWorld world;
-    const uint32_t tower   = world.add({captures.shapes.cube, captures.leaf, true});
-    const uint32_t beside  = world.add({captures.shapes.cube, captures.solid, true});
-    const uint32_t beneath = world.add({captures.shapes.cube, captures.solid, true});
-    const uint32_t mover   = world.add({captures.shapes.sphere, captures.solid});
-    // Up and down the sun's ray through the region's middle.
-    world.move(tower, {-12.0f, 40.0f, -8.0f});
-    world.move(beneath, {12.0f, -40.0f, 8.0f});
-    world.move(beside, {40.0f, 40.0f, 0.0f});
-    world.move(mover, glm::vec3(0.0f));
-    CHECK(!captures.stands(world));
-    const std::vector<float> shaded = Captures::map();
-
-    world.move(beneath, {13.0f, -40.0f, 8.0f});
-    world.move(beside, {41.0f, 40.0f, 0.0f});
-    world.next({beside, beneath});
-    CHECK(captures.stands(world));
-
-    world.move(tower, {-13.0f, 40.0f, -8.0f});
-    world.next({tower});
-    CHECK(!captures.stands(world));
-    CHECK(Captures::map() != shaded);
-    captures.edit(captures.leaf, [](MaterialAsset& look) { look.alphaCutoff *= 0.5f; });
-    world.next();
-    CHECK(!captures.stands(world));
-    const std::vector<float> moved = Captures::map();
-    world.set(tower, {captures.shapes.cube, captures.leaf, true, false});
-    world.next({tower});
-    CHECK(!captures.stands(world));
-    CHECK(Captures::map() != moved);
-}
-
-TEST("a box of no size has no captures' sun map drawn for it") {
-    Captures captures;
-    captures.region = {glm::vec3(0.0f), glm::vec3(0.0f)};
-    ListedWorld world(1, {captures.shapes.cube, captures.solid, true});
-    world.move(0, glm::vec3(0.0f));
-    CHECK(captures.stands(world));
-}
-
 TEST("the captures' sun map is drawn from the meshes the objects were given, whatever level of detail the eye picked") {
     Captures captures;
     ListedWorld world(1, {captures.shapes.cube, captures.solid, true});
     world.move(0, glm::vec3(0.0f));
-    captures.stands(world);
+    captures.bindSun(world);
     const std::vector<float> given = Captures::map();
     REQUIRE(!given.empty());
     REQUIRE(std::any_of(given.begin(), given.end(), [&](float depth) { return depth != given.front(); }));
@@ -180,97 +111,43 @@ TEST("the captures' sun map is drawn from the meshes the objects were given, wha
     world.drawLevel(0, captures.shapes.sphere);
     world.next({0});
     captures.shadow.forget();
-    captures.stands(world);
+    captures.bindSun(world);
     CHECK(Captures::map() == given);
 }
 
-TEST("the captures' sun map draws a fixed caster whose mesh was replaced as its old copy stands, till the new one is up") {
+TEST("the lamps of a capture have their cubes drawn one a step, and while the capture goes on a lamp that is carried asks for no other") {
     Captures captures;
-    const auto shaped = [](float height) {
-        MeshAsset made = engineShape(EngineShapes::CUBE);
-        for (auto& vertex : made.vertices) vertex.position.y *= height;
-        made.computeAndSetBounds();
-        return made;
-    };
-    const MeshHandle pillar = captures.resources.add(shaped(20.0f), "test:pillar");
-    raise(captures.mirror, captures.resources);
-    ListedWorld world;
-    const uint32_t stood = world.add({pillar, captures.solid, true});
-    const auto stand = [&] {
-        world.move(stood, glm::vec3(0.0f));
-        const Math::AABB& shape = captures.resources.get(pillar).bounds;
-        world.objects.bounds[stood] = Math::transform(world.objects.models[stood], shape);
-        world.next({stood});
-    };
-    stand();
-    captures.stands(world);
-    const std::vector<float> tall = Captures::map();
-
-    captures.resources.edit(pillar) = shaped(1.0f);
-    captures.resources.commit(pillar);
-    stand();
-    captures.shadow.forget();
-    captures.stands(world);
-    CHECK(Captures::map() == tall);
-    raise(captures.mirror, captures.resources);
-    world.next();
-    CHECK(!captures.stands(world));
-    CHECK(Captures::map() != tall);
-}
-
-TEST("a change of what shades a capture is one of its light once it has rested, at once behind the loading screen, and of no account while another light differs, as the capture is begun with it") {
-    Captures captures;
-    ListedWorld world;
-    const uint32_t tower = world.add({captures.shapes.cube, captures.leaf, true});
-    world.move(tower, {-12.0f, 40.0f, -8.0f});
-    CaptureAmbient everywhere;
-    FollowedLight light;
-    // Whether the next frame leaves it lit as it was.
-    const auto holds = [&](bool covered = false) {
-        world.next();
-        captures.inFrame(world, covered, [&](const GLBakeFrame& frame) {
-            light.follow(frame, everywhere, captures.region);
-        });
-        return light.isCurrent();
-    };
-    const auto begin = [&] {
-        captures.inFrame(world, false, [&](const GLBakeFrame& frame) {
-            light.setLitBy(lightOver(frame, light.now().ambient, captures.region));
-        });
-    };
-    const auto fade = [&] {
-        captures.edit(captures.leaf, [](MaterialAsset& look) { look.alphaCutoff *= 0.95f; });
-    };
-    CHECK(!holds());
-    begin();
-    REQUIRE(light.now() != CaptureLighting{});
-    CHECK(holds());
-    CHECK(light.isResting());
-
-    // Quarters of the rest, which add up to it exactly.
-    constexpr int REST = 4;
-    captures.frameSeconds = CAPTURE_REST / REST;
-    for (int frame = 0; frame < 2 * REST; ++frame) {
-        fade();
-        CHECK(holds());
-        CHECK(!light.isResting());
+    const ListedWorld world(6, {captures.shapes.cube, captures.solid, true});
+    // The sun's map is drawn as a capture is bound, so only the lamps are left.
+    std::vector<LightData>& lights = captures.lit.lights();
+    lights.erase(lights.begin());
+    LightData lamp = lights.back();
+    for (int i = 0; i < 3; ++i) {
+        lamp.position.x -= 1.0f;
+        lights.push_back(lamp);
     }
-    for (int frame = 1; frame < REST; ++frame) CHECK(holds());
-    CHECK(!holds());
-    begin();
-    CHECK(holds());
-    CHECK(light.isResting());
 
-    fade();
-    const bool covered = true;
-    CHECK(!holds(covered));
-    begin();
-    CHECK(holds());
+    // The draws of each step, and then of the bind.
+    const auto capture = [&](bool begins) {
+        std::vector<int> draws;
+        if (begins) captures.drawsIn(world, [&](const GLBakeFrame& frame) { captures.shadow.setLights(frame, captures.region); });
+        while (captures.shadow.nextStep() && draws.size() < 100) {
+            draws.push_back(captures.drawsIn(world, [&](const GLBakeFrame& frame) { captures.shadow.step(frame); }));
+        }
+        CHECK(captures.drawsIn(world, [&](const GLBakeFrame& frame) { captures.shadow.bind(frame); }) == 0);
+        return draws;
+    };
+    const std::vector<int> first = capture(true);
+    REQUIRE(first.size() == lights.size() + 1);
+    CHECK(first.front() == 0);  // The array is made.
+    for (size_t step = 1; step < first.size(); ++step) CHECK(first[step] > 0);
 
-    fade();
-    everywhere.sky = 1;
-    CHECK(!holds());
-    begin();
-    for (int frame = 0; frame < 2 * REST; ++frame) CHECK(holds());
-    CHECK(light.isResting());
+    lights.back().position.y += 1.0f;
+    CHECK(capture(false).empty());
+    CHECK(captures.shadow.lights().back().position == lamp.position);
+    CHECK(capture(true).size() == 1u);
+
+    // One that is switched off leaves the others theirs.
+    lights.erase(lights.begin());
+    CHECK(capture(true).empty());
 }

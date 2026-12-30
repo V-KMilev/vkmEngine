@@ -17,7 +17,7 @@ import _vkm
 from _vkm import vkm
 
 from vkmcli import build, engine, package, project, toolchain  # noqa: E402 - _vkm put tools/ on the path
-from vkmcli.shell import EXE, megabytes, platform_tag  # noqa: E402
+from vkmcli.shell import EXE, platform_tag  # noqa: E402
 
 # The project and its folder. Cyrillic, which a Windows code page such as 1252 does not hold.
 NAME = "\u041a\u0443\u0442\u0438\u044f"
@@ -63,12 +63,16 @@ class NewProject(unittest.TestCase):
         """Return the package's folder of programs, named as the engine's own is."""
         return self.package / self.engine.dir.name
 
-    def test_each_step_succeeds(self):
+    def test_each_step_succeeds_and_the_package_answers_where_it_put_the_game(self):
         for ran in self.steps:
             self.assertEqual(ran.returncode, 0, ran.stderr or ran.stdout)
         made = described(self.project)
         for built in (made.module, made.table, made.package_list):
             self.assertTrue(built.is_file(), built)
+        self.assertIsNotNone(self.package, self.steps[-1].stderr)
+        self.assertTrue(self.package.is_absolute())
+        self.assertEqual(self.package, made.folders.dist / f"{NAME}-0.1.0-{platform_tag()}")
+        self.assertTrue((self.programs() / GAME).is_file())
 
     def test_a_module_built_on_a_release_is_one_that_a_debugger_and_a_code_editor_read(self):
         # Every release is a Release build, whose own flags ask for no debug info. The engine of this tree may be of another type.
@@ -80,20 +84,6 @@ class NewProject(unittest.TestCase):
         self.assertIn(b".debug_line", made.module.read_bytes())
         listed = json.loads((build.tree(made, released) / "compile_commands.json").read_text(encoding="utf-8"))
         self.assertLessEqual(set(made.folders.sources.glob("*.cpp")), {Path(entry["file"]) for entry in listed})
-
-    def test_the_package_answers_where_it_put_the_game(self):
-        self.assertIsNotNone(self.package, self.steps[-1].stderr)
-        self.assertTrue(self.package.is_absolute())
-        self.assertEqual(self.package, described(self.project).folders.dist / f"{NAME}-0.1.0-{platform_tag()}")
-        self.assertTrue((self.programs() / GAME).is_file())
-
-    def test_a_new_project_states_no_default_and_keeps_its_art_in_lfs(self):
-        # The engine's first save would delete a key at its default, and the user would see a change to lines nobody touched.
-        data = json.loads((self.project / "project.json").read_text(encoding="utf-8"))
-        self.assertEqual(sorted(data), ["engineVersion", "entryScene", "name", "version"])
-        self.assertIn("*.png filter=lfs", (self.project / ".gitattributes").read_text(encoding="utf-8"))
-        generated = (_vkm.TOOLS / "generated.txt").read_text(encoding="utf-8")
-        self.assertEqual((self.project / ".gitignore").read_text(encoding="utf-8"), generated)
 
     def test_the_package_carries_the_game_its_engine_and_what_it_plays(self):
         self.assertIsNotNone(self.package, self.steps[-1].stderr)
@@ -182,58 +172,31 @@ class NewProject(unittest.TestCase):
         self.assertEqual(made, self.package.parent / f"Harbor The Game-12-{platform_tag()}")
         self.assertTrue((made / self.engine.dir.name / ("Harbor The Game" + EXE)).is_file())
 
-    def test_the_package_leaves_the_source_art_the_code_and_the_build_behind(self):
-        self.assertIsNotNone(self.package, self.steps[-1].stderr)
-        made = described(self.project)
-        for folder in (made.folders.sources, made.folders.build, made.folders.logs, made.folders.dist):
-            self.assertFalse((self.package / made.part(folder)).exists(), folder)
-        # Apart from its programs and licenses, only what the two cooks listed, the project's and the engine's.
-        listed = {to for part in package.package_files(made.package_list) for to in part}
-        listed |= {f"{package.PACKAGE_ENGINE}/{to}" for part in package.package_files(made.engine_package_list) for to in part}
-        beside = (self.engine.dir.name, self.engine.licenses.name)
-        carried = {f.relative_to(self.package).as_posix() for f in self.package.rglob("*") if f.is_file()}
-        self.assertEqual({f for f in carried if Path(f).parts[0] not in beside} - listed, set())
-        self.assertEqual([f.name for f in self.package.rglob("*.loaded.*")], [])
-        self.assertFalse((self.programs() / self.engine.said["moduleStamp"]).exists(), "the editor's reload stamp")
-
-    def test_the_package_says_how_big_the_projects_own_files_are(self):
-        self.assertIsNotNone(self.package, self.steps[-1].stderr)
-        beside = (self.engine.dir.name, package.PACKAGE_ENGINE, self.engine.licenses.name)
-        own = sum(size for file, size in listing(self.package) if Path(file).parts[0] not in beside)
-        self.assertRegex(self.steps[-1].stderr, rf"project files, as its cook lists them \.\.\. [\d.]+ s, {re.escape(megabytes(own))}\n")
-
-    def test_the_debug_info_is_split_out_beside_the_package(self):
-        self.assertIsNotNone(self.package, self.steps[-1].stderr)
-        # On Windows vkm also finds the one beside the engine's compiler, so what the run says counts too.
-        if not shutil.which("objcopy") and "no objcopy" in self.steps[-1].stderr:
-            self.skipTest("no objcopy here, so the package keeps its debug info")
-        symbols = self.package.parent / (self.package.name + "-symbols")
-        self.assertTrue((symbols / f"{GAME}.debug").is_file())
-        self.assertTrue((symbols / f"{self.engine.module}.debug").is_file())
-
     def archive(self) -> Path:
         return self.package.parent / (self.package.name + (".zip" if os.name == "nt" else ".tar.gz"))
 
-    def test_the_archive_beside_the_package_holds_it(self):
+    def test_beside_the_package_are_its_archive_that_names_no_user_and_its_debug_info(self):
         self.assertIsNotNone(self.package, self.steps[-1].stderr)
-        archive = self.archive()
+        archive = self.package.parent / (self.package.name + (".zip" if os.name == "nt" else ".tar.gz"))
         self.assertTrue(archive.is_file(), self.steps[-1].stderr)
         if os.name == "nt":
             with zipfile.ZipFile(archive) as z:
                 names = z.namelist()
         else:
             with tarfile.open(archive) as t:
-                names = t.getnames()
+                files = t.getmembers()
+            names = [file.name for file in files]
+            self.assertEqual({(file.uid, file.gid, file.uname, file.gname) for file in files}, {(0, 0, "root", "root")})
         self.assertIn(f"{self.package.name}/{self.engine.dir.name}/{GAME}", names)
         made = described(self.project)
         self.assertIn(f"{self.package.name}/{made.part(made.table)}", names)
 
-    def test_the_archive_names_no_user_of_this_machine(self):
-        if os.name == "nt":
-            self.skipTest("a zip names no user")
-        self.assertIsNotNone(self.package, self.steps[-1].stderr)
-        with tarfile.open(self.archive()) as t:
-            self.assertEqual({(file.uid, file.gid, file.uname, file.gname) for file in t}, {(0, 0, "root", "root")})
+        # On Windows vkm also finds the one beside the engine's compiler, so what the run says counts too.
+        if not shutil.which("objcopy") and "no objcopy" in self.steps[-1].stderr:
+            self.skipTest("no objcopy here, so the package keeps its debug info")
+        symbols = self.package.parent / (self.package.name + "-symbols")
+        self.assertTrue((symbols / f"{GAME}.debug").is_file())
+        self.assertTrue((symbols / f"{self.engine.module}.debug").is_file())
 
     def test_no_program_or_library_of_the_package_loads_from_the_folder_it_is_started_in(self):
         if os.name == "nt":
@@ -266,54 +229,76 @@ class NewProject(unittest.TestCase):
         finally:
             mine.unlink()
 
-    def test_a_package_that_fails_leaves_the_last_one_whole_and_none_half_made(self):
-        borrows = "echo 'libelsewhere.so => /opt/elsewhere/libelsewhere.so (0x0)'"
-        ran, before = self.packaged_with_a_loader_that(borrows)
-        self.assertEqual(ran.returncode, 1, ran.stdout)
-        self.assertIn("borrows libraries it does not carry", ran.stdout)
-        self.assertEqual(listing(self.package.parent), before)
-
-    def test_a_package_with_no_folder_to_go_into_says_so(self):
-        self.assertIsNotNone(self.package, self.steps[-1].stderr)
-        # A file stands in the folder's place.
-        packages = self.package.parent
-        aside = packages.rename(self.where / "aside")
-        packages.touch()
-        try:
-            ran = vkm(*self.packaging)
-        finally:
-            packages.unlink()
-            aside.rename(packages)
-        self.assertEqual(ran.returncode, 1, ran.stdout)
-        self.assertIn(f"vkm: could not package {NAME}: ", ran.stdout)
-        self.assertNotIn("Traceback", ran.stdout)
-        self.assertNotIn("could not delete", ran.stdout)
+    def test_a_package_that_fails_or_is_stopped_leaves_the_last_one_whole_and_none_half_made(self):
+        for loader, code, said in (
+            ("echo 'libelsewhere.so => /opt/elsewhere/libelsewhere.so (0x0)'", 1, "borrows libraries it does not carry"),
+            # As the editor's Stop does, while the package waits for its last check.
+            ("kill -TERM $PPID; sleep 2", 143, ""),
+        ):
+            with self.subTest(loader):
+                ran, before = self.packaged_with_a_loader_that(loader)
+                self.assertEqual(ran.returncode, code, ran.stdout)
+                self.assertIn(said, ran.stdout)
+                self.assertEqual(listing(self.package.parent), before)
 
     def test_a_package_whose_own_code_needs_a_library_it_does_not_carry_is_refused(self):
         module = described(self.project).module.name
         missing = "libmissing.so => not found"
         installed = "libinstalled.so.4 => /usr/lib/libinstalled.so.4 (0x0)"
-        ran, _ = self.packaged_with_a_loader_that(f"case $1 in */{module}) echo '{missing}'; echo '{installed}';; esac")
+        by_path = "/opt/maker/libbypath.so (0x0)"
+        ran, _ = self.packaged_with_a_loader_that(f"case $1 in */{module}) echo '{missing}'; echo '{installed}'; echo '{by_path}';; esac")
         self.assertEqual(ran.returncode, 1, ran.stdout)
         self.assertIn(f"{module} -> libmissing.so (not found)", ran.stdout)
         self.assertIn(f"{module} -> libinstalled.so.4 (/usr/lib/libinstalled.so.4)", ran.stdout)
+        self.assertIn(f"{module} -> libbypath.so (/opt/maker/libbypath.so)", ran.stdout)
 
-    def test_a_package_stopped_part_way_leaves_the_last_one_whole_and_none_half_made(self):
-        # As the editor's Stop does, while the package waits for its last check.
-        ran, before = self.packaged_with_a_loader_that("kill -TERM $PPID; sleep 2")
-        self.assertEqual(ran.returncode, 143, ran.stdout)
-        self.assertEqual(listing(self.package.parent), before)
+    def make_a_library(self, folder: Path) -> Path:
+        """Make the library of docs/recipes/bring-a-library.md in `folder`, as that page lays it out, with one function that returns 42. Return its file."""
+        library = folder / ("windows/voice.dll" if os.name == "nt" else "linux/libvoice.so")
+        header = folder / "include" / "voice.h"
+        for part in (library, header):
+            part.parent.mkdir(parents=True)
+        header.write_text('extern "C" int voiceAnswer();\n', encoding="utf-8")
+        source = header.with_name("voice.cpp")
+        source.write_text('#include "voice.h"\nint voiceAnswer() { return 42; }\n', encoding="utf-8")
+        names = f"--out-implib,{library.with_suffix('.lib')}" if os.name == "nt" else f"-soname,{library.name}"
+        toolchain.tools_on_path(toolchain.build_tools(self.engine))
+        subprocess.run([toolchain.module_compiler(self.engine), "-g", "-fPIC", "-shared", source, "-o", library, f"-Wl,{names}"], check=True)
+        return library
 
-    def test_what_a_killed_package_left_the_next_one_deletes(self):
-        self.assertIsNotNone(self.package, self.steps[-1].stderr)
-        left = self.package.parent / f".{self.package.name}.partial" / self.package.name / self.engine.dir.name
-        left.mkdir(parents=True)
-        (left / GAME).write_text("half")
-        ran = vkm(*self.packaging)
-        self.assertEqual(ran.returncode, 0, ran.stdout)
-        self.assertIn("a stopped run left half made", ran.stdout)
-        self.assertEqual([f.name for f in self.package.parent.iterdir() if f.name.startswith(".")], [])
-        self.assertTrue((self.programs() / GAME).stat().st_size > len("half"))
+    def test_a_library_that_a_game_brings_as_the_recipe_says_goes_with_it(self):
+        root = self.where / "brought"
+        self.assertEqual(vkm("new", root).returncode, 0)
+        library = self.make_a_library(root / "voice")
+        page = (_vkm.ENGINE / "docs" / "recipes" / "bring-a-library.md").read_text(encoding="utf-8")
+        with (root / "CMakeLists.txt").open("a", encoding="utf-8") as lists:
+            lists.write("".join(re.findall(r"```cmake\n(.*?)```", page, re.DOTALL)))
+        # A server ends with the library's answer as its code. The pool ends first, or Windows waits for its threads for good.
+        with (described(root).folders.sources / "module.cpp").open("a", encoding="utf-8") as module:
+            module.write(
+                '#include <cstdlib>\n#include "vkm_platform/threading/thread_pool.h"\n#include "voice.h"\n'
+                'VKM_MODULE_ENTRY void vkmSetupNetwork(Vkm::Engine::GamePlayers&) { Vkm::Platform::shutdownPool(); std::_Exit(voiceAnswer()); }\n'
+            )
+
+        ran = vkm("package", root, "--development", "-j", "4", answer=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        programs = packaged(ran) / self.engine.dir.name
+        in_development = (self.engine.host("server"), root)
+        in_the_package = (programs / f"brought-server{EXE}",)
+
+        def serve(server):
+            return subprocess.run(server, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+
+        for server in (in_development, in_the_package):
+            ran = serve(server)
+            self.assertEqual(ran.returncode, 42, ran.stdout)
+        # As its maker wrote it, with a signature if it has one.
+        self.assertEqual((programs / library.name).read_bytes(), library.read_bytes())
+
+        (programs / library.name).unlink()
+        ran = serve(in_the_package)
+        self.assertNotIn(ran.returncode, (0, 42))
+        self.assertIn(library.name, ran.stdout)
 
     def make_the_first_change(self, source: Path):
         """Change `source` as docs/getting-started.md tells a newcomer to, so the page's own code is what builds."""

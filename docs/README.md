@@ -6,7 +6,7 @@ This is vkmEngine, a game engine. It gives a game its window, picture, sound, ph
  YOUR PROJECT              LOADED                       EVERY FRAME
                                                         +------------------------------------------------+
  scenes, prefabs --------> io --------> the world ----> |  input       what the player presses           |
- art ------> pipeline ---> resource --> its assets ---> |  script, animation, physics, water             |
+ art ------> pipeline ---> resource --> its assets ---> |  weather, script, animation, physics, water    |
  C++ code ---------------> script ----> behaviors ----> |              the world moves on, in equal steps|
                                                         |  ecs, terrain, ui, audio, particle             |
  other players <---------> net <----------------------> |              made ready for the eye and the ear|
@@ -28,6 +28,7 @@ A frame runs from top to bottom. The world moves on in **ticks**, steps of equal
 | [particle](particle.md) | Fire, smoke, sparks and trails |
 | [terrain](terrain.md) | Ground you sculpt and paint, and the plants on it |
 | [water](water.md) | Seas, rivers and pools, and what floats on them |
+| [weather](weather.md) | The clouds, the fog, the rain, the snow, the ice and the wind over the scene, and how the weather turns from one into another |
 | [render](render.md) | Draws the world: cameras, light, shadows, sky and effects |
 | [net](net.md) | Lets people play together through a server |
 | [resource](resource.md) | Keeps the loaded meshes, textures, sounds and other assets |
@@ -44,4 +45,4 @@ Each part is a folder of the source, and its page says which. Read the page of t
 - **To make a game**, start with [getting started](getting-started.md). [Features](features.md) lists what the engine can do.
 - **To work on the engine**, start with [contributing](../CONTRIBUTING.md), then [core](core.md).
 - **To do one task**, look in the [recipes](recipes.md). Some are for a game, and some for the engine.
-- **To look something up**, there are lists of the [components](reference/components.md), the [settings](reference/settings.md), the [systems](reference/systems.md) and the [jobs](reference/jobs.md), and an [API reference](https://vkmengine.com/docs/reference/) of the classes that a game's code can use.
+- **To look something up**, there are lists of the [components](reference/components.md), the [settings](reference/settings.md), the [values of a material](reference/materials.md), the [systems](reference/systems.md) and the [jobs](reference/jobs.md), and an [API reference](https://vkmengine.com/docs/reference/) of the classes that a game's code can use.

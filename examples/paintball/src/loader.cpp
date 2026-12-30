@@ -18,6 +18,7 @@
 #include "system/animation/animation_events.h"
 
 #include "marker.h"
+#include "paint.h"
 
 using namespace Vkm::Engine;
 
@@ -68,11 +69,10 @@ void Loader::onUpdate(float dt) {
         match(wanted);
         step(pulled);
     }
-    paintAll(marker->palette.balls, player->paint);
     const float along = m_owed / STEP;
     for (const Ball& one : m_balls) {
-        Transform* shell = tryGet<Transform>(one.shell);
-        if (shell) shell->position = glm::mix(one.before, one.at, along);
+        if (Transform* shell = tryGet<Transform>(one.shell)) shell->position = glm::mix(one.before, one.at, along);
+        if (Mesh* shell = tryGet<Mesh>(one.shell)) shell->color = marker->palette.of(player->paint);
     }
 }
 
@@ -108,7 +108,6 @@ void Loader::match(size_t wanted) {
         const EntityId shell = instantiate(ball, Transform{at}, entity());
         if (!shell) return;
         m_balls.push_back({shell, at, at, at, glm::vec3(0.0f, -pourSpeed, 0.0f)});
-        m_paint.reset();
     }
 }
 
@@ -211,14 +210,6 @@ void Loader::openLid(bool open, float dt) {
     m_open = glm::mix(m_open, open ? 1.0f : 0.0f, Math::damp(std::log(10.0f) / LID_TIME, dt));
     if (Transform* lid = tryGet<Transform>(m_lid)) {
         lid->rotation = glm::angleAxis(-glm::radians(lidTurn) * m_open, Math::WORLD_RIGHT);
-    }
-}
-
-void Loader::paintAll(const PaintMaterials& each, PaintColor paint) {
-    if (m_paint == paint) return;
-    m_paint = paint;
-    for (const Ball& one : m_balls) {
-        if (Mesh* shell = tryGet<Mesh>(one.shell)) shell->material = each.of(paint);
     }
 }
 

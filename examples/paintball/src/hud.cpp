@@ -9,9 +9,6 @@
 #include "ecs/component/ui/ui_element.h"
 #include "ecs/component/ui/ui_image.h"
 #include "ecs/component/ui/ui_text.h"
-#include "resource/resource_manager.h"
-#include "system/ui/text_layout.h"
-#include "system/ui/ui_fonts.h"
 
 #include "marker.h"
 #include "match.h"
@@ -40,12 +37,6 @@ std::string nameOf(PaintColor paint, PaintColor mine) {
 void write(Scene& scene, EntityId part, std::string_view words, const glm::vec4& color) {
     setText(scene, part, words);
     if (UIText* text = scene.tryGet<UIText>(part)) text->color = color;
-}
-
-// How wide the words of @p text are drawn, in the canvas's reference pixels.
-float widthOf(const ResourceManager& resources, const UIText& text) {
-    const FontAsset* font = resources.tryGet(uiFont(resources, text.font));
-    return font ? measureText(*font, text.text, text.pixelSize, text.capitals) : 0.0f;
 }
 
 // A player's name and points, as YOU 4.
@@ -214,13 +205,8 @@ void Hud::showFeed(PaintColor own, const Palette& palette) {
         const EntityId line  = findPart(FEED_LINES[n]);
         const FeedLine& said = m_feed[n];
         setHidden(line, said.until <= now);
-        const EntityId last = findPart(line, "Victim");
         write(scene(), findPart(line, "Shooter"), nameOf(said.shooter, said.own), shownColor(palette, said.shooter));
-        write(scene(), last, nameOf(said.victim, said.own), shownColor(palette, said.victim));
-        // PAINTED, and the shooter's name on it, ends where the victim's name starts, so each line ends at the edge.
-        const UIText* words = tryGet<UIText>(last);
-        UIElement* before   = tryGet<UIElement>(findPart(line, "Painted"));
-        if (words && before) before->position.x = -widthOf(resources(), *words);
+        write(scene(), findPart(line, "Victim"), nameOf(said.victim, said.own), shownColor(palette, said.victim));
     }
 }
 

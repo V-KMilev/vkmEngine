@@ -1,10 +1,10 @@
 /**
- * One surfel of the irradiance volume's atlas: the nearest surface a probe sees through one texel of its cube (GLIrradianceBaker). An RGBA32UI texel:
+ * One surfel of the irradiance volume's atlas: what a probe sees through one texel of its cube (GLIrradianceBaker), or along one of the rays that shaders/opengl/offline/irradiance/fold makes a surfel of. An RGBA32UI texel:
  *   x  the color it bounces, unorm8 rgb, and its material AO in alpha
  *   y  its normal, octahedral, two unorm16s
  *   z  its distance from the probe, negated where the probe sees its back
  *   w  the radiance it emits, RGB9E5
- * A zero distance is the sky, the atlas's clear: no surface is nearer than the capture's near plane.
+ * A zero distance is the sky, what the rays are cleared to: no surface is nearer than the capture's near plane.
  */
 
 #include "normal_codec.glsl"
@@ -13,7 +13,7 @@ struct Surfel {
     vec3  bounce;    ///< What it reflects of the light, diffuse and specular as one; a metal's f0.
     float ao;
     vec3  normal;
-    float distance;  ///< Negative where the probe sees its back.
+    float distance;  ///< Negative where the probe sees its back, 0 where it sees the sky.
     vec3  emission;
 };
 
@@ -58,8 +58,4 @@ Surfel unpackSurfel(uvec4 v) {
     s.distance = uintBitsToFloat(v.z);
     s.emission = unpackRGB9E5(v.w);
     return s;
-}
-
-bool surfelIsSky(uvec4 v) {
-    return v.z == 0u;
 }

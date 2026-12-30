@@ -22,11 +22,14 @@
 #include "core/clock.h"
 #include "core/frame_context.h"
 #include "editor_core_context.h"
+#include "editor_settings.h"
 #include "editor_state.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
 #include "io/asset/asset_names.h"
 #include "io/list_files.h"
+#include "io/project/roots.h"
+#include "io/whole_file_write.h"
 #include "mesh/lightmap_unwrap.h"
 #include "resource/asset/animation_clip_asset.h"
 #include "resource/asset/audio_clip_asset.h"
@@ -110,6 +113,14 @@ void dropGone(AssetFolder& folder, const std::set<std::string>& served) {
     }
 }
 
+// Not in the cook's own folder, which AssetFolder::removeUnnamedCooked() cleans.
+void removeLeftovers() {
+    WholeFileWrite::removeLeftovers(Roots::projectRoot(), Walk::Folder);
+    for (const fs::path& folder : {Roots::assets(), Roots::scenes(), Roots::prefabs(), EditorSettings::folder()}) {
+        WholeFileWrite::removeLeftovers(folder, Walk::Tree);
+    }
+}
+
 bool isCharted(AssetFolder& folder, const std::string& mesh) {
     const std::optional<TableRow> charts = folder.find(mesh, LIGHTMAP_USE);
     return charts && folder.isCurrent(*charts);
@@ -135,6 +146,9 @@ EditorCook::~EditorCook() {
     }
     m_wake.notify_all();
     if (m_thread.joinable()) m_thread.join();
+    if (m_unwrapping.valid()) m_unwrapping.wait();
+    // For what was unwrapped since the last look, and for a save that failed.
+    AssetFolder::project().save();
 }
 
 void EditorCook::post(std::string what, Job job) {
@@ -204,6 +218,7 @@ uint32_t EditorCook::unwrapsLeft() const {
 }
 
 void EditorCook::run() {
+    removeLeftovers();
     std::unique_lock<std::mutex> lock(m_lock);
     for (;;) {
         m_wake.wait(lock, [&] { return m_ending || !m_jobs.empty(); });
@@ -242,19 +257,22 @@ EditorCook::Found EditorCook::lookAt(const std::vector<Watched>& loaded) {
     if (found.files) cookUnserved(folder, *found.files, served);
     dropGone(folder, served);
     folder.saveChanges();
+    // For what was cooked of it since the last look, as a tile asked for it.
+    AssetFolder::engine().saveChanges();
     return found;
 }
 
 void EditorCook::cookChanged(AssetFolder& folder, const std::vector<Watched>& loaded, Found& found) {
     for (const Watched& asset : loaded) {
+        if (m_ending) return;
         // A file that is gone leaves its asset loaded.
         if (isGone(folder, AssetName::fileOf(asset.name))) continue;
         std::optional<TableRow> row = servingRow(folder, asset.type, asset.name, asset.use);
         if (!row) {
-            // Only a failure that is new is counted.
-            if (folder.failsStill(asset.name, rowUse(asset.type, asset.use))) continue;
-            if (!Cook::cookAsset(folder, asset.type, asset.name, asset.use)) {
-                ++found.failed;
+            const bool known = folder.failsStill(asset.name, rowUse(asset.type, asset.use));
+            if (known || !Cook::cookAsset(folder, asset.type, asset.name, asset.use)) {
+                found.failing.push_back(asset.name);
+                found.failed = found.failed || !known;
                 continue;
             }
             row = servingRow(folder, asset.type, asset.name, asset.use);
@@ -269,6 +287,7 @@ void EditorCook::cookUnserved(
     const std::set<std::string>& served
 ) {
     for (const std::string& file : files) {
+        if (m_ending) return;
         if (served.count(file) == 0 && cookedUnasked(file)) Cook::cookFile(folder, file);
     }
 }
@@ -280,11 +299,32 @@ void EditorCook::applyLook(EditorCoreContext& ec, Found found) {
         ++m_filesRevision;
     }
     m_toReload = std::move(found.changed);
-    if (found.failed > 0) {
-        const std::string message = std::to_string(found.failed)
-            + " asset(s) changed on disk do not cook: the Console says why";
-        ec.state.shell.toasts.push(ToastKind::Error, message);
+    m_failing  = std::move(found.failing);
+    if (!found.failed && !m_failing.empty()) return;
+    Toasts& toasts = ec.state.shell.toasts;
+    toasts.dismiss(std::exchange(m_failingSays, {}));
+    if (m_failing.empty()) return;
+    m_failingSays = std::to_string(m_failing.size()) + " asset(s) changed on disk do not cook: the Console says why";
+    toasts.push(ToastKind::Error, m_failingSays);
+}
+
+std::vector<std::string> EditorCook::namesOf(AssetType type) const {
+    std::vector<std::string> table = AssetFolder::project().namesOf(type);
+    if (m_filesRevision == 0) return table;
+    std::vector<std::string> names;
+    const std::string assets = std::string(Roots::Folder::assets) + "/";
+    for (std::string& name : table) {
+        const std::string file = AssetName::fileOf(name);
+        const bool under = file.rfind(assets, 0) == 0;
+        if (!under || std::binary_search(m_files.begin(), m_files.end(), file)) names.push_back(std::move(name));
     }
+    // The extension of a file tells its kind. A model file is not an asset itself: the table lists its parts.
+    for (const std::string& file : m_files) {
+        if (AssetName::kindOf(file) == type) names.push_back(file);
+    }
+    std::sort(names.begin(), names.end());
+    names.erase(std::unique(names.begin(), names.end()), names.end());
+    return names;
 }
 
 namespace {

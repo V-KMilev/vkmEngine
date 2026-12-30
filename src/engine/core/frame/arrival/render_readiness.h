@@ -21,7 +21,7 @@ struct RenderReadiness {
     bool     splashPending  = false;  ///< The splash's images are still being made.
     bool     loadingPending = false;  ///< The loading screen's picture is still being read or put up.
     bool     readsWorld     = true;   ///< Whether the backend's next frame reads the world; false while one comes up, before ArrivalStages::Stage::Gathered.
-    bool     rests          = false;  ///< The last frame was drawn, every startup program is ready, no sky's light is on its way and no bake is under way or owed, nor a texture out of use left to free. Only the frame's work moves on then (FrameWork::rests).
+    bool     rests          = false;  ///< The last frame was drawn, every startup program is ready, no sky's light is on its way, the clouds are those that the sky should show, and no bake is under way or owed, nor ground under the snow to be worked out, room for what a frame sends to be made or a texture out of use to be freed. Only the frame's work moves on then (FrameWork::rests).
 
     /// Whether startup programs are still owed, so no world can be drawn yet.
     bool compiling() const { return compiled < programs; }

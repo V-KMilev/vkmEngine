@@ -31,7 +31,7 @@ struct SkySettings {
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::SkySettings)
     VKM_F(hdrPath, "The sky's image, an .hdr of the project's")
-    VKM_F(intensity, 0.0f, 3.0f, "Scales the skybox and the indirect light")
+    VKM_F(intensity, 0.0f, 10.0f, "How bright the sky is, and the light that comes from it")
     VKM_F(showSkybox, "Off hides the sky's picture; it still lights the scene")
     VKM_F(procedural, "Bakes an atmosphere instead of the HDR, and drives the key light")
     VKM_F(mie, 0.0f, 10.0f, "Haze: the white round the sun; 1 is pristine air")

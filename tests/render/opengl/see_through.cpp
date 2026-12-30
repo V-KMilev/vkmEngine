@@ -1,5 +1,6 @@
-// What is seen through: the order that see-through surfaces blend in, the light that glass lets through, and how far it bends what is behind it.
+// What is seen through: the order that see-through surfaces and smoke blend in, the light that glass lets through, and how far it bends what is behind it.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -9,12 +10,14 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "ecs/component/effect/particle_emitter.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/hidden.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/scene.h"
 #include "ecs/settings/environment.h"
 #include "io/asset/engine_assets.h"
+#include "io/project/render_settings.h"
 #include "resource/asset/material_asset.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/asset/texture_params.h"
@@ -43,55 +46,137 @@ MeshHandle paneFromOrigin(ResourceManager& resources, const std::string& name, f
     return resources.add(std::move(made), name);
 }
 
-} // namespace
-
-TEST("of two panes that share an origin, their meshes standing apart, the nearer lies on top from either side") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    ResourceManager& r = screen.resources();
-    scene.environment().sky.sunElevation = -30.0f;  // a dark sky, against which they show
-    place(scene, paneFromOrigin(r, "test:toward", 1.0f), glowing(r, "test:red", {0.3f, 0.0f, 0.0f}), MIDDLE);
-    place(scene, paneFromOrigin(r, "test:away", -1.0f), glowing(r, "test:green", {0.0f, 0.3f, 0.0f}), MIDDLE);
-    const EntityId eye = addEye(scene, MIDDLE + glm::vec3(0.0f, 0.0f, 4.0f), MIDDLE);
-
-    const std::vector<Picture> frames = screen.shots({[&] {
-        Transform& pose = scene.get<Transform>(eye);
-        pose.position = MIDDLE - glm::vec3(0.0f, 0.0f, 4.0f);
-        pose.rotation = glm::quatLookAt(glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-    }});
-    REQUIRE(frames.size() == 2u);
-    const glm::vec3 redNearer   = frames[0].mean(SEEN);
-    const glm::vec3 greenNearer = frames[1].mean(SEEN);
-    std::printf("  the red one nearer: red %.0f, green %.0f; the green one: red %.0f, green %.0f\n", redNearer.x, redNearer.y, greenNearer.x, greenNearer.y);
-    // The one on top gives twice the light of the one it half covers.
-    CHECK(redNearer.x > 1.2f * redNearer.y);
-    CHECK(greenNearer.y > 1.2f * greenNearer.x);
+// One card that stays at @p at in a light of its own, so no other changes it.
+void puff(
+    Scene& scene,
+    const glm::vec3& at,
+    const glm::vec4& color,
+    float size = 0.2f,
+    ParticleBlend blend = ParticleBlend::Alpha
+) {
+    const EntityId id = scene.createEntity();
+    Transform pose;
+    pose.position = at;
+    scene.add(id, pose);
+    ParticleEmitter smoke;
+    smoke.blend        = blend;
+    smoke.emission     = 1.0f;
+    smoke.shape        = EmitShape::Point;
+    smoke.rate         = 0.0f;
+    smoke.burst        = 1;
+    smoke.speed        = {0.0f, 0.0f};
+    smoke.lifetime     = {1000.0f, 1000.0f};
+    smoke.acceleration = glm::vec3(0.0f);
+    smoke.size         = {size, size};
+    smoke.softness     = 0.0f;
+    smoke.color.keys   = {{0.0f, color}};
+    smoke.sizeOverLife.keys.clear();
+    scene.add(id, smoke);
 }
 
-TEST("two see-through surfaces at one distance keep their order, however many others are drawn with them") {
+} // namespace
+
+TEST("of what is seen through, the nearer lies on top, and two at one distance keep their order whatever else is drawn") {
     Screen screen;
     Scene& scene = screen.scene();
     ResourceManager& r = screen.resources();
     const Shapes shapes(r);
     scene.environment().sky.sunElevation = -30.0f;  // a dark sky, against which they show
-    const MaterialHandle red = glowing(r, "test:red", {0.3f, 0.0f, 0.0f});
-    place(scene, shapes.cube, red, MIDDLE);
-    place(scene, shapes.cube, glowing(r, "test:green", {0.0f, 0.3f, 0.0f}), MIDDLE);
-    addEye(scene, MIDDLE + glm::vec3(0.0f, 0.0f, 5.0f), MIDDLE);
+    const glm::vec3 redLight(0.3f, 0.0f, 0.0f);
+    const glm::vec3 greenLight(0.0f, 0.3f, 0.0f);
+    const MaterialHandle red   = glowing(r, "test:red", redLight);
+    const MaterialHandle green = glowing(r, "test:green", greenLight);
+    // In the middle two panes that share an origin, their meshes standing apart, the red one toward the eye. On its left two boxes in one place, and on its right two puffs of smoke.
+    place(scene, paneFromOrigin(r, "test:toward", 1.0f), red, MIDDLE);
+    place(scene, paneFromOrigin(r, "test:away", -1.0f), green, MIDDLE);
+    const glm::vec3 boxes = MIDDLE - glm::vec3(2.5f, 0.0f, 0.0f);
+    for (const MaterialHandle& look : {red, green}) place(scene, shapes.cube, look, boxes);
+    const glm::vec3 smoke = MIDDLE + glm::vec3(2.5f, 0.0f, 0.0f);
+    for (const glm::vec3& light : {redLight, greenLight}) puff(scene, smoke, glm::vec4(light, 0.5f));
+    const EntityId eye    = addEye(scene, MIDDLE + glm::vec3(0.0f, 0.0f, 4.0f), MIDDLE);
+    const Rect boxesSeen  = Rect::around(pixelOf(scene, eye, boxes + glm::vec3(0.0f, 0.0f, 0.5f)), 3);
+    const Rect smokeSeen  = Rect::around(pixelOf(scene, eye, smoke), 3);
 
-    const std::vector<Picture> frames = screen.shots({[&] {
-        // Low in front of the two. Past sixteen elements std::sort no longer leaves equal ones as they came.
-        for (int i = 0; i < 20; ++i) {
-            const glm::vec3 at(-3.0f + 0.25f * static_cast<float>(i), 0.2f, 2.0f - 0.5f * static_cast<float>(i % 4));
-            place(scene, shapes.cube, red, at, glm::vec3(0.1f));
-        }
-    }});
-    REQUIRE(frames.size() == 2u);
-    const glm::vec3 alone   = frames[0].mean(SEEN);
-    const glm::vec3 crowded = frames[1].mean(SEEN);
-    std::printf("  alone: red %.0f, green %.0f; among others: red %.0f, green %.0f\n", alone.x, alone.y, crowded.x, crowded.y);
-    REQUIRE(alone.y > 1.2f * alone.x);
-    CHECK_NEAR(crowded, alone, static_cast<float>(SAME_LEVELS));
+    const std::vector<Picture> frames = screen.shots({
+        [&] {
+            // Low in front of them. Past sixteen elements std::sort no longer leaves equal ones as they came.
+            for (int i = 0; i < 20; ++i) {
+                const float across = 0.25f * static_cast<float>(i);
+                place(scene, shapes.cube, red, {-3.0f + across, 0.2f, 2.0f - 0.5f * static_cast<float>(i % 4)}, glm::vec3(0.1f));
+                puff(scene, {-2.0f + across, 0.3f, 1.0f}, glm::vec4(redLight, 0.5f));
+            }
+        },
+        [&] {
+            Transform& pose = scene.get<Transform>(eye);
+            pose.position = MIDDLE - glm::vec3(0.0f, 0.0f, 4.0f);
+            pose.rotation = glm::quatLookAt(glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+        },
+    });
+    REQUIRE(frames.size() == 3u);
+    const glm::vec3 redNearer   = frames[1].mean(SEEN);
+    const glm::vec3 greenNearer = frames[2].mean(SEEN);
+    std::printf("  the red pane nearer: red %.0f, green %.0f; the green one: red %.0f, green %.0f\n", redNearer.x, redNearer.y, greenNearer.x, greenNearer.y);
+    // The one on top gives twice the light of the one it half covers.
+    CHECK(redNearer.x > 1.2f * redNearer.y);
+    CHECK(greenNearer.y > 1.2f * greenNearer.x);
+    for (const Rect& tied : {boxesSeen, smokeSeen}) {
+        const glm::vec3 alone   = frames[0].mean(tied);
+        const glm::vec3 crowded = frames[1].mean(tied);
+        std::printf("  two in one place alone: red %.0f, green %.0f; among others: red %.0f, green %.0f\n", alone.x, alone.y, crowded.x, crowded.y);
+        REQUIRE(alone.y > 1.2f * alone.x);
+        CHECK_NEAR(crowded, alone, static_cast<float>(SAME_LEVELS));
+    }
+}
+
+TEST("smoke and flames behind glass are seen through it, and smoke before it lies over it, at both sizes that smoke is drawn at") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    ResourceManager& r = screen.resources();
+    const Shapes shapes(r);
+    scene.environment().sky.sunElevation = -30.0f;  // a dark sky, against which they show
+    place(scene, shapes.cube, glowing(r, "test:green", {0.0f, 0.3f, 0.0f}), MIDDLE, {4.0f, 2.0f, 0.02f});
+    const glm::vec4 red(0.3f, 0.0f, 0.0f, 0.5f);
+    const glm::vec3 behind = MIDDLE + glm::vec3(-1.0f, 0.0f, -1.0f);
+    const glm::vec3 before = MIDDLE + glm::vec3(0.0f, 0.0f, 1.0f);
+    const glm::vec3 flame  = MIDDLE + glm::vec3(1.0f, 0.0f, -1.0f);
+    const glm::vec3 bare   = MIDDLE + glm::vec3(3.3f, 0.0f, -1.0f);   // past the pane's right edge
+    const glm::vec3 edge   = MIDDLE + glm::vec3(-2.5f, 0.0f, -1.0f);  // where the pane's left edge is seen
+    puff(scene, behind, red);
+    puff(scene, before, red);
+    for (const glm::vec3& at : {flame, bare}) puff(scene, at, red, 0.2f, ParticleBlend::Additive);
+    puff(scene, edge, glm::vec4(glm::vec3(red), 1.0f), 0.8f);
+    const EntityId eye = addEye(scene, MIDDLE + glm::vec3(0.0f, 0.0f, 4.0f), MIDDLE);
+
+    const std::vector<Picture> frames = screen.shots({
+        [&] {
+            // Smoke too clear to see that covers the picture often enough for all of it to be drawn at half size.
+            for (int i = 0; i < 16; ++i) puff(scene, MIDDLE - glm::vec3(0.0f, 0.0f, 3.0f), glm::vec4(0.0f), 4.0f);
+        },
+        [&] {
+            RenderSettings single = screen.graphics().settings();
+            single.msaaSamples = 1;
+            screen.graphics().set(single);
+        },
+    });
+    REQUIRE(frames.size() == 3u);
+    for (const Picture& frame : frames) {
+        const auto seen = [&](const glm::vec3& at) { return frame.mean(Rect::around(pixelOf(scene, eye, at), 3)); };
+        std::printf("  smoke behind: red %.0f, green %.0f; before: red %.0f, green %.0f; a flame behind: red %.0f, with no glass %.0f\n", seen(behind).x, seen(behind).y, seen(before).x, seen(before).y, seen(flame).x, seen(bare).x);
+        // The one on top gives twice the light of the one it half covers.
+        CHECK(seen(behind).y > 1.2f * seen(behind).x);
+        CHECK(seen(before).x > 1.2f * seen(before).y);
+        CHECK(seen(flame).x < 0.8f * seen(bare).x);
+
+        // The smoke behind the pane's edge is seen through the pane up to the edge and bare from there on, but for the pixel that the edge crosses.
+        const glm::vec2 across = pixelOf(scene, eye, edge);
+        const auto redAt = [&](int x) { return frame.at(static_cast<uint32_t>(across.x) + x, static_cast<uint32_t>(across.y)).x; };
+        const auto same  = [&](int x, int as) { return std::abs(redAt(x) - redAt(as)) <= static_cast<float>(SAME_LEVELS); };
+        int neither = 0;
+        for (int x = -6; x <= 6; ++x) neither += !same(x, -8) && !same(x, 8);
+        std::printf("    across the pane's edge: red %.0f bare, %.0f through the pane, %d pixels are neither\n", redAt(-8), redAt(8), neither);
+        CHECK(redAt(-8) > 1.2f * redAt(8));
+        CHECK(neither <= 1);
+    }
 }
 
 TEST("clear glass casts no shadow, and casts one where its transmission or the mask of it stops the light") {

@@ -5,7 +5,7 @@
  *
  * The key is part of the file format.
  *
- * Hierarchy has no row, because its parent may not exist yet when an entity is read. VKM_SCENE_VALUE_COMPONENTS leaves out ScriptComponent, which the editor changes as a whole.
+ * Hierarchy has no row, because its parent may not exist yet when an entity is read. VKM_SCENE_VALUE_COMPONENTS leaves out ScriptComponent, whose behaviors are of the game's own types.
  *
  * The types are only declared here, so a file that names a key or a row pays for no component. A .cpp that expands the list against the types themselves includes io/scene/scene_component_types.h.
  */
@@ -18,7 +18,6 @@
     X(Transform,           "Transform")           \
     X(Hidden,              "Hidden")              \
     X(Mesh,                "Mesh")                \
-    X(LOD,                 "LOD")                 \
     X(Light,               "Light")               \
     X(Camera,              "Camera")              \
     X(FollowCamera,        "FollowCamera")        \
@@ -32,6 +31,7 @@
     X(Rigidbody,           "Rigidbody")           \
     X(Collider,            "Collider")            \
     X(CharacterController, "CharacterController") \
+    X(CharacterEye,        "CharacterEye")        \
     X(Buoyancy,            "Buoyancy")            \
     X(Joint,               "Joint")               \
     X(Ragdoll,             "Ragdoll")             \

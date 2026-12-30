@@ -18,6 +18,7 @@
 #include "editor_state.h"
 #include "ui/editor_dialogs.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
@@ -65,6 +66,21 @@ void noteMissing(const std::string& path, const char* what) {
     std::error_code ec;
     if (!path.empty() && !std::filesystem::exists(Roots::projectRoot() / path, ec)) {
         cardNote(Note::Warning, "No file there: %s", what);
+    }
+}
+
+// In gray, while the field is empty, stands the folder that the game's name gives.
+void drawPlayerFolder(Rows<Project>& rows, const Project& saved) {
+    const Project& project = rows.value();
+    rows.rowWith<&Project::playerFolder>([&](std::string& folder, const FieldInfo&, MixedParts) {
+        return ImGui::InputTextWithHint("##v", Roots::fileNameOf(project.name).c_str(), &folder);
+    });
+    const std::string now = Roots::fileNameOf(project.playerFolderOrName());
+    const std::string was = Roots::fileNameOf(saved.playerFolderOrName());
+    if (now.empty()) {
+        cardNote(Note::Warning, "No folder can be named so: the game keeps no saves, settings or logs. Write another here.");
+    } else if (now != was && !was.empty()) {
+        cardNote(Note::Warning, "Anyone who has played starts afresh: their saves and settings stay in '%s'. Write that here to keep them.", was.c_str());
     }
 }
 
@@ -157,7 +173,7 @@ bool addedName(const char* id, const char* hint, std::string& typed, Taken&& tak
     ImGui::BeginDisabled(!canAdd);
     const bool pressed = actionButton("Add", ButtonRole::Plain, addWidth);
     ImGui::EndDisabled();
-    if (isTaken) ImGui::SetItemTooltip("'%s' is taken", typed.c_str());
+    if (isTaken) itemTip("'%s' is taken", typed.c_str());
     return canAdd && (entered || pressed);
 }
 
@@ -190,11 +206,11 @@ bool ProjectSettingsPanel::drawAction(InputAction& action, size_t index, const P
         InputBinding& binding = action.bindings[b];
         const bool below = binding.scale < 0.0f;
         if (ImGui::Button(((below ? "-" : "") + bindingName(binding) + "###key").c_str())) ImGui::OpenPopup("##binding");
-        if (std::abs(binding.scale) != 1.0f) ImGui::SetItemTooltip("Scale %g", binding.scale);
+        if (std::abs(binding.scale) != 1.0f) itemTip("Scale %g", binding.scale);
         bool removed = false;
         if (ImGui::BeginPopup("##binding")) {
             if (ImGui::MenuItem("Pushes Below Zero", nullptr, below)) binding.scale = -binding.scale;
-            ImGui::SetItemTooltip("axis() is negative while this key is down, as for S on Move/Forward and A on Move/Right");
+            itemTip("axis() is negative while this key is down, as for S on Move/Forward and A on Move/Right");
             removed = ImGui::MenuItem("Remove");
             ImGui::EndPopup();
         }
@@ -353,7 +369,7 @@ void ProjectSettingsPanel::drawFonts(EditorContext& ec, Project& project) {
     drawEntries(fonts, [&](size_t i) {
         ImGui::AlignTextToFramePadding();
         clippedLine(fonts[i].c_str(), ImGui::GetContentRegionAvail().x - removeRoom(), false);
-        ImGui::SetItemTooltip("%s", fonts[i].c_str());
+        itemTip("%s", fonts[i].c_str());
         const bool removed = removeButton("remove", "Remove this font");
         noteMissing(fonts[i], "no text draws in it.");
         return removed;
@@ -410,6 +426,7 @@ void ProjectSettingsPanel::drawProject(EditorContext& ec, Project& project) {
 
     Rows<Project> rows(project, {}, nullptr);
     rows.row<&Project::name>();
+    drawPlayerFolder(rows, ec.state.project.saved);
     drawIcon(ec, rows);
     rows.row<&Project::version>();
     const FilePicker::Options scenes = pickerOf(

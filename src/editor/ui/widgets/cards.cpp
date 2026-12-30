@@ -8,6 +8,7 @@
 #include <imgui_internal.h>
 
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/text_lines.h"
 
@@ -15,7 +16,15 @@ namespace Vkm::Engine {
 
 namespace {
 
-constexpr const char* CARD_OPEN = "##open";  ///< In ImGui's storage, under the card's own id.
+constexpr const char* CARD_OPEN = "##open";     ///< In ImGui's storage, under the card's own id.
+constexpr const char* HEAD_END  = "##headEnd";  ///< In ImGui's storage, one for the window: where the last card's head ended.
+
+constexpr float NO_HEAD = -1.0f;
+
+// Whether nothing was drawn since the last card's head, as after a closed card.
+bool rightAfterHead() {
+    return ImGui::GetStateStorage()->GetFloat(ImHashStr(HEAD_END), NO_HEAD) == ImGui::GetCursorPosY();
+}
 
 bool cardHeader(const char* title, EditorIcon icon, bool defaultOpen, const char* menu) {
     ImGuiStorage* storage = ImGui::GetStateStorage();
@@ -71,6 +80,7 @@ bool cardHeader(const char* title, EditorIcon icon, bool defaultOpen, const char
         ImGui::SetCursorScreenPos(ImVec2(max.x - button, min.y + (height - button) * 0.5f));
         menuButton(menu, button);
     }
+    storage->SetFloat(ImHashStr(HEAD_END), ImGui::GetCursorPosY());
     return open;
 }
 } // namespace
@@ -83,13 +93,13 @@ void menuButton(const char* popup, float size) {
 
 bool beginComponentCard(const char* title, EditorIcon icon, bool defaultOpen, const char* menu) {
     ImGui::PushID(title);
-    ImGui::Dummy(ImVec2(0.0f, EditorStyle::px(EditorStyle::TIGHT)));
+    if (!rightAfterHead()) ImGui::Dummy(ImVec2(0.0f, EditorStyle::px(EditorStyle::TIGHT)));
     return cardHeader(title, icon, defaultOpen, menu);
 }
 
 void endComponentCard() {
     ImGui::PopID();
-    ImGui::Dummy(ImVec2(0.0f, EditorStyle::px(EditorStyle::TIGHT)));
+    if (!rightAfterHead()) ImGui::Dummy(ImVec2(0.0f, EditorStyle::px(EditorStyle::TIGHT)));
 }
 
 namespace {
@@ -120,7 +130,7 @@ bool componentChip(const char* title, EditorIcon icon) {
     ImGui::SetCursorScreenPos(ImVec2(at.x + width - height, at.y));
     const bool removed = ImGui::InvisibleButton("##remove", ImVec2(height, height));
     const bool hot     = ImGui::IsItemHovered();
-    ImGui::SetItemTooltip("Remove %s", title);
+    itemTip("Remove %s", title);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 max(at.x + width, at.y + height);
@@ -202,7 +212,7 @@ bool foldRow(const char* label, bool& open, bool overridden, bool mixed) {
     ImGui::PushID(label);
     if (ImGui::InvisibleButton("##fold", ImVec2(width, height))) open = !open;
     ImGui::PopID();
-    if (mixed) ImGui::SetItemTooltip("%s", SOME_DIFFER);
+    if (mixed) itemTip("%s", SOME_DIFFER);
 
     const bool hovered = ImGui::IsItemHovered();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -232,8 +242,8 @@ bool storedFold(const char* label, bool defaultOpen, bool overridden, bool mixed
 
 } // namespace
 
-bool beginFold(const char* label, bool defaultOpen) {
-    if (!storedFold(label, defaultOpen, false, false)) return false;
+bool beginFold(const char* label, bool defaultOpen, bool overridden) {
+    if (!storedFold(label, defaultOpen, overridden, false)) return false;
     ImGui::PushID(label);
     ImGui::Indent(EditorStyle::px(EditorStyle::INDENT));
     return true;
@@ -280,7 +290,7 @@ bool moreFold(int rows, bool overridden, bool mixed) {
         open = !open;
         storage->SetBool(id, open);
     }
-    if (mixed) ImGui::SetItemTooltip("%s", SOME_DIFFER);
+    if (mixed) itemTip("%s", SOME_DIFFER);
 
     const ImVec4& rest = overridden ? EditorStyle::ACCENT : EditorStyle::TEXT_SECONDARY;
     const ImVec4& hot  = overridden ? EditorStyle::ACCENT_HOV : EditorStyle::TEXT_LABEL;

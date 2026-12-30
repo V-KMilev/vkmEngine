@@ -25,11 +25,17 @@
                 ],
                 "levels": [
                   {
+                    "bronze": 68.0,
+                    "gold": 22.0,
                     "scene": "scenes/square.json",
+                    "silver": 34.0,
                     "title": "THE SQUARE"
                   },
                   {
+                    "bronze": 41.0,
+                    "gold": 14.0,
                     "scene": "scenes/harbor.json",
+                    "silver": 21.0,
                     "title": "THE HARBOR"
                   }
                 ],
@@ -116,6 +122,7 @@
           "backAction": "",
           "pausesGame": false,
           "referenceHeight": 1080.0,
+          "referenceWidth": 0.0,
           "sortOrder": 0,
           "toggleAction": ""
         }
@@ -150,6 +157,7 @@
           "backAction": "",
           "pausesGame": true,
           "referenceHeight": 1080.0,
+          "referenceWidth": 1680.0,
           "sortOrder": 10,
           "toggleAction": ""
         }
@@ -185,6 +193,7 @@
           "backAction": "Menu",
           "pausesGame": true,
           "referenceHeight": 1080.0,
+          "referenceWidth": 1680.0,
           "sortOrder": 10,
           "toggleAction": ""
         }
@@ -220,6 +229,7 @@
           "backAction": "Menu",
           "pausesGame": true,
           "referenceHeight": 1080.0,
+          "referenceWidth": 1680.0,
           "sortOrder": 10,
           "toggleAction": ""
         }
@@ -255,6 +265,7 @@
           "backAction": "",
           "pausesGame": true,
           "referenceHeight": 1080.0,
+          "referenceWidth": 1680.0,
           "sortOrder": 10,
           "toggleAction": "Menu"
         }
@@ -290,6 +301,7 @@
           "backAction": "",
           "pausesGame": true,
           "referenceHeight": 1080.0,
+          "referenceWidth": 1680.0,
           "sortOrder": 10,
           "toggleAction": ""
         }
@@ -327,6 +339,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -405,6 +418,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -478,6 +492,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -551,6 +566,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -625,6 +641,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -699,6 +716,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -772,6 +790,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -825,6 +844,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -899,6 +919,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -973,6 +994,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -1046,6 +1068,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -1098,6 +1121,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -1182,6 +1206,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -1260,6 +1285,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -1333,6 +1359,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -1411,6 +1438,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -1530,6 +1558,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -1608,6 +1637,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -1681,6 +1711,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -1803,6 +1834,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -1876,6 +1908,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -1954,6 +1987,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -2027,6 +2061,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -2153,6 +2188,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -2226,6 +2262,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -2304,6 +2341,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -2377,6 +2415,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -2455,6 +2494,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -2533,6 +2573,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -2611,6 +2652,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -2684,6 +2726,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -2758,6 +2801,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -2832,6 +2876,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -2905,6 +2950,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -2957,6 +3003,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -3053,6 +3100,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -3170,6 +3218,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -3284,6 +3333,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -3357,6 +3407,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -3430,6 +3481,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -3508,6 +3560,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -3581,6 +3634,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -3698,6 +3752,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -3794,6 +3849,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -3890,6 +3946,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -3986,6 +4043,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4038,6 +4096,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4111,6 +4170,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4189,6 +4249,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4241,6 +4302,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4293,6 +4355,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4345,6 +4408,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4418,6 +4482,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4491,6 +4556,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -4608,6 +4674,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -4704,6 +4771,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -4800,6 +4868,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -4852,6 +4921,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -4925,6 +4995,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -4998,6 +5069,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -5050,6 +5122,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -5128,6 +5201,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -5211,6 +5285,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -5294,6 +5369,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -5377,6 +5453,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -5460,6 +5537,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -5542,6 +5620,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -5638,6 +5717,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -5734,6 +5814,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -5830,6 +5911,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -5926,6 +6008,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -6022,6 +6105,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -6074,6 +6158,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -6147,6 +6232,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -6225,6 +6311,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -6277,6 +6364,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -6329,6 +6417,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -6381,6 +6470,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -6433,6 +6523,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -6506,6 +6597,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -6579,6 +6671,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -6652,6 +6745,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -6725,6 +6819,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -6798,6 +6893,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -6871,6 +6967,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -6944,6 +7041,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -7017,6 +7115,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -7090,6 +7189,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7168,6 +7268,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7241,6 +7342,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7314,6 +7416,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7387,6 +7490,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7460,6 +7564,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7533,6 +7638,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7606,6 +7712,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7679,6 +7786,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7752,6 +7860,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -7825,6 +7934,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -7898,6 +8008,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -7971,6 +8082,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -8044,6 +8156,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -8117,6 +8230,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -8190,6 +8304,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -8263,6 +8378,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -8336,6 +8452,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -8409,6 +8526,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -8482,6 +8600,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -8555,6 +8674,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -8628,6 +8748,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -8701,6 +8822,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -8774,6 +8896,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -8847,6 +8970,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -8920,6 +9044,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -8993,6 +9118,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -9066,6 +9192,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -9139,6 +9266,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -9212,6 +9340,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -9285,6 +9414,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -9358,6 +9488,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -9431,6 +9562,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -9548,6 +9680,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -9678,6 +9811,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -9808,6 +9942,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -9938,6 +10073,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10068,6 +10204,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10154,6 +10291,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10227,6 +10365,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10305,6 +10444,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10387,6 +10527,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10460,6 +10601,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10538,6 +10680,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10620,6 +10763,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10702,6 +10846,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10775,6 +10920,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10853,6 +10999,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -10935,6 +11082,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11008,6 +11156,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11086,6 +11235,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11138,6 +11288,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11190,6 +11341,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11242,6 +11394,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11294,6 +11447,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11367,6 +11521,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11445,6 +11600,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11497,6 +11653,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11549,6 +11706,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11601,6 +11759,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11674,6 +11833,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11752,6 +11912,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11772,7 +11933,7 @@
         },
         "UIHint": {
           "line": 183,
-          "text": "Fill the whole screen, or play in a window beside your other ones."
+          "text": "A window beside your other ones, or the whole screen. Borderless stays on it while you use another monitor."
         },
         "UIImage": {
           "color": [
@@ -11834,6 +11995,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11916,6 +12078,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -11998,6 +12161,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12080,6 +12244,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12153,6 +12318,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12231,6 +12397,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12313,6 +12480,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12386,6 +12554,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12464,6 +12633,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12546,6 +12716,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12619,6 +12790,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12697,6 +12869,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12779,6 +12952,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12861,6 +13035,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -12943,6 +13118,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13025,6 +13201,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13107,6 +13284,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13189,6 +13367,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13271,6 +13450,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13344,6 +13524,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13422,6 +13603,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13504,6 +13686,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13586,6 +13769,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13668,6 +13852,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13746,6 +13931,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13819,6 +14005,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13892,6 +14079,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -13965,6 +14153,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -14038,6 +14227,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -14111,6 +14301,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -14184,6 +14375,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -14257,6 +14449,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -14330,6 +14523,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -14403,6 +14597,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -14476,6 +14671,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -14549,6 +14745,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -14622,6 +14819,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -14695,6 +14893,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -14768,6 +14967,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -14841,6 +15041,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -14914,6 +15115,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -14987,6 +15189,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -15060,6 +15263,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -15133,6 +15337,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -15221,6 +15426,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -15299,6 +15505,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -15416,6 +15623,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -15481,6 +15689,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -15564,6 +15773,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -15642,6 +15852,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -15725,6 +15936,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -15803,6 +16015,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -15920,6 +16133,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -15998,6 +16212,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -16115,6 +16330,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -16193,6 +16409,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -16310,6 +16527,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -16388,6 +16606,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -16505,6 +16724,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -16583,6 +16803,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -16700,6 +16921,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -16778,6 +17000,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -16895,6 +17118,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -16973,6 +17197,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17090,6 +17315,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -17168,6 +17394,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17239,8 +17466,9 @@
           "index": 0,
           "next": 266,
           "options": [
-            "WINDOW",
-            "FULLSCREEN"
+            "WINDOWED",
+            "FULLSCREEN",
+            "BORDERLESS"
           ],
           "text": 225
         },
@@ -17251,6 +17479,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -17329,6 +17558,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17415,6 +17645,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -17493,6 +17724,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17576,6 +17808,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -17654,6 +17887,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17741,6 +17975,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -17819,6 +18054,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -17902,6 +18138,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -17980,6 +18217,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18067,6 +18305,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -18145,6 +18384,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18229,6 +18469,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -18307,6 +18548,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18390,6 +18632,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -18468,6 +18711,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18553,6 +18797,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -18631,6 +18876,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18716,6 +18962,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -18794,6 +19041,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -18877,6 +19125,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -18955,6 +19204,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19038,6 +19288,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -19116,6 +19367,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19199,6 +19451,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -19277,6 +19530,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19394,6 +19648,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -19459,6 +19714,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19576,6 +19832,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -19641,6 +19898,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19758,6 +20016,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -19867,6 +20126,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -19984,6 +20244,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -20057,6 +20318,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -20135,6 +20397,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -20213,6 +20476,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -20330,6 +20594,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -20447,6 +20712,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -20564,6 +20830,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -20681,6 +20948,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -20798,6 +21066,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -20915,6 +21184,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -21032,6 +21302,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -21149,6 +21420,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -21266,6 +21538,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -21383,6 +21656,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -21500,6 +21774,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -21617,6 +21892,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -21734,6 +22010,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -21851,6 +22128,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -21968,6 +22246,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -22085,6 +22364,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -22202,6 +22482,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -22319,6 +22600,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -22436,6 +22718,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -22553,6 +22836,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -22670,6 +22954,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -22787,6 +23072,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -22904,6 +23190,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -23021,6 +23308,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -23138,6 +23426,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -23255,6 +23544,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -23372,6 +23662,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -23489,6 +23780,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -23606,6 +23898,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -23723,6 +24016,7 @@
           ],
           "blocksPointer": true,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             1.0,
@@ -23796,6 +24090,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -23874,6 +24169,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -23952,6 +24248,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -24025,6 +24322,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -24103,6 +24401,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -24181,6 +24480,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -24254,6 +24554,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,
@@ -24332,6 +24633,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -24410,6 +24712,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.0,

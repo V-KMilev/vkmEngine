@@ -42,23 +42,23 @@ inline bool unsaved(const EditorState& state, const Project& edited) {
  *
  * @param panels The person's flags.
  * @param window The window to look up.
- * @return The flag, or null for the asset window, which has none.
+ * @return The flag.
  */
-inline bool* shownFlag(Panels& panels, EditorWindow window) {
+inline bool& shownFlag(Panels& panels, EditorWindow window) {
     switch (window) {
-        case EditorWindow::Hierarchy:       return &panels.showHierarchy;
-        case EditorWindow::Inspector:       return &panels.showInspector;
-        case EditorWindow::Terrain:         return &panels.showTerrain;
-        case EditorWindow::RenderSettings:  return &panels.showRenderSettings;
-        case EditorWindow::Assets:          return &panels.showAssets;
-        case EditorWindow::Animation:       return &panels.showAssets;
-        case EditorWindow::Console:         return &panels.showAssets;
-        case EditorWindow::Preferences:     return &panels.showPreferences;
-        case EditorWindow::ProjectSettings: return &panels.showProjectSettings;
-        case EditorWindow::AssetWindow:     return nullptr;
+        case EditorWindow::Hierarchy:       return panels.showHierarchy;
+        case EditorWindow::Inspector:       return panels.showInspector;
+        case EditorWindow::Terrain:         return panels.showTerrain;
+        case EditorWindow::RenderSettings:  return panels.showRenderSettings;
+        case EditorWindow::Chat:            return panels.showChat;
+        case EditorWindow::Assets:          return panels.showAssets;
+        case EditorWindow::Animation:       return panels.showAssets;
+        case EditorWindow::Console:         return panels.showAssets;
+        case EditorWindow::Preferences:     return panels.showPreferences;
+        case EditorWindow::ProjectSettings:
         case EditorWindow::Count:           break;
     }
-    return nullptr;
+    return panels.showProjectSettings;
 }
 
 /**
@@ -68,21 +68,21 @@ inline bool* shownFlag(Panels& panels, EditorWindow window) {
  * @param window The window to show.
  */
 inline void showWindow(EditorState& state, EditorWindow window) {
-    if (bool* shown = shownFlag(state.person.panels, window)) *shown = true;
+    shownFlag(state.person.panels, window) = true;
     state.shell.requests.post(window);
 }
 
 /**
- * @brief Hide @p window if it shows, else show it and bring it forward.
+ * @brief Hide @p window if it shows in front, else show it and bring it forward.
  *
  * @param state  Takes the window's flag and the request.
- * @param window One without a flag is left alone.
+ * @param window The window to show or hide.
  */
 inline void toggleWindow(EditorState& state, EditorWindow window) {
-    bool* shown = shownFlag(state.person.panels, window);
-    if (!shown) return;
-    if (*shown) *shown = false;
-    else        showWindow(state, window);
+    bool& shown = shownFlag(state.person.panels, window);
+    const bool behind = state.shell.behind.test(static_cast<size_t>(window));
+    if (shown && !behind) shown = false;
+    else                  showWindow(state, window);
 }
 
 /**

@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -56,35 +57,29 @@ class GpuTimer {
  *
  * A piece counts units of one of the job's meters. A meter is a kind of piece whose pieces cost alike besides their units, and whose units cost alike.
  */
-class FrameJob {
-    public:
-        /// What the job's next piece is.
-        struct Piece {
-            uint8_t  meter = 0;      ///< The meter its units count in, below FrameWork::METERS.
-            uint64_t least = 1;      ///< The units of its smallest piece, which it cannot split; one at least.
-            bool     gpu   = false;  ///< Whether it gives the GPU work, which is then timed too.
-        };
+struct FrameJob {
+    /// What the job's next piece is.
+    struct Piece {
+        uint8_t  meter = 0;      ///< The meter its units count in, below FrameWork::METERS.
+        uint64_t least = 1;      ///< The units of its smallest piece, which it cannot split; one at least.
+        bool     gpu   = false;  ///< Whether it gives the GPU work, which is then timed too.
+    };
 
-        FrameJob() = default;
-        virtual ~FrameJob() = default;
+    /**
+     * @brief Makes a job of two methods of @p owner.
+     *
+     * @param owner  Outlives the job, and so the lane it is added to.
+     * @param nextOf Becomes next.
+     * @param runOf  Becomes run.
+     */
+    template <typename Owner>
+    FrameJob(Owner& owner, std::optional<Piece> (Owner::*nextOf)(), uint64_t (Owner::*runOf)(uint64_t most))
+        : next([&owner, nextOf] { return (owner.*nextOf)(); })
+        , run([&owner, runOf](uint64_t most) { return (owner.*runOf)(most); })
+    {}
 
-        FrameJob(const FrameJob& other) = delete;
-        FrameJob& operator=(const FrameJob& other) = delete;
-
-        FrameJob(FrameJob && other) = delete;
-        FrameJob& operator=(FrameJob && other) = delete;
-
-    public:
-        /// The next piece; none while it has nothing to do.
-        virtual std::optional<Piece> next() = 0;
-
-        /**
-         * @brief Do the piece next() named.
-         *
-         * @param most The units it may do, next()'s least at the fewest.
-         * @return The units done, at most @p most. 0 ends its turn this frame.
-         */
-        virtual uint64_t run(uint64_t most) = 0;
+    std::function<std::optional<Piece>()> next;  ///< Names the next piece and does none of it; none while the job has nothing to do.
+    std::function<uint64_t(uint64_t)>     run;   ///< Does the piece that next named, in at most the units it is given, which are the piece's least at the fewest. Returns the units done; 0 ends the job's turn this frame.
 };
 
 /**
@@ -109,11 +104,11 @@ class FrameLane {
          *
          * Add every job before the lane first runs: a span awaiting its time names its job by place, which an add moves.
          *
-         * @param job      Outlives the lane.
+         * @param job      Two methods of the owner, as `{*this, &Owner::nextPiece, &Owner::runPiece}`.
          * @param priority Lower runs first.
          * @param name     What the profiler and the frame report call it; a literal, as the profiler keeps the pointer.
          */
-        void add(FrameJob& job, uint8_t priority, const char* name);
+        void add(FrameJob job, uint8_t priority, const char* name);
 
     private:
         friend class FrameWork;

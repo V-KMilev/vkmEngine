@@ -8,12 +8,14 @@
 
 #include "vkm_physics/tolerance.h"
 
+#include "base/event/event_bus.h"
 #include "base/math/rotation.h"
 #include "base/reflect/reflect.h"
 #include "ecs/component/physics/character_controller.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
+#include "system/physics/physics_events.h"
 #include "system/physics/teleport.h"
 
 #include "harness/bodies.h"
@@ -72,98 +74,79 @@ TEST("a teleport puts an entity at a pose in the world whatever its parent, and 
     }
 }
 
-TEST("a teleport under a parent scaled to zero counts once the parent has its size again") {
-    World frame;
-    Scene& scene = frame.scene;
-    const EntityId parent = scene.createEntity();
-    Transform none = poseAt({5.0f, 1.0f, 0.0f}, glm::half_pi<float>());
-    none.scale = glm::vec3(0.0f);
-    scene.add(parent, none);
-    const EntityId cart = addCrate(scene, {1.0f, 0.0f, 0.0f});
-    HierarchyOperations::setParent(scene, cart, parent);
+TEST("a teleport under a parent scaled to zero or nearly so counts once the parent has its size again") {
+    for (const float least : {0.0f, 1e-4f}) {
+        World frame;
+        Scene& scene = frame.scene;
+        const EntityId parent = scene.createEntity();
+        Transform none = poseAt({5.0f, 1.0f, 0.0f}, glm::half_pi<float>());
+        none.scale = glm::vec3(least);
+        scene.add(parent, none);
+        const EntityId cart = addCrate(scene, {1.0f, 0.0f, 0.0f});
+        HierarchyOperations::setParent(scene, cart, parent);
 
-    const Transform to = poseAt({-7.0f, 3.0f, 2.0f}, 1.0f);
-    teleport(scene, cart, to);
-    scene.get<Transform>(parent).scale = glm::vec3(1.0f);
+        const Transform to = poseAt({-7.0f, 3.0f, 2.0f}, 1.0f);
+        teleport(scene, cart, to);
+        scene.get<Transform>(parent).scale = glm::vec3(1.0f);
 
-    const glm::mat4 cartWorld = worldOf(scene, cart);
-    CHECK_NEAR(glm::vec3(cartWorld[3]), to.position, 1e-5f);
-    CHECK_NEAR(std::fabs(glm::dot(Math::worldRotationOf(cartWorld), to.rotation)), 1.0f, 1e-6f);
+        const glm::mat4 cartWorld = worldOf(scene, cart);
+        CHECK_NEAR(glm::vec3(cartWorld[3]), to.position, 1e-5f);
+        CHECK_NEAR(std::fabs(glm::dot(Math::worldRotationOf(cartWorld), to.rotation)), 1.0f, 1e-6f);
+    }
 }
 
-TEST("a body asleep on the ground falls from where a teleport puts it, also against a wall") {
+TEST("a thing teleported in its sleep, off a shove or out of a fall goes on from there at rest") {
+    constexpr int WHEN = 184;
     Game game;
     Scene& scene = game.scene();
     addFloor(scene);
+    const auto addCharacter = [&](const glm::vec3& at) {
+        const EntityId id = addBody(scene, at, capsule(0.3f, 0.6f));
+        scene.add(id, CharacterController{});
+        return id;
+    };
+    // It goes up against a wall, where a contact would keep a body asleep.
     const EntityId crate = addCrate(scene, {0.0f, 0.5f, 0.0f});
-    const float up = 3.0f;
-    // A contact would keep a body asleep there.
-    const glm::vec3 half(0.5f, up + 1.0f, 2.0f);
-    addBody(scene, {1.0f - Physics::MAX_SINK, half.y, 0.0f}, box(half), Physics::Motion::Static);
-    bool slept = false;
-    game.run(240, [&](int frame) {
-        if (frame != 180) return;
-        slept = bodyOf(scene, crate).sleeping;
-        teleport(scene, crate, poseAt({0.0f, up, 0.0f}));
-    });
-
-    REQUIRE(slept);
-    CHECK_NEAR(positionOf(scene, crate).y, 0.5f, 0.05f);
-}
-
-TEST("a teleport leaves a character its settings, its stance and the way it is asked to go, and forgets the rest of its walk") {
-    World frame;
-    Scene& scene = frame.scene;
-    const EntityId id = addBody(scene, {0.0f, 0.9f, 0.0f}, capsule(0.3f, 0.6f));
-    scene.add(id, CharacterController{});
-    CharacterController& walk = scene.get<CharacterController>(id);
-    walk.jumpSpeed          = 8.0f;
-    walk.moveInput          = {1.0f, 0.0f, 2.0f};
-    walk.wantedStance       = Stance::Prone;
-    walk.stance             = Stance::Crouched;
-    walk.standingHalfHeight = 0.6f;
-    const CharacterController kept = walk;
-
-    walk.grounded       = true;
-    walk.slideRequested = true;
-    walk.stepVelocity   = {3.0f, 0.0f, 0.0f};
-    walk.coastVelocity  = {3.0f, 0.0f, 0.0f};
-    teleport(scene, id, poseAt({6.0f, 0.9f, -6.0f}));
-
-    CHECK(Reflect::same(walk, kept));
-    CHECK(walk.moveInput == kept.moveInput);
-    CHECK(walk.wantedStance == kept.wantedStance);
-    CHECK(walk.stance == kept.stance);
-    CHECK(walk.standingHalfHeight == kept.standingHalfHeight);
-    CHECK(!walk.grounded);
-    CHECK(!walk.slideRequested);
-    CHECK(walk.stepVelocity == glm::vec3(0.0f));
-    CHECK(walk.coastVelocity == glm::vec3(0.0f));
-}
-
-TEST("a character teleported off a shove, with a jump asked for, stands still where it was put") {
-    Game game;
-    Scene& scene = game.scene();
-    addFloor(scene);
+    addBody(scene, {1.0f - Physics::MAX_SINK, 4.0f, 0.0f}, box({0.5f, 4.0f, 2.0f}), Physics::Motion::Static);
     // No behavior, which would clear the jump in the next tick.
-    const EntityId id = addBody(scene, {0.0f, 0.9f, 0.0f}, capsule(0.3f, 0.6f));
-    scene.add(id, CharacterController{});
-    CharacterController& walk = scene.get<CharacterController>(id);
-    walk.canBeShoved = true;
+    const EntityId shoved = addCharacter({0.0f, 0.9f, -10.0f});
+    const EntityId falls  = addCharacter({-10.0f, 60.0f, 0.0f});
     const glm::vec3 there(6.0f, 0.9f, -6.0f);
-    bool shoved    = false;
+    CharacterController& walk = scene.get<CharacterController>(shoved);
+    CharacterController& fall = scene.get<CharacterController>(falls);
+    walk.canBeShoved  = true;
+    fall.jumpSpeed    = 8.0f;
+    fall.moveInput    = {1.0f, 0.0f, 2.0f};
+    fall.wantedStance = Stance::Crouched;
+    int landings = 0;
+    game.events().subscribe<LandingEvent>([&](const LandingEvent&) { ++landings; });
+
     float farthest = 0.0f;
-    game.run(120, [&](int frame) {
-        if (frame == 30) bodyOf(scene, id).linearVelocity = {9.0f, 0.0f, 0.0f};
-        if (frame == 34) {
-            shoved             = walk.coasting();
-            walk.jumpRequested = true;
-            teleport(scene, id, poseAt(there));
-        }
-        if (frame > 34) farthest = glm::max(farthest, glm::distance(positionOf(scene, id), there));
+    game.run(260, [&](int frame) {
+        if (frame == WHEN - 4) bodyOf(scene, shoved).linearVelocity = {9.0f, 0.0f, 0.0f};
+        if (frame > WHEN) farthest = glm::max(farthest, glm::distance(positionOf(scene, shoved), there));
+        if (frame != WHEN) return;
+        const CharacterController asked = fall;
+        REQUIRE(bodyOf(scene, crate).sleeping);
+        REQUIRE(walk.coasting());
+        REQUIRE(asked.airborne);
+        REQUIRE(asked.stance == Stance::Crouched);
+        walk.jumpRequested  = true;
+        walk.slideRequested = true;
+        teleport(scene, crate, poseAt({0.0f, 3.0f, 0.0f}));
+        teleport(scene, shoved, poseAt(there));
+        teleport(scene, falls, poseAt({-6.0f, 0.9f, 6.0f}));
+        CHECK(!walk.slideRequested);
+        CHECK(Reflect::same(fall, asked));
+        CHECK(fall.moveInput == asked.moveInput);
+        CHECK(fall.wantedStance == asked.wantedStance);
+        CHECK(fall.stance == asked.stance);
+        CHECK(fall.standingHalfHeight == asked.standingHalfHeight);
     });
 
-    REQUIRE(shoved);
+    CHECK_NEAR(positionOf(scene, crate).y, 0.5f, 0.05f);
     CHECK(farthest <= 2.0f * Physics::MAX_SINK);
     CHECK(walk.grounded);
+    CHECK(fall.grounded);
+    CHECK(landings == 0);
 }

@@ -24,9 +24,8 @@ TEST("a path a server names opens a JSON file inside the project, and nothing el
     CHECK(!isProjectJsonPath("\\\\host\\share\\chest.json"));
     CHECK(!isProjectJsonPath("prefabs/chest\x01.json"));
     CHECK(!isProjectJsonPath(std::string(NET_PROJECT_PATH_MAX, 'p') + ".json"));
-}
 
-TEST("a path naming a Windows device is refused in any case, folder or spelling Windows reads as one") {
+    // Windows opens a device for each of these.
     CHECK(!isProjectJsonPath("con.json"));
     CHECK(!isProjectJsonPath("prefabs/CON.json"));
     CHECK(!isProjectJsonPath("prefabs/nul.scene.json"));

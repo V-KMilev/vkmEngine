@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <cstdio>
 #include <iterator>
 #include <optional>
@@ -14,8 +15,10 @@
 
 #include "debug/error/engine_error_log.h"
 #include "session/project/build_controller.h"
+#include "search.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/lists.h"
@@ -130,6 +133,8 @@ void ConsolePanel::drawBuild(BuildController& build) {
     }
     const std::vector<std::string>& lines = build.lines();
     const std::string& partial = build.partial();
+    // A compiler points at a word by an arrow in the line under it, which stands there only when every letter is equally wide.
+    EditorStyle::pushCodeFont();
     ImGuiListClipper clipper;
     clipper.Begin(static_cast<int>(lines.size()) + (partial.empty() ? 0 : 1));
     while (clipper.Step()) {
@@ -144,6 +149,7 @@ void ConsolePanel::drawBuild(BuildController& build) {
             if (marked) ImGui::PopStyleColor();
         }
     }
+    ImGui::PopFont();
     // A new run always starts at the end.
     const bool newRun = build.runs() != m_buildRuns;
     if (newRun || ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) ImGui::SetScrollHereY(1.0f);
@@ -201,7 +207,7 @@ void ConsolePanel::drawLog() {
 
 void ConsolePanel::drawLogBar() {
     searchField("##search", m_search, sizeof(m_search), EditorStyle::px(EditorStyle::SEARCH_WIDTH));
-    if (!m_tail.path().empty()) ImGui::SetItemTooltip("%s", m_tail.path().string().c_str());
+    if (!m_tail.path().empty()) itemTip("%s", m_tail.path().string().c_str());
     drawLevelChips();
     filterLines();
 
@@ -238,7 +244,7 @@ void ConsolePanel::drawLevelChips() {
                 m_shown[level] = m_shown[static_cast<size_t>(to)];
             }
         }
-        if (tip) ImGui::SetItemTooltip("%s", tip);
+        if (tip) itemTip("%s", tip);
     };
     chip("Debug", Log::Level::Debug, Log::Level::Debug, "The engine's chatter");
     chip("Info", Log::Level::Info, Log::Level::Info, nullptr);
@@ -261,8 +267,10 @@ std::optional<ImVec2> ConsolePanel::drawLines(const LogLine* selected) {
     ImGui::TableSetupColumn("Time", ImGuiTableColumnFlags_WidthFixed);
     ImGui::TableSetupColumn("From", ImGuiTableColumnFlags_WidthFixed);
     ImGui::TableSetupColumn("Message", ImGuiTableColumnFlags_WidthFixed);
-    // When the user has scrolled up to read, new lines must not move the list.
-    const bool atEnd = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0f;
+    // When the user has scrolled up to read, new lines must not move the list. A line's details make the list lower, so where its end was last counts as the end too.
+    const float scroll = ImGui::GetScrollY();
+    const bool  atEnd  = scroll >= std::min(m_end, ImGui::GetScrollMaxY()) - 1.0f;
+    m_end = atEnd ? scroll : FLT_MAX;
 
     ImGuiListClipper clipper;
     clipper.Begin(static_cast<int>(m_visible.size()));
@@ -273,7 +281,8 @@ std::optional<ImVec2> ConsolePanel::drawLines(const LogLine* selected) {
         }
     }
 
-    if (m_toEnd || (atEnd && unseenLines() > 0)) ImGui::SetScrollHereY(1.0f);
+    // The bar under a wide line moves the end too. While a line is selected only a new one moves the list, as a click must leave its line under the pointer.
+    if (m_toEnd || (atEnd && (m_selected == NONE || unseenLines() > 0))) ImGui::SetScrollHereY(1.0f);
     if (m_toEnd || atEnd) m_seen = m_tail.size();
     m_toEnd = false;
 
@@ -365,7 +374,11 @@ void ConsolePanel::drawUnseen(ImVec2 corner, size_t count) {
     const ImVec2 size = pillSize(label);
     const float inset = style.ScrollbarSize + spacing;
     ImGui::SetCursorScreenPos(ImVec2(corner.x - size.x - inset, corner.y - size.y - spacing));
-    if (pillButton(label)) m_toEnd = true;
+    // In a window of its own over the list, which is one too and would take the click.
+    if (ImGui::BeginChild("##unseen", size, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground)) {
+        if (pillButton(label)) m_toEnd = true;
+    }
+    ImGui::EndChild();
 }
 
 void ConsolePanel::drawErrors(EngineErrorLog& errors) {

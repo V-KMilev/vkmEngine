@@ -14,6 +14,10 @@ CommandStack::~CommandStack() = default;
 
 void CommandStack::push(std::unique_ptr<Command> cmd) {
     if (!cmd) return;
+    if (m_group) {
+        m_group->add(std::move(cmd));
+        return;
+    }
     ++m_revision;
 
     // Before the merge, so that a failed merge leaves nothing half done.
@@ -33,6 +37,27 @@ void CommandStack::push(std::unique_ptr<Command> cmd) {
     dropPastLimit();
     m_gesture = Gesture::Pushed;
     LOG_DEBUG("Pushed '%s' (undo size %zu)", label, steps.size());
+}
+
+void CommandStack::followWidget(uint32_t widget) {
+    if (widget == 0 || widget != m_widget) endGesture();
+    m_widget = widget;
+}
+
+void CommandStack::beginGroup(std::unique_ptr<CompositeCommand> step) {
+    endGesture();
+    m_group = std::move(step);
+}
+
+void CommandStack::endGroup() {
+    std::unique_ptr<CompositeCommand> step = std::move(m_group);
+    if (!step->empty()) push(std::move(step));
+    endGesture();
+}
+
+void CommandStack::dropGroup(Scene& scene, EditorState& state) {
+    const std::unique_ptr<CompositeCommand> step = std::move(m_group);
+    step->undo(scene, state);
 }
 
 void CommandStack::dropPastLimit() {
@@ -133,13 +158,10 @@ void CommandStack::unpark() {
     ++m_revision;
 }
 
-void CommandStack::forget(
-    const std::vector<EntityId>& entities,
-    bool (Command::*asked)(EntityId) const
-) {
+void CommandStack::forget(const std::vector<EntityId>& rebuilt) {
     const auto outlived = [&](const Step& step) {
-        for (const EntityId entity : entities) {
-            if ((step.command.get()->*asked)(entity)) return true;
+        for (const EntityId part : rebuilt) {
+            if (step.command->restoresBuild(part)) return true;
         }
         return false;
     };
@@ -158,10 +180,10 @@ void CommandStack::forget(
         m_live.saved   = m_live.top();
         m_live.changed = dirty;
         LOG_DEBUG(
-            "Forgot %zu step(s) addressing %zu entit%s (undo %zu, redo %zu)",
+            "Forgot %zu step(s) of the last build of %zu entit%s (undo %zu, redo %zu)",
             dropped,
-            entities.size(),
-            entities.size() == 1 ? "y" : "ies",
+            rebuilt.size(),
+            rebuilt.size() == 1 ? "y" : "ies",
             toUndo.size(),
             toRedo.size()
         );

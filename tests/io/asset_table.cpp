@@ -1,5 +1,6 @@
 // A folder's table: a row for each name, with the cooked file and the stamps of its source files.
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -47,6 +48,7 @@ void loadAgain(const std::string& name) {
     ResourceManager resources;
     REQUIRE(loadTexture(name, {}, resources));
     REQUIRE(awaitAsyncLoads(resources));
+    AssetFolder::project().saveChanges();
 }
 
 TableRow colorRow(const std::string& name) {
@@ -64,14 +66,92 @@ fs::file_time_type markBack(const fs::path& path) {
 
 } // namespace
 
-TEST("a host says it cooks once a cooker is installed, and not once it is taken away") {
-    setCooker(&Cook::cookAsset);
-    CHECK(cooks());
-    setCooker(nullptr);
-    CHECK(!cooks());
+TEST("the revision of the names in a folder's table moves with every change of the names, and with nothing else") {
+    openCookingProject();
+    AssetFolder& folder = AssetFolder::project();
+    const TableRow crate{"assets/crate.gltf:mesh0", {}, AssetType::Mesh, 21, {}};
+    folder.addRows({crate}, {});
+    uint64_t last = folder.namesRevision();
+    const auto moved = [&] {
+        const uint64_t before = std::exchange(last, folder.namesRevision());
+        return before != last;
+    };
+
+    // One more use of an asset that is there.
+    const uint64_t rows = folder.revision();
+    folder.addRows({{crate.name, LIGHTMAP_USE, AssetType::Mesh, 22, {}}}, {});
+    CHECK(folder.revision() != rows);
+    CHECK(!moved());
+
+    folder.addRows({{"assets/barrel.gltf:mesh0", {}, AssetType::Mesh, 23, {}}, {"assets/crate.gltf:mesh1", {}, AssetType::Mesh, 24, {}}}, {});
+    CHECK(moved());
+    folder.dropFile("assets/barrel.gltf");
+    CHECK(moved());
+
+    // The crate is cooked again and gives one name, as it was, and then none.
+    folder.replaceFileRows("assets/crate.gltf", {crate}, {});
+    REQUIRE(folder.namesOf(AssetType::Mesh) == std::vector<std::string>{crate.name});
+    CHECK(moved());
+    folder.replaceFileRows("assets/crate.gltf", {}, {});
+    REQUIRE(folder.namesOf(AssetType::Mesh).empty());
+    CHECK(moved());
 }
 
-TEST("a cook writes each name's row and the stamps of what it read, and the table reads back as written") {
+TEST("while a large table is saved, whoever reads the folder goes on") {
+    openCookingProject();
+    AssetFolder& folder = AssetFolder::project();
+    std::vector<TableRow> rows;
+    for (int i = 0; i < 20000; ++i) {
+        const std::string file = "assets/models/box" + std::to_string(i) + ".gltf";
+        rows.push_back({file + ":mesh0", {}, AssetType::Mesh, static_cast<uint64_t>(i) + 1, {file}});
+    }
+    folder.addRows(std::move(rows), {});
+
+    // The best of a few saves, because a busy machine can hold up any one of them.
+    using Clock = std::chrono::steady_clock;
+    double least = 1.0;
+    for (int save = 0; save < 5; ++save) {
+        folder.addRows({{"assets/chime.wav", {}, AssetType::AudioClip, static_cast<uint64_t>(save) + 1, {}}}, {});
+        bool saved = false;
+        std::atomic<bool> saving{true};
+        const Clock::time_point began = Clock::now();
+        std::thread writer([&] {
+            saved  = folder.save();
+            saving = false;
+        });
+        // It asks without a rest, so a lock that is held for long shows as one long wait.
+        Clock::duration longest{};
+        while (saving) {
+            const Clock::time_point asked = Clock::now();
+            folder.revision();
+            longest = std::max(longest, Clock::now() - asked);
+            std::this_thread::yield();
+        }
+        writer.join();
+        REQUIRE(saved);
+        least = std::min(least, std::chrono::duration<double>(longest) / (Clock::now() - began));
+    }
+    CHECK(least < 0.1);
+}
+
+TEST("a table that cannot be written is tried once for each change, and once more as the folder is closed, with nothing changed since") {
+    openCookingProject();
+    AssetFolder& folder = AssetFolder::project();
+    REQUIRE(folder.save());
+    const TableRow chime{"assets/chime.wav", {}, AssetType::AudioClip, 21, {}};
+    folder.addRows({chime}, {});
+    // A folder in its place, so it cannot be replaced.
+    fs::remove(folder.tableFile());
+    fs::create_directories(folder.tableFile());
+    for (int look = 0; look < 3; ++look) folder.saveChanges();
+    CHECK(countInLog("Asset table") == 1);
+    fs::remove(folder.tableFile());
+    CHECK(folder.save());
+    openAsRuntime();
+    CHECK(folder.contains("assets/chime.wav"));
+}
+
+TEST("a cook writes only into the cooked folder, and its table reads back as written") {
     const fs::path root = openCookingProject();
     writeImage(root / "assets/rock.png", 2, 2, 4, shaded(100));
     writeText(root / "assets/box.obj", objText(boxFaces({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f})));
@@ -101,10 +181,18 @@ TEST("a cook writes each name's row and the stamps of what it read, and the tabl
     CHECK(folder.namesOf(AssetType::Mesh) == std::vector<std::string>{"assets/box.obj:mesh0"});
     CHECK(folder.contains("assets/chime.wav"));
     CHECK(!folder.contains("assets/none.png"));
+    std::vector<std::string> beside;
+    for (const auto& entry : fs::recursive_directory_iterator(root)) {
+        const std::string file = entry.path().lexically_relative(root).generic_string();
+        if (entry.is_regular_file() && file.substr(0, file.find('/')) != Roots::Folder::cooked) beside.push_back(file);
+    }
+    std::sort(beside.begin(), beside.end());
+    CHECK(beside == std::vector<std::string>{"assets/box.obj", "assets/chime.wav", "assets/rock.png"});
 
     // The settings file is not there, so it has no stamp.
+    folder.saveChanges();
     const json table = parseJson(readText(folder.tableFile()));
-    CHECK(table.value("version", 0) == 1);
+    CHECK(table.value("version", 0) == 2);
     const json& stamps = table.at("stamps");
     REQUIRE(stamps.contains("assets/rock.png"));
     CHECK(stamps["assets/rock.png"][0].get<uint64_t>() == fs::file_size(root / "assets/rock.png"));
@@ -150,10 +238,10 @@ TEST("a file saved again with the same bytes stays current, its stamp moved on, 
     CHECK(fs::last_write_time(cooked) == mark);
 }
 
-TEST("a changed file, a settings file appearing, a file gone or its cooked file gone makes a row stale") {
+TEST("an asset is cooked again once its file, its settings or the cooker changed, or its cooked file is gone") {
     const fs::path root = openCookingProject();
     uint8_t shade = 100;
-    for (const char* name : {"assets/a.png", "assets/b.png", "assets/c.png", "assets/d.png"}) {
+    for (const char* name : {"assets/a.png", "assets/b.png", "assets/c.png", "assets/d.png", "assets/e.png"}) {
         writeImage(root / name, 2, 2, 4, shaded(shade));
         shade = static_cast<uint8_t>(shade + 10);
         loadAgain(name);
@@ -165,6 +253,7 @@ TEST("a changed file, a settings file appearing, a file gone or its cooked file 
     const TableRow b    = colorRow("assets/b.png");
     const TableRow c    = colorRow("assets/c.png");
     const TableRow d    = colorRow("assets/d.png");
+    const TableRow e    = colorRow("assets/e.png");
     // The key comes from what a file holds and not from its name.
     CHECK(colorRow("assets/twin.png").cooked == a.cooked);
     CHECK(b.cooked != a.cooked);
@@ -173,14 +262,20 @@ TEST("a changed file, a settings file appearing, a file gone or its cooked file 
     writeText(root / "assets/b.png.import", R"({"wrap": "clamp"})");
     fs::remove(folder.cookedFile(c.cooked));
     fs::remove(root / "assets/d.png");
+    // As the cooker before this one wrote it. The version comes after the magic, the endian sentinel and the kind.
+    std::string bytes    = readText(folder.cookedFile(e.cooked));
+    const uint16_t older = static_cast<uint16_t>(AssetCook::COOKER_VERSION - 1);
+    std::memcpy(bytes.data() + 4 + sizeof(uint32_t) + sizeof(uint16_t), &older, sizeof(older));
+    writeText(folder.cookedFile(e.cooked), bytes);
+    TextureAsset refused;
+    REQUIRE(!AssetCook::readTexture(folder.cookedFile(e.cooked), refused));
     CHECK(!folder.isCurrent(a));
     CHECK(!folder.isCurrent(b));
     CHECK(!folder.isCurrent(c));
     CHECK(!folder.isCurrent(d));
+    CHECK(!folder.isCurrent(e));
 
-    loadAgain("assets/a.png");
-    loadAgain("assets/b.png");
-    loadAgain("assets/c.png");
+    for (const char* name : {"assets/a.png", "assets/b.png", "assets/c.png", "assets/e.png"}) loadAgain(name);
     CHECK(colorRow("assets/a.png").cooked != a.cooked);
     CHECK(colorRow("assets/b.png").cooked != b.cooked);
     CHECK(colorRow("assets/c.png").cooked == c.cooked);
@@ -189,6 +284,11 @@ TEST("a changed file, a settings file appearing, a file gone or its cooked file 
     REQUIRE(AssetCook::readTexture(folder.cookedFile(colorRow("assets/b.png").cooked), clamped));
     CHECK(clamped.params.wrapS == TextureWrapMode::ClampToEdge);
     CHECK(colorRow("assets/b.png").inputs == b.inputs);
+    CHECK(folder.isCurrent(colorRow("assets/e.png")));
+    ResourceManager resources;
+    CHECK(!loadTexture("assets/d.png", {}, resources));
+    CHECK(countInLog("its file assets/d.png is not there") == 1);
+    CHECK(resources.countOfType<TextureAsset>() == 0u);
 }
 
 TEST("a table of another version, or one that does not parse, reads as empty, and a host that cooks makes it again") {
@@ -223,17 +323,18 @@ TEST("a table of another version, or one that does not parse, reads as empty, an
     CHECK(parseJson(readText(folder.tableFile())).value("version", 0) == written["version"].get<int>());
 }
 
-TEST("the cooked files no row names any more are deleted, and those a row names are kept") {
+TEST("the cooked files that no row names are deleted, but none that another process names or is about to") {
     const fs::path root = openCookingProject();
     const fs::path rock = root / "assets/rock.png";
     writeImage(rock, 2, 2, 4, shaded(100));
+    writeImage(root / "assets/sand.png", 2, 2, 4, shaded(200));
     loadAgain("assets/rock.png");
     AssetFolder& folder   = AssetFolder::project();
     const fs::path before = folder.cookedFile(colorRow("assets/rock.png").cooked);
 
     // A file that an older cooker wrote, and a temporary one that a killed cook left, both before the last save.
     const fs::path older     = folder.cookedFile(0x0123456789abcdefULL);
-    const fs::path temporary = fs::path(before).concat(".0a1b2c3d.0.tmp");
+    const fs::path temporary = fs::path(before).concat(".vkm-0a1b2c3d.0.tmp");
     writeText(older, "older");
     writeText(temporary, "half");
     markBack(older);
@@ -245,62 +346,66 @@ TEST("the cooked files no row names any more are deleted, and those a row names 
     CHECK(fs::exists(before));
     markBack(before);  // a coarse file clock can give the first cook the last save's time
 
+    // Another process saves a row of its own, and has written a file that it is about to name.
+    AssetFolder theirs(Roots::projectRoot(), Roots::cooked());
+    theirs.open();
+    REQUIRE(Cook::cookAsset(theirs, AssetType::Texture, "assets/sand.png", {}));
+    theirs.saveChanges();
+    const fs::path sand   = theirs.cookedFile(theirs.find("assets/sand.png", "Color")->cooked);
+    const fs::path coming = folder.cookedFile(0x0fedcba987654321ULL);
+    writeText(coming, "coming");
+    fs::last_write_time(coming, fs::last_write_time(folder.tableFile()));
+
     CHECK(folder.removeUnnamedCooked() == 3u);
     CHECK(!fs::exists(before));
     CHECK(!fs::exists(older));
     CHECK(!fs::exists(temporary));
     CHECK(fs::exists(after));
+    CHECK(fs::exists(sand));
+    CHECK(fs::exists(coming));
     CHECK(fs::exists(folder.tableFile()));
-    CHECK(folder.removeUnnamedCooked() == 0u);
+    markBack(coming);
+    CHECK(folder.removeUnnamedCooked() == 1u);
+    CHECK(!fs::exists(coming));
 }
 
-TEST("a save keeps the rows another process saved meanwhile and leaves out the one it dropped, while the saver's own rows stay") {
-    const fs::path root = openCookingProject();
-    for (const char* name : {"rock", "sand", "clay"}) writeImage(root / "assets" / (std::string(name) + ".png"), 2, 2, 4, shaded(100));
+TEST_WITH_INFO_LOG("two processes that save a table keep the rows of each other, and what one of them dropped stays dropped") {
+    openCookingProject();
     AssetFolder& mine = AssetFolder::project();
     AssetFolder theirs(Roots::projectRoot(), Roots::cooked());
     theirs.open();
+    const auto save = [](AssetFolder& folder, const std::string& name) {
+        folder.addRows({{name, "", AssetType::Material, 1, {}}}, {});
+        return folder.save();
+    };
     const auto served = [&](const std::string& name) {
         AssetFolder read(Roots::projectRoot(), Roots::cooked());
         read.open();
-        return read.find(name, "Color").has_value();
+        return read.find(name, "").has_value();
     };
-
-    REQUIRE(Cook::cookAsset(mine, AssetType::Texture, "assets/rock.png", {}));
+    REQUIRE(save(mine, "assets/rock.material"));
     const fs::file_time_type mineSaved = fs::last_write_time(mine.tableFile());
-    REQUIRE(Cook::cookAsset(theirs, AssetType::Texture, "assets/sand.png", {}));
-    CHECK(served("assets/rock.png"));
-    CHECK(served("assets/sand.png"));
+    REQUIRE(save(theirs, "assets/sand.material"));
+    CHECK(served("assets/rock.material"));
+    CHECK(served("assets/sand.material"));
 
     // Dropped by the other while this one holds it as read. The table keeps the size and time of the one this saved, as two saves in one step of the file system's clock can.
-    REQUIRE(theirs.dropFile("assets/rock.png"));
+    REQUIRE(theirs.dropFile("assets/rock.material"));
     REQUIRE(theirs.save());
     fs::last_write_time(mine.tableFile(), mineSaved);
-    REQUIRE(Cook::cookAsset(mine, AssetType::Texture, "assets/clay.png", {}));
-    CHECK(!served("assets/rock.png"));
-    CHECK(served("assets/sand.png"));
-    CHECK(served("assets/clay.png"));
-    CHECK(mine.find("assets/sand.png", "Color").has_value());
-}
+    REQUIRE(save(mine, "assets/clay.material"));
+    CHECK(!served("assets/rock.material"));
+    CHECK(served("assets/sand.material"));
+    CHECK(served("assets/clay.material"));
+    CHECK(mine.find("assets/sand.material", "").has_value());
 
-TEST_WITH_INFO_LOG("two processes that save the table at once keep both rows, however long the claim was held") {
-#if defined(_WIN32)
-    skip("the other process is a fork");
-#else
-    openCookingProject();
-    AssetFolder& mine = AssetFolder::project();
-    const auto rowOf = [](const std::string& name, uint64_t cooked) {
-        return TableRow{name, "", AssetType::Material, cooked, {}};
-    };
+#if !defined(_WIN32)
+    // Both save at once, however long the claim is held. The other process is a fork.
     const std::string waiting = "Waiting for '" + mine.claimFile().string() + "'";
     std::optional<Vkm::Platform::FileLock> held(std::in_place, mine.claimFile());
     REQUIRE(held->held());
-
     std::atomic<bool> saved{false};
-    std::thread saving([&] {
-        mine.addRows({rowOf("assets/rock.material", 1)}, {});
-        saved = mine.save();
-    });
+    std::thread saving([&] { saved = save(mine, "assets/moss.material"); });
     WAIT_FOR(saved || countInLog(waiting) == 1);
     // A save that stopped waiting would have written while the claim was held.
     CHECK(!saved);
@@ -308,68 +413,14 @@ TEST_WITH_INFO_LOG("two processes that save the table at once keep both rows, ho
         WAIT_FOR(saved || countInLog(waiting) == 2);
         held.reset();
     });
-    const Ended ended = inChild([&] {
-        AssetFolder theirs(Roots::projectRoot(), Roots::cooked());
-        theirs.open();
-        theirs.addRows({rowOf("assets/sand.material", 2)}, {});
-        REQUIRE(theirs.save());
-    });
+    const Ended ended = inChild([&] { REQUIRE(save(theirs, "assets/silt.material")); });
     letting.join();
     saving.join();
     CHECK(ended == Ended::Returned);
     CHECK(saved);
-    AssetFolder read(Roots::projectRoot(), Roots::cooked());
-    read.open();
-    CHECK(read.find("assets/rock.material", "").has_value());
-    CHECK(read.find("assets/sand.material", "").has_value());
+    CHECK(served("assets/moss.material"));
+    CHECK(served("assets/silt.material"));
 #endif
-}
-
-TEST("the cooked files another process named, or wrote since the table was last saved, are kept") {
-    const fs::path root = openCookingProject();
-    writeImage(root / "assets/rock.png", 2, 2, 4, shaded(100));
-    writeImage(root / "assets/sand.png", 2, 2, 4, shaded(150));
-    AssetFolder& mine = AssetFolder::project();
-    AssetFolder theirs(Roots::projectRoot(), Roots::cooked());
-    theirs.open();
-    REQUIRE(Cook::cookAsset(mine, AssetType::Texture, "assets/rock.png", {}));
-    REQUIRE(Cook::cookAsset(theirs, AssetType::Texture, "assets/sand.png", {}));
-    const fs::path sand = theirs.cookedFile(theirs.find("assets/sand.png", "Color")->cooked);
-    // One another process is about to name.
-    const fs::path coming = mine.cookedFile(0x0123456789abcdefULL);
-    writeText(coming, "coming");
-    fs::last_write_time(coming, fs::last_write_time(mine.tableFile()));
-
-    CHECK(mine.removeUnnamedCooked() == 0u);
-    CHECK(fs::exists(sand));
-    CHECK(fs::exists(coming));
-    markBack(coming);
-    CHECK(mine.removeUnnamedCooked() == 1u);
-    CHECK(!fs::exists(coming));
-}
-
-TEST("a cooked file of another version of the cooker is stale, cooked again before it is read") {
-    const fs::path root = openCookingProject();
-    writeImage(root / "assets/rock.png", 2, 2, 4, shaded(100));
-    loadAgain("assets/rock.png");
-    AssetFolder&   folder = AssetFolder::project();
-    const TableRow row    = colorRow("assets/rock.png");
-
-    // As the previous cooker wrote it. The version comes after the magic, the endian sentinel and the kind.
-    const fs::path cooked = folder.cookedFile(row.cooked);
-    std::string bytes     = readText(cooked);
-    const uint16_t older  = static_cast<uint16_t>(AssetCook::COOKER_VERSION - 1);
-    std::memcpy(bytes.data() + 4 + sizeof(uint32_t) + sizeof(uint16_t), &older, sizeof(older));
-    writeText(cooked, bytes);
-    TextureAsset refused;
-    REQUIRE(!AssetCook::readTexture(cooked, refused));
-
-    CHECK(!folder.isCurrent(row));
-    ResourceManager resources;
-    const TextureHandle rock = loadTexture("assets/rock.png", {}, resources);
-    REQUIRE(rock);
-    CHECK(awaitAsyncLoads(resources));
-    CHECK(!resources.get(rock).pixelData.empty());
 }
 
 TEST("a host that cooks nothing reads a cooked mesh's file where it reads the mesh, off the frame, and one gone is said once") {

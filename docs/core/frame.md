@@ -48,12 +48,12 @@ Each system runs in exactly one `SystemStage` (`core/system.h`), in a tick and i
 
 A long frame saves up only `Config::MAX_FRAME_ACCUMULATOR` seconds. Otherwise one slow frame would owe so many ticks that the next frame is slower still. A networked client ticks a little faster or slower to stay in time with its server. It changes how fast time is saved up, and never the step ([Pacing](../net/inside.md#pacing)).
 
-**Between two ticks.** A frame falls between ticks. So before the frame's stages run, every moving body is carried on from its last tick, as the next step would carry it. After them it is put back ([Drawn between ticks](../physics/inside.md#drawn-between-ticks)).
+**Between two ticks.** A frame falls between ticks. So before the frame's stages run, every moving body is carried on from its last tick, as the next step would carry it, and what an `Animation` moves takes its pose of that moment. After them both are put back ([Drawn between ticks](../physics/inside.md#drawn-between-ticks)).
 
 **When ticks wait.** Two things hold the ticks back, and the clock then stops for the world (`Clock::setWorldWaiting`):
 
 - **Something a body could touch is still loading.** While the mesh of a collider or of a water is not there yet, no tick runs (`ticksWait`). Otherwise a body would fall through a floor that has not arrived. One that cannot be read ends the wait too, as a collider with no mesh. A collider whose mesh changes in every frame lets a tick run between two builds of its triangles.
-- **The renderer's programs are still being built at startup** (`RenderReadiness::compiling`). A world that ran on now would be played unseen. This holds only a world of this computer's own. In a network session the world is the server's, which does not wait.
+- **Nobody would see the world play.** The renderer's programs are still being built at startup (`RenderReadiness::compiling`), or the splash or the loading screen hides a world that was never seen (`SceneChange::waitsToBeSeen`). Such a world first runs one frame, as its loading waits for what its behaviors ask for. Then it stands still until the screen begins to lift, so a level begins alike on a slow and on a fast computer. This holds only a world of this computer's own. In a network session the world is the server's, which does not wait.
 
 The loading screen stays until the world has ticked. When the world's time stands still, so that no tick runs, the screen stays until its behaviors could start.
 
@@ -88,7 +88,7 @@ Time comes from the clock:
 | `fixedStep()` | The length of a tick |
 | `simTime()` | The seconds that this computer has simulated so far. What must look alike at every end of a network game goes by `worldTime(ctx.net, ctx.clock)` |
 
-While an editor or a test steps a paused world, `deltaTime()` gives the length of the steps that ran, so everything moves together.
+While an editor or a test steps a paused world, `deltaTime()` gives the length of the steps asked for, also while the world waits, so everything moves together.
 
 What the last frame's time went to is in `FrameContext::times` (`core/frame/frame_times.h`): what the frame thread spent before the picture was shown and how long it then waited, what the GPU took for a frame, and [the latency](#from-input-to-picture). The bench reports them ([measuring a change](../tools/testing.md#measuring-a-change)), and a game can show them.
 

@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <vector>
 
 #include "vkm_opengl/buffer/stream_ring.h"
@@ -100,6 +99,8 @@ class GLTexturePages {
         /**
          * @brief Allocates a layer of a page of @p kind: a free one, or the first of a new page.
          *
+         * A page made here holds as many layers as the kind's pages hold together, so that textures which come one by one share few pages.
+         *
          * @param kind What the texture it is for is.
          * @return Its place, which holds nothing until write() or build() fills it.
          */
@@ -111,7 +112,7 @@ class GLTexturePages {
         /**
          * @brief Ends the frame: turns the stream and frees the layers released RETIRE_FRAMES frame ends ago.
          *
-         * A page left empty goes too, unless its kind would be crowded without it. With a kind's last texture go all its pages.
+         * A page left empty goes too. With a kind's last texture go all its pages, one that no texture entered among them.
          */
         void endFrame();
 
@@ -127,14 +128,16 @@ class GLTexturePages {
         /// Whether the next allocate() of @p kind makes a page.
         bool grows(const Kind& kind) const;
 
-        /// A kind whose layers are taken past FILL_MARK, for grow() to make its next page; none while none is.
-        std::optional<Kind> crowded() const;
+        /**
+         * @brief Makes a page of @p kind, its layers free for allocate().
+         *
+         * @param kind   What its textures are.
+         * @param layers How many it holds, held to one and to mostLayers().
+         */
+        void grow(const Kind& kind, uint32_t layers);
 
-        /// The bytes of the page grow() makes of @p kind.
-        uint64_t pageBytes(const Kind& kind) const;
-
-        /// Makes a page of @p kind, its layers free for allocate(): as many as the kind's pages hold together, one at the least.
-        void grow(const Kind& kind);
+        /// The bytes of the page grow() makes of the same.
+        static uint64_t pageBytes(const Kind& kind, uint32_t layers);
 
         /**
          * @brief Writes a rectangle of one level of @p place's layer from @p pixels.
@@ -187,21 +190,11 @@ class GLTexturePages {
         /// How @p kind reads at @p anisotropy.
         static Vkm::OpenGL::Sampling samplingOf(const Kind& kind, float anisotropy);
 
-        /// Makes a page of @p kind, every layer free.
-        Page& makePage(const Kind& kind);
+        /// Makes grow()'s page, every layer free.
+        Page& makePage(const Kind& kind, uint32_t layers);
 
         /// Frees @p place's layer, and lets go of what endFrame() says goes with it.
         void giveBack(const GLTexturePlace& place);
-
-        /**
-         * @brief Whether @p kind's layers are taken past FILL_MARK, counting its pages but @p without.
-         *
-         * A kind of one layer, or whose page holds one layer, never is.
-         */
-        bool crowdedWithout(const Kind& kind, const Page* without) const;
-
-        /// Lists @p kind in m_crowded while crowdedWithout() it.
-        void noteCrowded(const Kind& kind);
 
         /// Puts @p bytes of @p pixels in the stream for one upload: in the open region, or the next where they do not fit.
         Vkm::OpenGL::BufferSpan stream(const uint8_t* pixels, uint32_t bytes);
@@ -216,7 +209,6 @@ class GLTexturePages {
         Vkm::OpenGL::FrameBuffer           m_target;      ///< The level build() draws, of a layer of a page.
         GLScreenTriangle                   m_triangle;
         Vkm::OpenGL::StreamRing            m_stream;      ///< What a write goes through: REGION_BANDS bands a region, made with the pages, never grown.
-        std::vector<Kind>                  m_crowded;     ///< The kinds crowded() answers, the first listed first.
         std::vector<Retired>               m_retired;     ///< What release() let go of, the first first.
         std::vector<uint8_t>               m_packed;      ///< A band of a write narrower than its pixels' rows, packed for the stream; kept between writes.
 };

@@ -1,5 +1,8 @@
+#define VKM_LOG_CATEGORY "EDITOR"
+
 #include "preview/kept_pictures.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <deque>
@@ -7,8 +10,10 @@
 #include <iterator>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #include <nlohmann/json.hpp>
@@ -19,6 +24,7 @@
 #include "stb_image_write.h"
 #include "stb_image.h"
 
+#include "vkm_log/logger.h"
 #include "vkm_platform/threading/thread_pool.h"
 
 #include "base/fnv1a.h"
@@ -28,6 +34,7 @@
 #include "io/asset/cooked/asset_cook.h"
 #include "io/json/json_file.h"
 #include "io/asset/material_file.h"
+#include "io/list_files.h"
 #include "io/project/roots.h"
 #include "io/whole_file_write.h"
 #include "resource/asset/material_asset.h"
@@ -36,6 +43,10 @@
 namespace Vkm::Engine {
 
 namespace {
+
+constexpr const char* PICTURE_EXTENSION = ".png";
+constexpr const char* MAKING_EXTENSION  = ".json";
+constexpr size_t      NAME_DIGITS       = 16;  ///< Of the hash in hexadecimal that is the name of both files.
 
 std::string makingText(const PictureMaking& making, const std::vector<uint8_t>& png) {
     nlohmann::json sources = nlohmann::json::array();
@@ -104,6 +115,25 @@ std::vector<uint8_t> readFile(const std::filesystem::path& path) {
     return std::vector<uint8_t>(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
+// Without the extension.
+std::string pictureName(AssetType type, const std::string& name) {
+    const auto kind = static_cast<uint8_t>(type);
+    char hash[NAME_DIGITS + 1];
+    std::snprintf(
+        hash,
+        sizeof(hash),
+        "%016llx",
+        static_cast<unsigned long long>(fnv1a64(name, fnv1a64Bytes(&kind, sizeof(kind))))
+    );
+    return hash;
+}
+
+bool isNamedAsPicture(const std::filesystem::path& file) {
+    const std::string name = file.stem().string();
+    const bool hash = name.size() == NAME_DIGITS && name.find_first_not_of("0123456789abcdef") == std::string::npos;
+    return hash && (file.extension() == PICTURE_EXTENSION || file.extension() == MAKING_EXTENSION);
+}
+
 bool writeBytes(const std::filesystem::path& path, const void* bytes, size_t size) {
     WholeFileWrite out(path, std::ios::binary, "Kept picture");
     if (!out) return false;
@@ -136,8 +166,7 @@ struct KeptPictures::Shared {
     struct Read {
         std::filesystem::path path;
         PictureMaking         wanted;
-        bool                  exact      = false;  ///< As for read().
-        uint64_t              generation = 0;      ///< Shared::generation when the read was asked for.
+        uint64_t              generation = 0;  ///< Shared::generation when the read was asked for.
         Answer                answer;
     };
 
@@ -162,7 +191,7 @@ void KeptPictures::Shared::answer(const Read& read) {
     const std::vector<uint8_t> said = readFile(makingPathOf(read.path));
     const KeptFiles            files{readFile(read.path), std::string(said.begin(), said.end())};
     std::optional<KeptPicture> kept = decode(files);
-    if (kept && fits(kept->making, read.wanted, read.exact)) {
+    if (kept && fits(kept->making, read.wanted)) {
         reply.answer.side   = kept->side;
         reply.answer.pixels = std::move(kept->pixels);
     }
@@ -195,8 +224,8 @@ KeptPictures::KeptPictures()
 
 KeptPictures::~KeptPictures() = default;
 
-void KeptPictures::read(uint64_t key, std::filesystem::path path, PictureMaking wanted, bool exact) {
-    Shared::Read read{std::move(path), std::move(wanted), exact, 0, Answer{key, 0, 0, {}}};
+void KeptPictures::read(uint64_t key, std::filesystem::path path, PictureMaking wanted) {
+    Shared::Read read{std::move(path), std::move(wanted), 0, Answer{key, 0, 0, {}}};
     read.answer.made = read.wanted.hash();
     {
         const std::lock_guard<std::mutex> guard(m_shared->lock);
@@ -235,20 +264,31 @@ void KeptPictures::forget() {
     m_shared->answers.clear();
 }
 
+void KeptPictures::removeUnread() {
+    Platform::addTask([pictures = folder(), project = AssetFolder::project().root()] {
+        const AssetFolder& library = AssetFolder::project();
+        std::set<std::string> read;
+        for (const TableRow& row : library.rows()) read.insert(pictureName(row.kind, row.name));
+        // Another project may be open by now, whose assets are not those of these pictures.
+        if (read.empty() || library.root() != project) return;
+        WholeFileWrite::removeLeftovers(pictures, Walk::Folder);
+        const std::optional<std::vector<std::filesystem::path>> files = listFiles(pictures, Walk::Folder);
+        if (!files) return;
+        for (const std::filesystem::path& file : *files) {
+            if (!isNamedAsPicture(file) || read.count(file.stem().string()) > 0) continue;
+            std::error_code ec;
+            std::filesystem::remove(file, ec);
+            if (ec) LOG_WARNING("Could not delete '%s', a picture of an asset that is gone: %s", file.string().c_str(), ec.message().c_str());
+        }
+    });
+}
+
 std::filesystem::path KeptPictures::pathOf(AssetType type, const std::string& name) {
-    const auto kind = static_cast<uint8_t>(type);
-    char file[24];
-    std::snprintf(
-        file,
-        sizeof(file),
-        "%016llx.png",
-        static_cast<unsigned long long>(fnv1a64(name, fnv1a64Bytes(&kind, sizeof(kind))))
-    );
-    return folder() / file;
+    return folder() / (pictureName(type, name) + PICTURE_EXTENSION);
 }
 
 std::filesystem::path KeptPictures::makingPathOf(const std::filesystem::path& picture) {
-    return std::filesystem::path(picture).replace_extension(".json");
+    return std::filesystem::path(picture).replace_extension(MAKING_EXTENSION);
 }
 
 std::filesystem::path KeptPictures::folder() {
@@ -268,7 +308,8 @@ uint64_t KeptPictures::keyInMemory(AssetType type, const Resource& asset, const 
     const AssetFolder& folder = AssetFolder::project();
     const std::optional<TableRow> row = folder.find(asset.name(), rowUse(type, use));
     if (!row || row->kind != type) return 0;
-    if (type != AssetType::Material) return asset.cooked() == row->cooked ? row->cooked : 0;
+    // A mesh may have been read with its lightmap coordinates, which are in another row and change nothing in a picture.
+    if (type != AssetType::Material) return folder.serves(asset.name(), asset.cooked()) ? row->cooked : 0;
 
     // A material that differs from its cooked file has an edit that is not saved yet.
     nlohmann::json saved = materialToJson(static_cast<const MaterialAsset&>(asset), resources);
@@ -324,15 +365,17 @@ std::optional<KeptPicture> KeptPictures::decode(const KeptFiles& files) {
     return kept;
 }
 
-bool KeptPictures::fits(const PictureMaking& made, const PictureMaking& wanted, bool exact) {
-    if (made.look != wanted.look || made.sources.empty() || wanted.sources.empty()) return false;
-    if (exact) return made.sources == wanted.sources;
-    if (!(made.sources.front() == wanted.sources.front())) return false;
-    for (size_t i = 1; i < made.sources.size(); ++i) {
-        const PictureSource& source = made.sources[i];
-        if (keyInLibrary(source.type, source.name) != source.key) return false;
-    }
-    return true;
+bool KeptPictures::fits(const PictureMaking& made, const PictureMaking& wanted) {
+    if (made.look != wanted.look || wanted.sources.empty()) return false;
+    const auto lists = [](const PictureMaking& making, const PictureSource& source) {
+        return std::find(making.sources.begin(), making.sources.end(), source) != making.sources.end();
+    };
+    const auto shown = [&](const PictureSource& source) { return lists(made, source); };
+    const auto still = [&](const PictureSource& source) {
+        return lists(wanted, source) || AssetFolder::project().serves(source.name, source.key);
+    };
+    return std::all_of(wanted.sources.begin(), wanted.sources.end(), shown)
+        && std::all_of(made.sources.begin(), made.sources.end(), still);
 }
 
 } // namespace Vkm::Engine

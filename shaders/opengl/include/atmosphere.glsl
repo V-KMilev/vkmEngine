@@ -1,10 +1,12 @@
 /** The procedural atmosphere (Hillaire 2020): the air at an altitude, the parameterizations of its tables, and integrateAir, the march along a view ray. Lengths are in meters, the planet's center is the origin and up is +Y; the ATMOSPHERE_* constants and the table sizes come from the prelude. */
 
+#include "color.glsl"
 #include "constants.glsl"
 
 uniform vec3  u_rayleighScattering;  ///< Per meter at sea level. Rayleigh absorbs nothing.
 uniform vec3  u_mieScattering;
 uniform vec3  u_mieExtinction;       ///< Scattering plus absorption.
+uniform vec4  u_closedSky;           ///< rgb the light that a closed cover of clouds sends down, w how closed the cover is.
 
 /// Where the eye stands, the origin of every view from the scene.
 const vec3 ATMOSPHERE_EYE = vec3(0.0, ATMOSPHERE_PLANET_RADIUS + ATMOSPHERE_EYE_ALTITUDE, 0.0);
@@ -166,6 +168,16 @@ vec3 integrateAir(
         throughput *= stepT;
     }
     return radiance;
+}
+
+/// The sky's light @p clear as it is under the cover of clouds: the more closed, the more it is the gray light that they send down. @p share is how much of that light is seen this way.
+vec3 underCover(vec3 clear, float share) {
+    return mix(clear, u_closedSky.rgb * share + 0.5 * luma(clear), u_closedSky.w);
+}
+
+/// The night's glow @p clear under that cover, which mixes the light of the whole sky: grayer, the more closed it is.
+vec3 glowUnderCover(vec3 clear) {
+    return mix(clear, vec3(luma(clear)), 0.6 * u_closedSky.w);
 }
 
 /// The march steps of a sky ray.

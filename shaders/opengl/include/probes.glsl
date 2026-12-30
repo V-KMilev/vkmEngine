@@ -16,13 +16,13 @@ layout(std140, binding = UBO_PROBES) uniform ProbeBlock {
 } u_probes;
 
 /// Per cube-array layer, the sky its center sees (shaders/opengl/offline/probe_sky): x the sky's weight in its capture, y that of every direction above the horizon.
-layout(std430, binding = SSBO_PROBE_SKY) readonly buffer ProbeSky {
-    vec2 b_probeSky[];
+layout(std140, binding = UBO_PROBE_SKY) uniform ProbeSkyBlock {
+    vec4 b_probeSky[MAX_PROBES + 1];
 };
 
 /// The share of the sky that probe @p p's center sees, as a texel there facing up would.
 float probeSkySeen(int p) {
-    const vec2 sky = b_probeSky[int(u_probes.probes[p].params.y)];
+    const vec2 sky = b_probeSky[int(u_probes.probes[p].params.y)].xy;
     return sky.y > 0.0 ? sky.x / sky.y : 1.0;
 }
 

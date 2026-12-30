@@ -20,9 +20,11 @@
 #include "frame/gl_object_buffer.h"
 #include "asset/gl_asset_mirror.h"
 #include "offline/gl_bake_frame.h"
+#include "offline/gl_clouds.h"
 #include "base/math/frustum.h"
 #include "core/frame/camera_data.h"
 #include "ecs/component/render/camera.h"
+#include "ecs/settings/environment.h"
 #include "system/render/render_view.h"
 
 namespace Vkm::Engine {
@@ -30,30 +32,20 @@ namespace Vkm::Engine {
 namespace {
 
 constexpr float CAPTURE_NEAR = 0.05f;
+constexpr float SURFEL_NEAR  = 0.001f;  ///< A probe nearer to a wall than this sees through it, and is taken to be inside.
 
 } // namespace
 
-GLSceneCapture::GLSceneCapture(
-    const GLUnitCube& cube,
-    GLForwardPrograms& programs,
-    GLCasterDepth& casters,
-    Vkm::OpenGL::Shader& sky
-)
+GLSceneCapture::GLSceneCapture(const GLUnitCube& cube, GLForwardPrograms& programs, Vkm::OpenGL::Shader& sky)
     : m_programs(programs)
     , m_skybox(sky)
     , m_surfels("offline/irradiance/surfels")
     , m_surfelsLayered("offline/irradiance/surfels", {"LAYERED"})
-    , m_cube(cube)
-    , m_shadow(casters) {}
+    , m_cube(cube) {}
 
 GLSceneCapture::~GLSceneCapture() = default;
 
-void GLSceneCapture::begin(
-    const GLBakeFrame& frame,
-    const GLIBL& ibl,
-    float faceSize,
-    const Math::AABB& region
-) {
+void GLSceneCapture::begin(const GLBakeFrame& frame, const GLIBL& ibl, float faceSize) {
     m_mirror = &frame.mirror;
     m_stream = &frame.stream;
     m_ibl    = &ibl;
@@ -64,27 +56,16 @@ void GLSceneCapture::begin(
     const RenderObjects& objects = *m_drawn;
     m_opaque.clear();
     for (const uint32_t object : objects.scene) {
-        const GLMaterial* material = frame.mirror.getMaterial(objects.draws[object].material);
+        const ObjectDraw& draw = objects.draws[object];
+        if (!draw.inCaptures()) continue;
+        const GLMaterial* material = frame.mirror.getMaterial(draw.material);
         if (material && material->type() != MaterialType::Transparent) m_opaque.push_back(object);
     }
 
     if (!m_camera) m_camera.emplace();
-    if (!m_lights) m_lights.emplace();
-    m_shadow.bind(frame, region, *m_lights);
-
-    m_faceSize = faceSize;
-    m_volume   = nullptr;
-}
-
-void GLSceneCapture::beginLighting(const GLBakeFrame& frame, const Math::AABB& region) {
-    if (!m_lights) m_lights.emplace();
-    m_shadow.bind(frame, region, *m_lights);
-}
-
-void GLSceneCapture::release(GLSpentTextures& spent) {
-    m_camera.reset();
-    m_lights.reset();
-    m_shadow.release(spent);
+    m_skyIntensity = frame.view.environment->sky.intensity;
+    m_faceSize     = faceSize;
+    m_volume       = nullptr;
 }
 
 void GLSceneCapture::setAmbientVolume(const GLIrradianceVolume* volume, const IrradianceVolumeData& box) {
@@ -126,6 +107,7 @@ void GLSceneCapture::drawSky(const glm::mat4& projection, float intensity) {
     m_skybox.setUniform1f("u_iblIntensity", intensity);
     m_skybox.setUniform1i("u_hasSun", 0);
     m_skybox.setUniform1i("u_hasFog", 0);
+    GLClouds::setNone(m_skybox);
     // The skybox projects by its own matrix: an orthographic camera's sky takes a perspective one.
     m_skybox.setUniformMatrix4fv("u_skyProjection", projection);
     m_cube.draw();
@@ -146,21 +128,21 @@ void GLSceneCapture::captureFace(
     const GLIBL& ibl = *m_ibl;
     if (ibl.isReady()) {
         ibl.bindEnvCube(GLBindings::IBLTextureSlots::ENV_CUBE);
-        drawSky(proj);
+        drawSky(proj, m_skyIntensity);
     }
 
-    // The sky's light at one, as the shader scales probe and volume reads by it and a capture would carry it twice. No probes, so a probe's bake does not read itself; no clusters, AO, fog or air, which are the eye's.
+    // No probes, so a probe's bake does not read itself; no clusters, AO, fog or air, which are the eye's.
     LitInputs lit;
-    lit.ibl = ibl.isReady();
-    if (lit.ibl) {
+    lit.ambient.ibl          = ibl.isReady();
+    lit.ambient.iblIntensity = m_skyIntensity;
+    if (lit.ambient.ibl) {
         ibl.bindIrradiance(GLBindings::IBLTextureSlots::IRRADIANCE);
         ibl.bindPrefilter(GLBindings::IBLTextureSlots::PREFILTER);
     }
     ibl.bindBrdf(GLBindings::IBLTextureSlots::BRDF_LUT);
-    lit.volume    = m_volume;
-    lit.volumeBox = m_volumeBox;
+    lit.ambient.volume    = m_volume;
+    lit.ambient.volumeBox = m_volumeBox;
 
-    // Every run static, as faceBatch poses none: a character bakes in bind pose.
     Vkm::OpenGL::setFaceCulling(true);
     Vkm::OpenGL::setCullFace(GL_BACK);
     m_placed->bind();
@@ -168,8 +150,13 @@ void GLSceneCapture::captureFace(
     drawLit({m_programs, *m_mirror}, seen, lit, LitRuns{});
 }
 
+glm::mat4 GLSceneCapture::surfelView(int face, const glm::vec3& position) {
+    const glm::mat4 turn = glm::rotate(glm::mat4(1.0f), glm::radians(15.0f), glm::vec3(1.0f));
+    return Vkm::OpenGL::cubeFaceView(face, glm::vec3(0.0f)) * turn * glm::translate(glm::mat4(1.0f), -position);
+}
+
 void GLSceneCapture::captureSurfels(const glm::vec3& position, const AttachFace& attach) {
-    const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, CAPTURE_NEAR, Camera::MAX_FAR);
+    const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, SURFEL_NEAR, Camera::MAX_FAR);
 
     Vkm::OpenGL::setDepthTest(true);
     Vkm::OpenGL::setDepthWrite(true);
@@ -181,7 +168,7 @@ void GLSceneCapture::captureSurfels(const glm::vec3& position, const AttachFace&
 
     for (int face = 0; face < 6; ++face) {
         attach(face);
-        const glm::mat4 view = Vkm::OpenGL::cubeFaceView(face, position);
+        const glm::mat4 view = surfelView(face, position);
         m_camera->update(CameraData::from(view, proj, position), glm::vec2(m_faceSize));
 
         const GLMaterial* boundMaterial = nullptr;

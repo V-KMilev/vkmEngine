@@ -27,7 +27,7 @@ class GLFixedWorld {
     public:
         /// How much of a material a digest is of.
         enum class Reads : uint8_t {
-            Looks,  ///< All it draws (GLMaterial::look).
+            Looks,  ///< All it draws (GLMaterial::look), and the color it is drawn in (ObjectDraw::color).
             Cuts,   ///< What cuts a caster's shadow (GLMaterial::cut), and whether it is opaque.
         };
 
@@ -125,11 +125,12 @@ class GLFixedWorld {
 
         /// What stands at an index of RenderObjects.
         struct Object {
-            uint64_t   digest = 0;     ///< Its share of every digest it is in.
-            Math::AABB box;            ///< See boxOf().
-            uint32_t   drawn  = NONE;  ///< Its place in m_drawn; NONE for no fixed mesh.
-            uint32_t   at     = 0;     ///< Its place in Drawn::objects.
-            bool       casts  = false;
+            uint64_t   looks = 0;     ///< Its share of a digest that reads Looks.
+            uint64_t   cuts  = 0;     ///< Its share of a digest that reads Cuts.
+            Math::AABB box;           ///< See boxOf().
+            uint32_t   drawn = NONE;  ///< Its place in m_drawn; NONE for no fixed mesh.
+            uint32_t   at    = 0;     ///< Its place in Drawn::objects.
+            bool       casts = false;
         };
 
         /// How many of a part's objects are drawn with one of m_drawn.
@@ -141,11 +142,12 @@ class GLFixedWorld {
         /// The objects in a region, or those that shade it from a sun.
         struct Part {
             Math::AABB       region;
-            glm::vec3        sun{0.0f};        ///< Zero for what is in the region.
-            ShadedRegion     shaded;           ///< Unread with no sun.
-            uint64_t         objects = 0;      ///< The sum of its objects' digests.
-            std::vector<Use> uses;             ///< In the order of m_drawn.
-            bool             asked   = false;  ///< Since the last follow().
+            glm::vec3        sun{0.0f};      ///< Zero for what is in the region.
+            ShadedRegion     shaded;         ///< Unread with no sun.
+            uint64_t         looks = 0;      ///< The sum of its objects' looks.
+            uint64_t         cuts  = 0;      ///< The sum of their cuts.
+            std::vector<Use> uses;           ///< In the order of m_drawn.
+            bool             asked = false;  ///< Since the last follow().
         };
 
     private:
@@ -200,11 +202,12 @@ class GLFixedWorld {
         uint64_t digestOf(const Part& part, Reads reads) const;
 
     private:
-        std::vector<Object>       m_objects;      ///< By index in RenderObjects.
-        uint64_t                  m_digests = 0;  ///< The sum of their digests.
+        std::vector<Object>       m_objects;    ///< By index in RenderObjects.
+        uint64_t                  m_looks = 0;  ///< The sum of their looks.
+        uint64_t                  m_cuts  = 0;  ///< The sum of their cuts.
         std::vector<Drawn>        m_drawn;
-        std::vector<uint32_t>     m_freeDrawn;    ///< The empty places of m_drawn.
-        mutable std::vector<Part> m_parts;        ///< Those asked about in the last frame and since.
+        std::vector<uint32_t>     m_freeDrawn;  ///< The empty places of m_drawn.
+        mutable std::vector<Part> m_parts;      ///< Those asked about in the last frame and since.
 
         std::map<std::pair<uint64_t, uint64_t>, uint32_t> m_drawnOf;           ///< A pair's place, by the words of its handles.
         uint32_t                                          m_lastDrawn = NONE;  ///< The place drawnWith() gave last.

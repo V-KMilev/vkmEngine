@@ -8,7 +8,9 @@
 
 #include "preview/asset_pictures.h"
 #include "preview/preview_cache.h"
+#include "ui/asset/asset_search.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/lists.h"
 #include "ui/widgets/surfaces.h"
@@ -51,7 +53,7 @@ int slotTiles(
     shown.reserve(tiles.size());
     for (size_t i = 0; i < tiles.size(); ++i) {
         // A search never finds the tile for "none".
-        const bool matches = i == 0 ? !searching : matchesFilter(tiles[i].name.c_str(), needle);
+        const bool matches = i == 0 ? !searching : listsAsset(tiles[i].name, needle);
         if (matches) shown.push_back(static_cast<int>(i));
     }
     if (shown.empty()) nothingMatches();
@@ -80,12 +82,13 @@ int slotTiles(
         ImGui::BeginGroup();
         if (tile("tile", look, face, row.selected)) picked = i;
         if (!none && !loaded) {
-            ImGui::SetItemTooltip("%s\nNot loaded yet: picking it loads it", row.name.c_str());
+            itemTip("%s\nNot loaded yet: picking it loads it", row.name.c_str());
         } else if (!none) {
-            ImGui::SetItemTooltip("%s", row.name.c_str());
+            itemTip("%s", row.name.c_str());
         }
         const std::string caption = none ? std::string("None") : assetCaption(row.name);
         clippedLine(caption.c_str(), face, !none && !loaded);
+        if (!none) itemTip("%s", row.name.c_str());
         ImGui::EndGroup();
         ImGui::PopID();
     });

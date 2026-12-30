@@ -5,6 +5,7 @@ include(CMakePackageConfigHelpers)
 include(${CMAKE_CURRENT_LIST_DIR}/compiler_runtime.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/licenses.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/engine_json.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/sdk_readme.cmake)
 
 # The folder of the CMake package a module builds against, in the build tree and in an install.
 set(VKM_PACKAGE_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME})
@@ -161,7 +162,8 @@ if(NOT VKM_SHIPPING)
     install(DIRECTORY ${CMAKE_SOURCE_DIR}/docs DESTINATION . PATTERN "api" EXCLUDE PATTERN "pictures" EXCLUDE)
 
     install(FILES ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/CONTRIBUTING.md ${CMAKE_SOURCE_DIR}/CHANGELOG.md DESTINATION .)
-    install(FILES ${CMAKE_SOURCE_DIR}/tools/install/sdk_readme.md DESTINATION . RENAME README.md)
+    vkm_write_sdk_readme(${CMAKE_BINARY_DIR}/install/README.md)
+    install(FILES ${CMAKE_BINARY_DIR}/install/README.md DESTINATION .)
 
     # The command a person runs is at the root. The program behind it, and the files it reads, are in bin/.
     install(PROGRAMS ${CMAKE_SOURCE_DIR}/tools/vkm DESTINATION .)

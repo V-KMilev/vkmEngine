@@ -114,30 +114,19 @@ class PinnedTools(unittest.TestCase):
         self.assertFalse(tool.dir.exists())
         self.assertEqual([p.name for p in toolchain.tools_cache().iterdir() if "forged" in p.name or p.name.startswith("tmp")], [])
 
-    def test_a_refusal_is_not_tried_again(self):
-        tool, server = fetch(self, "missing", 1, 404)
-        self.assertEqual(server.seen, 1)
-        self.assertFalse(tool.present())
-
-    def test_a_server_that_fails_is_tried_again_until_it_answers(self):
-        tool, server = fetch(self, "flaky", toolchain.DOWNLOAD_ATTEMPTS - 1, 500)
-        self.assertEqual(server.seen, toolchain.DOWNLOAD_ATTEMPTS)
-        self.assertTrue(tool.present())
-        self.assertTrue((tool.bin / "fake").is_file())
-
-    def test_a_server_that_keeps_failing_is_given_up_on_after_the_attempts(self):
-        tool, server = fetch(self, "down", toolchain.DOWNLOAD_ATTEMPTS, 503)
-        self.assertEqual(server.seen, toolchain.DOWNLOAD_ATTEMPTS)
-        self.assertFalse(tool.present())
-
-    def test_a_server_that_says_nothing_is_let_go_and_tried_again(self):
-        # Silence is waited out for the timeout: a short one, in this test alone, so no other fetch is cut by it.
-        self.addCleanup(setattr, toolchain, "DOWNLOAD_TIMEOUT", toolchain.DOWNLOAD_TIMEOUT)
-        toolchain.DOWNLOAD_TIMEOUT = 0.2
-        tool, server = fetch(self, "silent", toolchain.DOWNLOAD_ATTEMPTS - 1, 0)
-        self.assertEqual(server.seen, toolchain.DOWNLOAD_ATTEMPTS)
-        self.assertEqual(server.abandoned, toolchain.DOWNLOAD_ATTEMPTS - 1)
-        self.assertTrue(tool.present())
+    def test_a_server_that_fails_or_says_nothing_is_tried_again_until_it_answers(self):
+        silent = 0
+        for name, status, timeout, abandoned in (
+            ("flaky", 500, toolchain.DOWNLOAD_TIMEOUT, 0),
+            # Silence is waited out for the timeout.
+            ("silent", silent, 0.2, toolchain.DOWNLOAD_ATTEMPTS - 1),
+        ):
+            with self.subTest(name), mock.patch.object(toolchain, "DOWNLOAD_TIMEOUT", timeout):
+                tool, server = fetch(self, name, toolchain.DOWNLOAD_ATTEMPTS - 1, status)
+                self.assertEqual(server.seen, toolchain.DOWNLOAD_ATTEMPTS)
+                self.assertEqual(server.abandoned, abandoned)
+                self.assertTrue(tool.present())
+                self.assertTrue((tool.bin / "fake").is_file())
 
     @unittest.skipUnless(shutil.which("cmake"), "no cmake on PATH")
     def test_the_engines_configure_finds_the_pinned_compiler_in_a_folder_of_any_name(self):

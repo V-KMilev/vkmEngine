@@ -86,10 +86,9 @@ class KeptPictures {
          *
          * @param key    The preview key that the answer is for.
          * @param path   From pathOf().
-         * @param wanted What the picture must have been drawn from.
-         * @param exact  Whether @p wanted lists every asset shown. If not, the others must still have their key in the library.
+         * @param wanted What the picture must show (fits).
          */
-        void read(uint64_t key, std::filesystem::path path, PictureMaking wanted, bool exact);
+        void read(uint64_t key, std::filesystem::path path, PictureMaking wanted);
 
         /// Take the oldest answer, if there is one.
         std::optional<Answer> nextAnswer();
@@ -110,8 +109,15 @@ class KeptPictures {
          */
         void forget();
 
+        /**
+         * @brief Delete the pictures of the assets that the library does not have any more, on a worker thread.
+         *
+         * Nothing is deleted while the library is empty, because a cook may be about to fill it. In folder() itself, and in no folder below it, only a file with a name as pathOf() and makingPathOf() give it is deleted, and what a killed program left half written (WholeFileWrite::removeLeftovers).
+         */
+        static void removeUnread();
+
     public:
-        static constexpr uint32_t FORMAT = 4;  ///< Raise it when the stage draws a picture differently from the same assets.
+        static constexpr uint32_t FORMAT = 7;  ///< Raise it when a picture is drawn differently from the same assets.
 
         /// The pictures' folder, inside the project's folder of cooked files.
         static std::filesystem::path folder();
@@ -181,12 +187,13 @@ class KeptPictures {
         /**
          * @brief Whether a picture drawn from @p made can be used for @p wanted.
          *
+         * It may show more than is asked for, while that has the same key in the library. What is not known is not asked for, such as the material of a mesh that is not loaded.
+         *
          * @param made   What the kept picture was drawn from.
          * @param wanted What is asked for.
-         * @param exact  As for read().
          * @return True when it can.
          */
-        static bool fits(const PictureMaking& made, const PictureMaking& wanted, bool exact);
+        static bool fits(const PictureMaking& made, const PictureMaking& wanted);
 
     private:
         struct Shared;

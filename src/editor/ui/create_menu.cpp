@@ -44,7 +44,7 @@ void make(EditorCoreContext& ec, const PickerItem& made, EntityId parent) {
     switch (static_cast<Made>(made.what)) {
         case Made::Kind:
             for (const EntityKindRow& row : EditorActions::entityKinds()) {
-                if (made.key == row.name) EditorActions::createEntity(ec, row.kind, parent);
+                if (made.key == row.name) EditorActions::createEntity(ec, row.kind, ec.state.shell.viewAim, parent);
             }
             break;
         case Made::Prefab: state.shell.requests.post(Request::PlacePrefab); return;

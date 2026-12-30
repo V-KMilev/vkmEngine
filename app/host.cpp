@@ -5,7 +5,6 @@
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 
@@ -17,6 +16,7 @@
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
 #include "io/project/roots.h"
+#include "io/whole_file_write.h"
 
 namespace Vkm::App {
 
@@ -45,6 +45,7 @@ bool Host::start() {
             const std::string root = assets.root().string();
             LOG_ERROR("%s has no asset table, so none of its assets loads: cook it with `vkm cook %s`", root.c_str(), root.c_str());
         }
+        Engine::WholeFileWrite::removeLeftovers(Roots::playerRoot(m_project.playerFolderOrName()), Engine::Walk::Tree);
         if (!bootGameplayModule(m_module)) return false;
     }
     m_engine.emplace();
@@ -99,16 +100,14 @@ bool bootPlayedWorld(Engine::Engine& engine) {
         return false;
     }
     // The scene is asked for as in a running game, so there is only one way to load one.
-    using End = Engine::SceneChange::OpenEnd;
-    const auto came = std::make_shared<std::optional<bool>>();
+    const auto failed = std::make_shared<bool>(false);
     engine.sceneChange().open(
         project.entryScene,
         engine.scene().epoch(),
-        // The open is given up only for the world that the server names.
-        [came](Engine::FrameContext&, End end) { *came = end != End::Failed; }
+        [failed](Engine::FrameContext&, bool came) { *failed = !came; }
     );
-    if (!engine.runUntil([&] { return came->has_value(); })) return true;
-    if (!**came) {
+    if (!engine.runUntil([&] { return !engine.sceneChange().replacing(); })) return true;
+    if (*failed) {
         LOG_ERROR("Project '%s' does not start: its entry scene did not load", project.name.c_str());
         return false;
     }

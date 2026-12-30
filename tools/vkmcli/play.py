@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 import threading
 import time
 
@@ -15,6 +16,9 @@ from .shell import die, note, run, say, show, stop
 # What a server says once it takes players (app/server/main.cpp).
 SERVING = "Serving '"
 
+# Makes the editor's program the server that an AI agent talks to (AGENT_FLAG, app/editor/main.cpp).
+AGENT = "--agent"
+
 
 def cmd_edit(args) -> int:
     """Build a project and open it in the editor, even when the build fails."""
@@ -22,6 +26,13 @@ def cmd_edit(args) -> int:
     if build_module(project, development(), jobs=args.jobs):
         say("the build failed; opening the editor on the module built last")
     return run([development().host("editor"), project.root])
+
+
+def cmd_mcp(args) -> int:
+    """Serve the AI agent that started this, which talks over the input and the output (docs/editor/agents.md)."""
+    project = describe(args.project)
+    # Named, because on Windows a program does not get a pipe otherwise.
+    return run([development().host("editor"), project.root, AGENT], stdin=sys.stdin, stdout=sys.stdout)
 
 
 def cmd_run(args) -> int:
@@ -35,9 +46,8 @@ def cmd_run(args) -> int:
         return rc
     if args.players:
         return play_together(project, args.players, args.port)
-    # Whatever the player's settings say, so the frames of one run compare with those of the last.
     joins = ["--connect", args.connect] if args.connect else []
-    return run([development().host("runtime"), project.root, "--windowed", *joins])
+    return run([development().host("runtime"), project.root, *joins])
 
 
 def cmd_serve(args) -> int:
@@ -52,6 +62,7 @@ def passed_on(program: subprocess.Popen):
     for line in program.stdout:
         note(line, end="")
         yield line
+    program.stdout.close()
 
 
 def play_together(project: Project, players: int, port: int | None) -> int:
@@ -82,6 +93,7 @@ def play_together(project: Project, players: int, port: int | None) -> int:
         threading.Thread(target=list, args=[passed_on(server)]).start()
 
         for _ in range(players):
+            # Fullscreen, one player would hide the other.
             client = [client_exe, d, "--connect", address, "--windowed"]
             if shell.VERBOSE:
                 show(client)
@@ -93,7 +105,7 @@ def play_together(project: Project, players: int, port: int | None) -> int:
             for child in children:
                 if child.poll() is not None:
                     return child.returncode
-            time.sleep(0.2)
+            time.sleep(shell.LOOK_EVERY)
     except KeyboardInterrupt:
         return 0
     finally:

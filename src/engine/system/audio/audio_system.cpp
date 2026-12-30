@@ -3,15 +3,19 @@
 #include "system/audio/audio_system.h"
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <vector>
 
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 #include "vkm_log/logger.h"
 
 #include "core/clock.h"
+#include "core/frame/arrival/scene_change.h"
 #include "core/frame/hidden_set.h"
+#include "core/frame/weather/weather_data.h"
 #include "core/player_settings.h"
 #include "base/event/event_bus.h"
 #include "base/math/rotation.h"
@@ -84,6 +88,32 @@ struct GatheredRays {
     }
 };
 
+constexpr int      SKY_RAYS       = 24;                 ///< From the ear, spread evenly over the half sphere above it.
+constexpr float    OUTDOORS_HIDES = 0.6f;               ///< The share of the sky that may be hidden before the weather sounds duller.
+constexpr float    GOLDEN_TURN    = 0.618034f;          ///< Of a circle, from one ray to the next, so that no two lie above each other.
+constexpr float    ROOM_HIGH      = 3.0f;               ///< In meters. The rain on a roof no higher over the ear than this is heard whole, as in a room right under it.
+constexpr uint64_t WEATHER_TURN   = uint64_t{1} << 32;  ///< The weather's key for Ear::asksOcclusion(), past every entity's slot.
+
+float coveredSky(const GatheredRays& rays, const glm::vec3& ear) {
+    int hidden = 0;
+    for (int i = 0; i < SKY_RAYS; ++i) {
+        const float up   = (static_cast<float>(i) + 0.5f) / static_cast<float>(SKY_RAYS);
+        const float turn = static_cast<float>(i) * glm::two_pi<float>() * GOLDEN_TURN;
+        const float out  = std::sqrt(1.0f - up * up);
+        Audio::Acoustics::Strike strike;
+        hidden += rays(ear, {out * std::cos(turn), up, out * std::sin(turn)}, Audio::Acoustics::ROOM_REACH, strike);
+    }
+    return static_cast<float>(hidden) / static_cast<float>(SKY_RAYS);
+}
+
+// How close over the ear the roof is that the rain falls on: 0 for none, 1 for a room's. The ray comes from above, as the rain does, so a ceiling with more floors over it is no roof.
+float roofOver(const GatheredRays& rays, const glm::vec3& ear) {
+    constexpr float HIGH = Audio::Acoustics::ROOM_REACH;
+    Audio::Acoustics::Strike strike;
+    if (!rays(ear + glm::vec3(0.0f, HIGH, 0.0f), {0.0f, -1.0f, 0.0f}, HIGH, strike)) return 0.0f;
+    return ROOM_HIGH / std::max(HIGH - strike.distance, ROOM_HIGH);
+}
+
 EntityId bodyOf(const Scene& scene, EntityId id) {
     EntityId found{};
     HierarchyOperations::forSelfAndAncestors(scene, id, [&](EntityId at) {
@@ -113,8 +143,7 @@ Math::AABB acousticBounds(Scene& scene, const HiddenSet* hidden, const glm::vec3
 } // namespace
 
 void AudioSystem::init(FrameContext& ctx) {
-    // With 0, the first frame would look as if the assets had been replaced.
-    m_assetEpoch = ctx.resources.epoch();
+    // With 0, the first frame would look as if the world had been replaced.
     m_worldEpoch = ctx.scene.epoch();
 
     // Returns at once, as the device opens off the frame. Without one, update() tries again.
@@ -122,8 +151,10 @@ void AudioSystem::init(FrameContext& ctx) {
 
     // Only kept here, because emit() may come while another system goes through its components.
     m_playListener = ctx.events.subscribe<PlaySoundEvent>(
-        [this, scene = &ctx.scene, net = &ctx.net](const PlaySoundEvent& request) {
-            if (!net->isReplaying()) m_pending.push_back({request, scene->epoch()});
+        [this, &ctx](const PlaySoundEvent& request) {
+            // All that a world asks while it stands still unseen, as from an onRealtimeUpdate, would be heard at once as it is seen.
+            const bool stands = ctx.sceneChange.unseen() && ctx.clock.isWorldWaiting();
+            if (!ctx.net.isReplaying() && !stands) m_pending.push_back({request, ctx.scene.epoch()});
         }
     );
 }
@@ -131,18 +162,16 @@ void AudioSystem::init(FrameContext& ctx) {
 void AudioSystem::update(FrameContext& ctx) {
     PROFILE_SCOPE("AudioSystem");
 
-    if (ctx.resources.epoch() != m_assetEpoch) {
-        m_assetEpoch = ctx.resources.epoch();
-        m_worldEpoch = ctx.scene.epoch();
-        stopEverything();
-    } else if (ctx.scene.epoch() != m_worldEpoch) {
+    if (ctx.scene.epoch() != m_worldEpoch) {
         m_worldEpoch = ctx.scene.epoch();
         endWorld();
     }
 
+    // A world played alone is heard as it is first seen, with what it asked for before (docs/core/frame.md, "The fixed step").
+    const bool unheard = ctx.sceneChange.unseen() && ctx.net.isOffline();
     // An emit() during the update could add to the first list.
     m_starting.clear();
-    m_starting.swap(m_pending);
+    if (!unheard) m_starting.swap(m_pending);
 
     // Also as the editor changes the project while the device plays.
     if (m_voiceLimit != ctx.project.voiceLimit) {
@@ -167,7 +196,7 @@ void AudioSystem::update(FrameContext& ctx) {
     Scene& scene = ctx.scene;
     scene.forEach<AudioSource>([&](EntityId id, AudioSource& source) {
         // A spent one-shot stays on its entity, so a source with nothing to play is passed by.
-        if (!sounding(source) || isHidden(ctx.hidden, id)) return;
+        if (unheard || !sounding(source) || isHidden(ctx.hidden, id)) return;
         if (source.playOnStart && !source.started && worldPlayed) {
             source.started = true;
             source.playing = true;
@@ -186,6 +215,7 @@ void AudioSystem::update(FrameContext& ctx) {
     }
 
     startPendingRequests(ctx, listen);
+    playWeather(ctx, listen);
     drawAcoustics(ctx, listen);
 }
 
@@ -443,6 +473,31 @@ void AudioSystem::startPendingRequests(FrameContext& ctx, Listen& listen) {
     }
 }
 
+void AudioSystem::playWeather(FrameContext& ctx, Listen& listen) {
+    // A mesh that the world waits for in the middle of play holds no sound up.
+    if (ctx.clock.isWorldWaiting()) return;
+    const WeatherData* weather = ctx.scene.findState<WeatherData>();
+    const float loudness = ctx.scene.environment().acoustics.weather;
+    if (!weather || loudness <= 0.0f || !m_hasListener || !m_device.isOpen() || !ctx.clock.isWorldPlayed()) {
+        m_weather.stop(m_device);
+        return;
+    }
+    if (!listen.on) {
+        m_covered = 0.0f;
+        m_roof    = 0.0f;
+    } else if (m_weather.sounds(*weather) && m_ear.asksOcclusion(WEATHER_TURN)) {
+        const GatheredRays rays{world(ctx, listen)};
+        m_covered = coveredSky(rays, m_listenerPosition);
+        m_roof    = roofOver(rays, m_listenerPosition);
+    }
+    // A street or a square, whose houses hide a good part of the sky, is still out in the rain.
+    m_sheltered = m_ear.easeOcclusion(m_sheltered, glm::smoothstep(OUTDOORS_HIDES, 1.0f, m_covered));
+    m_roofed    = m_ear.easeOcclusion(m_roofed, m_roof);
+
+    const WeatherSounds::Ear ear{m_listenerPosition, loudness, m_sheltered, m_roofed, busOf(ctx.project, {})};
+    m_weather.follow(m_device, *weather, ctx.clock.deltaTime(), ear);
+}
+
 void AudioSystem::warnIfNoListener(bool spatial) {
     if (!spatial || m_hasListener || m_warnedNoListener || !m_device.isOpen()) return;
 
@@ -486,6 +541,7 @@ Audio::BusId AudioSystem::busOf(const Project& project, const std::string& bus) 
 }
 
 void AudioSystem::endWorld() {
+    m_weather.stop(m_device);
     m_device.stopAllVoices();
     m_voices.clear();
     const auto old = [this](const Asked& asked) { return asked.world != m_worldEpoch; };

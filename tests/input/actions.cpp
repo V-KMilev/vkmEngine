@@ -39,7 +39,7 @@ struct Keyboard {
 
 } // namespace
 
-TEST("an action reads held, pressed and released from its keys and buttons, each edge on one frame") {
+TEST("an action reads its keys and buttons, each press and release on one frame, and its axis is their sum") {
     Keyboard input;
     input.key(Key::W, true);
     input.frame();
@@ -64,22 +64,17 @@ TEST("an action reads held, pressed and released from its keys and buttons, each
     CHECK(input.map.released("Fire"));
     CHECK(!input.map.held("Unlisted"));
     CHECK(input.map.axis("Unlisted") == 0.0f);
-}
 
-TEST("opposing keys cancel, and bindings sum to at most one") {
-    Keyboard input;
-    input.key(Key::D, true);
-    input.key(Key::A, true);
-    input.key(Key::E, true);
+    for (const Key key : {Key::D, Key::A, Key::E}) input.key(key, true);
     input.frame();
     CHECK(input.map.axis("Move/Right") == 0.0f);
     CHECK(!input.map.held("Move/Right"));
     CHECK(input.map.axis("Boost") == 0.75f);
-    input.key(Key::R, true);
     input.key(Key::A, false);
+    input.key(Key::R, true);
     input.frame();
-    CHECK(input.map.axis("Boost") == 1.0f);
     CHECK(input.map.axis("Move/Right") == 1.0f);
+    CHECK(input.map.axis("Boost") == 1.0f);
     input.key(Key::D, false);
     input.key(Key::A, true);
     input.frame();
@@ -122,49 +117,60 @@ TEST("a rebound action takes its new key, names it, and the choice is kept in th
     CHECK(third.map.held("Move/Forward"));
 }
 
-TEST("a tick's command carries every press and release since the last tick, once") {
+TEST("a tick's command carries every press and release since the last tick, once, and up to 16 bytes of the game's own in each") {
     Keyboard input;
+    const uint8_t item[3] = {9, 8, 7};
+    CHECK(input.map.setPayload(item, sizeof item));
     // Pressed and let go in the frames between two ticks.
-    input.map.beginTick(1);
+    input.map.beginTick(1, false);
     input.key(Key::F, true);
     input.frame();
     input.key(Key::F, false);
     input.frame();
-    input.map.beginTick(2);
+    input.map.beginTick(2, false);
     const int fire = input.map.indexOf("Fire");
     REQUIRE(fire >= 0);
     const InputCommand first = input.map.command();
     CHECK(first.tick == 2);
     CHECK((first.pressed & (1u << fire)) != 0);
     CHECK((first.released & (1u << fire)) != 0);
-    input.frame();
-    input.map.beginTick(3);
-    CHECK((input.map.command().pressed & (1u << fire)) == 0);
-    CHECK(input.map.command().tick > first.tick);
-    input.key(Key::W, true);
-    input.frame();
-    input.map.beginTick(4);
-    input.frame();
-    input.map.beginTick(5);
-    CHECK(input.map.command().axis[input.map.indexOf("Move/Forward")] == 1.0f);
-}
-
-TEST("a command carries up to 16 bytes of the game's own on every tick, and refuses more") {
-    Keyboard input;
-    const uint8_t item[3] = {9, 8, 7};
-    CHECK(input.map.setPayload(item, sizeof item));
-    input.map.beginTick(1);
-    input.map.beginTick(2);
-    CHECK(input.map.command().payloadSize == 3);
-    CHECK(input.map.command().payload[2] == 7);
+    CHECK(first.payloadSize == 3);
+    CHECK(first.payload[2] == 7);
     uint8_t tooMany[17] = {};
     CHECK(!input.map.setPayload(tooMany, sizeof tooMany));
-    input.map.beginTick(3);
+    input.frame();
+    input.map.beginTick(3, false);
     CHECK(input.map.command().payloadSize == 3);
+    CHECK((input.map.command().pressed & (1u << fire)) == 0);
+    CHECK(input.map.command().tick > first.tick);
     CHECK(input.map.setPayload(tooMany, 16));
     CHECK(input.map.setPayload(nullptr, 0));
-    input.map.beginTick(4);
+    input.key(Key::W, true);
+    input.frame();
+    input.map.beginTick(4, false);
+    input.frame();
+    input.map.beginTick(5, false);
+    CHECK(input.map.command().axis[input.map.indexOf("Move/Forward")] == 1.0f);
     CHECK(input.map.command().payloadSize == 0);
+}
+
+TEST("a tick's command has every action up while a menu shows, and after it the keys still held but no press made meanwhile") {
+    Keyboard input;
+    const int fire    = input.map.indexOf("Fire");
+    const int forward = input.map.indexOf("Move/Forward");
+    REQUIRE(fire >= 0);
+    REQUIRE(forward >= 0);
+    input.key(Key::W, true);
+    input.key(Key::F, true);
+    input.frame();
+    input.map.beginTick(1, true);
+    CHECK(input.map.command().axis[forward] == 0.0f);
+    CHECK(input.map.command().pressed == 0);
+    CHECK(input.map.held("Move/Forward"));
+    input.frame();
+    input.map.beginTick(2, false);
+    CHECK(input.map.command().axis[forward] == 1.0f);
+    CHECK(input.map.command().pressed == 0);
 }
 
 TEST("two ends listing the same actions in any order agree on every slot and fingerprint") {
@@ -189,17 +195,31 @@ TEST("two ends listing the same actions in any order agree on every slot and fin
     CHECK(other.actionFingerprint() != fresh.actionFingerprint());
 }
 
-TEST("typed text and a key's repeats reach the frame, and a host that takes the keyboard takes them") {
+TEST("typed text and a key's repeats reach the frame, and no action while a text field has the keys") {
     Keyboard input;
-    input.device.addText(U'h');
-    input.device.addText(U'é');
-    input.key(Key::Backspace, true);
-    input.key(Key::Backspace, true);  // The platform's key repeat.
+    input.map.setTextFocused(true);
+    input.key(Key::D, true);
+    input.device.addText(U'd');
     input.frame();
-    CHECK(input.map.text() == std::u32string_view(U"hé"));
-    CHECK(input.map.typed(Key::Backspace));
+    // The platform's key repeat.
+    input.key(Key::D, true);
+    input.device.addText(U'\u00E9');
+    input.device.addText(U'd');
     input.frame();
+    CHECK(input.map.axis("Move/Right") == 0.0f);
+    CHECK(input.map.text() == U"\u00E9d");
+    CHECK(input.map.typed(Key::D));
+
+    // A press begun while it had them stays the field's until let go.
+    input.map.setTextFocused(false);
+    input.frame();
+    CHECK(input.map.axis("Move/Right") == 0.0f);
     CHECK(input.map.text().empty());
+    input.key(Key::D, false);
+    input.frame();
+    input.key(Key::D, true);
+    input.frame();
+    CHECK(input.map.axis("Move/Right") == 1.0f);
 
     input.chrome.captureKeyboard = true;
     input.device.addText(U'x');
@@ -207,27 +227,6 @@ TEST("typed text and a key's repeats reach the frame, and a host that takes the 
     input.frame();
     CHECK(input.map.text().empty());
     CHECK(!input.map.held("Move/Forward"));
-}
-
-TEST("while a text field has the keys, a key pressed reaches no action, yet its text and its typing still come") {
-    Keyboard input;
-    input.map.setTextFocused(true);
-    input.key(Key::D, true);
-    input.device.addText(U'd');
-    input.frame();
-    CHECK(input.map.axis("Move/Right") == 0.0f);
-    CHECK(input.map.text() == U"d");
-    CHECK(input.map.typed(Key::D));
-
-    // A press begun while it had them stays the field's until let go.
-    input.map.setTextFocused(false);
-    input.frame();
-    CHECK(input.map.axis("Move/Right") == 0.0f);
-    input.key(Key::D, false);
-    input.frame();
-    input.key(Key::D, true);
-    input.frame();
-    CHECK(input.map.axis("Move/Right") == 1.0f);
 }
 
 TEST("after a reset, no menu of the session before takes the wheel or a click from the game") {

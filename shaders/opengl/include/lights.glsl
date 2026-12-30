@@ -1,4 +1,6 @@
-/** The light buffer and the falloff of punctual lights. Light is GpuLight (frame/light/gl_lights.h). */
+/** The light buffer and the falloff of lights. Light is GpuLight (frame/light/gl_lights.h). */
+
+#include "clouds.glsl"
 
 struct Light {
     vec4 position;
@@ -25,8 +27,9 @@ float distanceAttenuation(float dist, float radius, float size) {
     return distanceWindow(dist, radius) / max(dist * dist, max(size * size / 3.0, 1e-4));
 }
 
-/// The type a light's shadow is read as: a spot too wide for one map casts through a cube, as a point light.
-int shadowTypeOf(Light light, int type) {
+/// The type a light's shadow is read as: a spot that casts through a cube is read as a point light.
+int shadowTypeOf(Light light) {
+    int type = int(light.position.w);
     return type == LIGHT_SPOT && light.bake.y > 0.5 ? LIGHT_POINT : type;
 }
 
@@ -36,11 +39,11 @@ float spotAttenuation(Light light, vec3 L) {
     return cone * cone;
 }
 
-/// The falloff at @p p on something of radius @p size, 0 for a surface, and the unit @p L toward the light.
+/// The falloff at @p p on something of radius @p size, 0 for a surface, and the unit @p L toward the light. A directional one falls off under a closed cover of clouds alone, to nothing; the shade of broken ones goes with its shadow.
 float punctualAttenuation(Light light, int type, vec3 p, float size, out vec3 L) {
     if (type == LIGHT_DIRECTIONAL) {
         L = -light.direction.xyz;
-        return 1.0;
+        return coverClosed() ? 0.0 : 1.0;
     }
     vec3  toLight = light.position.xyz - p;
     float dist    = length(toLight);

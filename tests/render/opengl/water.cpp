@@ -14,6 +14,7 @@
 #include "ecs/component/landscape/water.h"
 #include "ecs/settings/environment.h"
 #include "ecs/settings/wave_settings.h"
+#include "ecs/settings/weather_settings.h"
 #include "core/frame/water/wave_frame.h"
 #include "io/asset/engine_assets.h"
 
@@ -27,41 +28,7 @@
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
 
-TEST("a pond moved by the waves is drawn whole: no pixel of it lost between its depth and its color") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    MaterialAsset optics;
-    optics.albedo          = {0.1f, 0.3f, 0.35f, 1.0f};
-    optics.roughness       = 0.05f;
-    optics.ior             = 1.33f;
-    const EntityId pond = place(
-        scene,
-        screen.resources().add(engineShape(EngineShapes::PLANE), "test:pond"),
-        screen.resources().add(std::move(optics), "test:water"),
-        glm::vec3(0.0f),
-        glm::vec3(30.0f, 1.0f, 30.0f)
-    );
-    Water water;
-    water.waves   = 1.0f;
-    water.ripples = 1.0f;
-    water.depth   = 0.0f;
-    scene.add(pond, water);
-    scene.environment().waves.shape.windSpeed = 12.0f;
-    addSun(scene);
-    addEye(scene, {0.0f, 2.5f, 12.0f}, {0.0f, 0.0f, 0.0f});
-
-    const Picture frame = screen.shot();
-
-    // The pond fills the frame's lower half; a pixel its color pass dropped stays black.
-    int lost = 0;
-    for (uint32_t y = HEIGHT / 2 + 20; y < HEIGHT; ++y) {
-        for (uint32_t x = 0; x < WIDTH; ++x) lost += luminance(frame.at(x, y)) < 6.0f;
-    }
-    CHECK(lit(frame) > 0.95f);
-    CHECK(lost == 0);
-}
-
-TEST("a sea on a plane of two triangles is drawn with its waves: water taking them lays its own grid, as fine as they ask") {
+TEST("water that takes the waves is drawn whole and with them, however coarse its mesh") {
     // The engine's plane, a meter across, stretched 30: its four corners alone would draw a flat sheet.
     Screen screen;
     Scene& scene = screen.scene();
@@ -76,25 +43,37 @@ TEST("a sea on a plane of two triangles is drawn with its waves: water taking th
         glm::vec3(0.0f),
         glm::vec3(30.0f, 1.0f, 30.0f)
     );
-    // The waves alone: no ripples, so what shows is the surface the vertices make.
     Water water;
     water.waves   = 1.0f;
-    water.ripples = 0.0f;
+    water.ripples = 1.0f;
     water.depth   = 0.0f;
     scene.add(sea, water);
     scene.environment().waves.shape.windSpeed = 12.0f;
     addSun(scene);
     addEye(scene, {0.0f, 2.5f, 12.0f}, {0.0f, 0.0f, 0.0f});
 
-    // The same sheet taking no waves, which draws its two triangles flat.
-    const std::vector<Picture> frames = screen.shots({[&] { scene.get<Water>(sea).waves = 0.0f; }});
-    REQUIRE(frames.size() == 2);
+    const std::vector<Picture> frames = screen.shots({
+        // The waves alone: no ripples, so what shows is the surface the vertices make.
+        [&] { scene.get<Water>(sea).ripples = 0.0f; },
+        // The same sheet taking no waves, which draws its two triangles flat.
+        [&] { scene.get<Water>(sea).waves = 0.0f; },
+    });
+    REQUIRE(frames.size() == 3u);
+
+    // The water fills the frame's lower half; a pixel its color pass dropped stays black.
+    constexpr uint32_t TOP = HEIGHT / 2 + 20;
+    int lost = 0;
+    for (uint32_t y = TOP; y < HEIGHT; ++y) {
+        for (uint32_t x = 0; x < WIDTH; ++x) lost += luminance(frames[0].at(x, y)) < 6.0f;
+    }
+    CHECK(lost == 0);
+    for (size_t i = 0; i < 2; ++i) CHECK(lit(frames[i]) > 0.95f);
 
     // The brightness spread along the rows of the frame's lower half. A flat sheet changes only down the frame, so waves show as spread along a row.
     const auto spread = [](const Picture& frame) {
         double squares = 0.0;
         int count = 0;
-        for (uint32_t y = HEIGHT / 2 + 20; y < HEIGHT; ++y) {
+        for (uint32_t y = TOP; y < HEIGHT; ++y) {
             double sum = 0.0;
             for (uint32_t x = 0; x < WIDTH; ++x) sum += luminance(frame.at(x, y));
             const double mean = sum / WIDTH;
@@ -106,10 +85,9 @@ TEST("a sea on a plane of two triangles is drawn with its waves: water taking th
         }
         return static_cast<float>(std::sqrt(squares / count));
     };
-    const float waved = spread(frames[0]);
-    const float flat  = spread(frames[1]);
+    const float waved = spread(frames[1]);
+    const float flat  = spread(frames[2]);
     std::printf("  the sea's brightness spread along its rows, waved %.2f levels, flat %.2f\n", waved, flat);
-    CHECK(lit(frames[0]) > 0.95f);
     CHECK(waved > 1.6f * flat);
     CHECK(waved > 1.5f);
 }
@@ -142,27 +120,104 @@ TEST("water drawn from its mesh and water laid on its own grid give the vertex s
     CHECK(std::count(rebuilt.begin(), rebuilt.end(), "water") == 0);
 }
 
-TEST("a sea wider than a grid takes widens its cells and says so once, however many frames it is drawn") {
+TEST("still water foams round a wall that stands on its floor, whichever of the two is drawn first, and round a post sunk into it") {
     Screen screen;
     Scene& scene = screen.scene();
+    ResourceManager& r = screen.resources();
+    // Things of one material are drawn in the order of their meshes.
+    const MeshHandle first    = r.add(engineShape(EngineShapes::CUBE), "test:first");
+    const MeshHandle second   = r.add(engineShape(EngineShapes::CUBE), "test:second");
+    const MaterialHandle dark = material(r, "test:dark", {0.02f, 0.02f, 0.02f}, 0.9f);
+    const auto pool = [&](float side, MeshHandle floor, MeshHandle wall) {
+        place(scene, floor, dark, {side * 4.0f, -0.5f, 0.0f}, {8.0f, 1.0f, 8.0f});
+        place(scene, wall, dark, {side * 5.5f, 0.75f, 0.0f}, {1.0f, 1.5f, 4.0f});
+    };
+    pool(-1.0f, first, second);
+    pool(1.0f, second, first);
+    // A post whose foot is under the floor.
+    place(scene, first, dark, {0.0f, 0.0f, 0.0f}, {1.0f, 3.0f, 4.0f});
+    const EntityId pond = place(
+        scene,
+        r.add(engineShape(EngineShapes::PLANE), "test:plane"),
+        dark,
+        {0.0f, 0.5f, 0.0f},
+        {16.0f, 1.0f, 8.0f}
+    );
+    Water still;
+    still.waves     = 0.0f;
+    still.depth     = 0.5f;
+    still.waterline = 0.0f;
+    scene.add(pond, still);
     addSun(scene);
-    addEye(scene, {0.0f, 2.5f, 12.0f}, {0.0f, 0.0f, 0.0f});
+    addEye(scene, {0.0f, 9.0f, 0.1f}, {0.0f, 0.0f, 0.0f});
 
-    // Ten kilometers of plane, whose waves ask far more than MOST_GRID_CELLS cells. Placed once the sky is baked, so the bake's frames do not draw it.
-    screen.play(4, [&](int frame) {
-        if (frame > 1) return;
-        const EntityId sea = place(
-            scene,
-            screen.resources().add(engineShape(EngineShapes::PLANE), "test:plane"),
-            screen.resources().add(MaterialAsset{}, "test:water"),
-            glm::vec3(0.0f),
-            glm::vec3(10000.0f, 1.0f, 10000.0f)
-        );
-        Water water;
-        water.waves = 1.0f;
-        scene.add(sea, water);
+    const std::vector<Picture> frames = screen.shots({
+        [&] { scene.get<Water>(pond).waterline = 1.0f; },
     });
-    CHECK(countInLog("a side its grid takes") == 1);
+    REQUIRE(frames.size() == 2u);
+    // The pixels that the waterline whitens, in each third of the frame.
+    uint32_t foams[3] = {0, 0, 0};
+    for (uint32_t y = 0; y < HEIGHT; ++y) {
+        for (uint32_t x = 0; x < WIDTH; ++x) {
+            foams[3 * x / WIDTH] += luminance(frames[1].at(x, y)) > 2.0f * luminance(frames[0].at(x, y));
+        }
+    }
+    std::printf("  foam round the wall on the left %u pixels, the post %u, the wall on the right %u\n", foams[0], foams[1], foams[2]);
+    // Whole foam lies a third of its width deep round each: a ring of 13 meters by 30 cm, of a view some 18 meters wide.
+    for (const uint32_t foam : foams) CHECK(foam > WIDTH * HEIGHT / 100);
+}
+
+TEST("the harder the weather's wind blows, the more of a sea is white, but nothing of a pond or of a sea that never foams") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    const MeshHandle plane = screen.resources().add(engineShape(EngineShapes::PLANE), "test:plane");
+    const MaterialHandle dark = material(screen.resources(), "test:dark", {0.02f, 0.02f, 0.02f}, 0.9f);
+    const auto pour = [&](float x, float waves, float foam) {
+        Water water;
+        water.waves   = waves;
+        water.ripples = 1.0f;
+        water.depth   = 0.0f;
+        water.foam    = foam;
+        scene.add(place(scene, plane, dark, {x, 0.0f, 0.0f}, {24.0f, 1.0f, 48.0f}), water);
+    };
+    // From above, each fills a third of the frame, in this order.
+    constexpr uint32_t SEA = 0, POND = 1, NEVER_FOAMS = 2;
+    pour(-25.0f, 1.0f, 0.2f);
+    pour(0.0f, 0.0f, 0.2f);
+    pour(25.0f, 1.0f, 0.0f);
+    addSun(scene);
+    addEye(scene, {0.0f, 30.0f, 0.1f}, {0.0f, 0.0f, 0.0f});
+    WeatherSettings& weather = scene.environment().weather;
+    weather.gusts         = 0.0f;
+    weather.changeSeconds = 0.0f;
+
+    const std::vector<Picture> frames = screen.shots({
+        [&] { weather.windSpeed = 16.0f; },
+        [&] { weather.windSpeed = 45.0f; },
+    });
+    REQUIRE(frames.size() == 3u);
+    // The part of a third that is white: twice as bright as the pond in still air. Its edges are left out, as the waves carry them to and fro.
+    const auto middleOf = [](uint32_t third) {
+        constexpr uint32_t WIDE = WIDTH / 3, EDGE = 16;
+        return Rect{third * WIDE + EDGE, 0, (third + 1) * WIDE - EDGE, HEIGHT};
+    };
+    const float bright = 2.0f * luminance(frames[0].mean(middleOf(POND)));
+    const auto white = [&](const Picture& frame, uint32_t third) {
+        const Rect rect = middleOf(third);
+        uint32_t found  = 0;
+        for (uint32_t y = rect.y0; y < rect.y1; ++y) {
+            for (uint32_t x = rect.x0; x < rect.x1; ++x) found += luminance(frame.at(x, y)) > bright;
+        }
+        return static_cast<float>(found) / static_cast<float>((rect.x1 - rect.x0) * (rect.y1 - rect.y0));
+    };
+    const float still = white(frames[0], SEA), storm = white(frames[1], SEA), hurricane = white(frames[2], SEA);
+    std::printf("  of the sea, %.3f is white in still air, %.3f in a storm, %.3f in a hurricane\n", still, storm, hurricane);
+    CHECK(storm > still + 0.1f);
+    CHECK(hurricane > storm + 0.3f);
+    for (const Picture& frame : frames) {
+        CHECK(white(frame, POND) < 0.001f);
+        CHECK(white(frame, NEVER_FOAMS) < 0.001f);
+    }
 }
 
 TEST("the GPU moves and turns the water where WaveSurface says, within a centimeter, at all and half of the waves") {

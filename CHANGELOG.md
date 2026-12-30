@@ -2,6 +2,193 @@
 
 Notable changes to vkmEngine, newest first. Each release is tagged `vX.Y.Z`.
 
+## 2.1.0
+
+Levels get a weather, an AI agent of yours can work with you in the editor, and what took a workaround in a game takes a field or a line. The picture is truer and takes less memory. A project of 2.0.0 moves over with `vkm update`, and **Breaking** near the end names what needs a look.
+
+- **Weather**:
+  - A level outdoors gets a weather. Pick one in the editor under **World > Weather**, or ask for one in code with `WeatherSettings`. A scene without one looks and costs as before. The page is `docs/weather/using.md`.
+  - Presets from a clear sky to a storm, a hurricane, snow, a blizzard and a sandstorm, and a value for each of their parts. It glides from one to the next.
+  - It can change by itself, by the chance that a level gives each preset: **World > Weather > Changes by itself**, `Environment::weatherChances` in code.
+  - In the editor it moves while you edit.
+  - **Clouds** drift over the procedural sky, shade the ground and glow at sunset. They close before it rains, and the rain stops before they open. A sky that is an image gets none, and its sun shines on in the rain. A rainbow stands opposite a low sun.
+  - **Rain** runs from a drizzle to a downpour that hides the street. None falls through a roof. It wets the ground, fills puddles that mirror the lamps, draws rings on open water, and drips from edges.
+  - **Snow** falls, whitens the ground and lies up to a meter deep: it drifts, runs up to walls and caps roofs. Whatever moves leaves its tracks in it, and they fill again.
+  - **Ice** closes a still pond first and a lake later, and the open sea never. What floats is borne up onto it, and you can walk on it when the Water has a static Rigidbody and a solid Collider of its mesh. **Create > Water** gives a new pond both, and a pond of 2.0.0 needs them added.
+  - **Fog** and the air that rain, snow and wind fill are one: lit by the sky and the lamps, and kept out of houses.
+  - **Wind** bends plants whose materials have a Sway, carries smoke, fires and fountains, and turns the sea rough and white. It goes up to a hurricane's.
+  - **Lightning** lights the clouds and the scene, and its thunder comes as late as its sound takes.
+  - **You hear it**: rain on the roof over you, wind, thunder near and far, and steps in snow. How loud it is stands with the scene's acoustics, and 0 is for a game that plays its own.
+  - **Online**, every player sees and hears the weather of the server, also one who joins in the middle of a storm.
+  - **For a game's code**: `weatherAt` tells a behavior what falls on a place, what wind blows there and how wet or white its ground is, and `waterAt` how far a water is frozen over. `LightningEvent` and `WeatherChangeEvent` say when lightning strikes and when a change begins. `WeatherForecast::atOnce` begins a match in its weather.
+  - **Known limits**: rain falls through figures and plants, and the wind makes the sea rougher and whiter but raises no higher waves. The page names them.
+- **AI agents**:
+  - An AI agent of yours can work on your game with you, in the editor. The page is `docs/editor/agents.md`.
+  - An agent works in the project that you have open: it finds and changes what is in the scene, builds the code, plays the game and looks at it. What it changes in the scene are steps that you can undo.
+  - You talk to it in **Window > AI Chat**. The window shows what it says, each thing that it does and what it asks you.
+  - Claude Code runs there as it is, with your own login. It has to be version 2.1.335 or later, and on Windows it takes Windows 10 1809 or later. ChatGPT's Codex, Gemini, Copilot, OpenCode and any other agent that speaks the Agent Client Protocol can be used too.
+  - Below your words stand the model and the effort of your agent, and what is left of its memory and of your limits, as far as the agent tells them.
+  - An agent that runs outside the editor gets the same tools through `vkm mcp`.
+  - Nothing listens until you turn it on, under **Preferences > AI Agents** or with **Start** in the AI Chat. It then stays on until you turn it off, and only programs on this computer reach it. The engine holds no key and calls no server.
+- **Prefabs**:
+  - A placed copy has values of its own in its behaviors. The card marks each one, and **Revert to Prefab** takes it back.
+  - You can add things to one copy: create them there, or drag them onto a part. **Apply to Prefab** gives them to every copy. One that is a copy of a prefab itself, such as a ready-made torch, has to be unpacked first. When the prefab loses the part that such a thing hangs on, the thing goes under the copy's root, and the log says so. In the open scene it stays where it stands. In another scene its place then counts from the root, so look at it there.
+  - A link from a prefab to something outside of it stays with the copy that has it. **Save as Prefab** and **Apply to Prefab** cut it before.
+  - Undo takes back **Save as Prefab** and **Apply to Prefab**, their files too.
+  - A prefab that you drop stands on the floor with the mesh of its root, as a mesh does. **Revert All** also takes back what was changed on a part that the prefab no longer has.
+- **Behaviors**:
+  - A field can name a thing of the level, such as the door that a lever opens: `EntityId opens;` and the row `VKM_F(opens)`. Pick it from a list, or drag it there from the Hierarchy.
+  - In a behavior, `push(target, impulse, at)` pushes a body at a point, so a shot, a kick or a blast spins what it hits.
+  - `playAnimationThen(hit, stand)` plays a clip once and fades into another as it runs out.
+  - A number with the range 0 to 1 is a slider, and `VKM_F_COLOR(gold, "tip")` gives a color picker to a color whose name does not end in `color`.
+- **Light that is kept, in probes, volumes and lightmaps**:
+  - Walls hold the soft light of an irradiance volume. A closed room beside a lit one is dark, and one volume can hold a house and its yard. Let such walls stand along the world's axes, as some light still goes through one at a slant.
+  - Lamps cast shadows in the light that a probe or a volume keeps. A lamp behind a wall no longer lights the next room, unless its Shadows are None.
+  - Probes and volumes show only what never moves, and water. A door or a crate that stood in a room when its probe was taken stayed in the reflections for good.
+  - A neon tube lights a volume without stripes.
+  - A new reflection probe begins with Falloff 0, so the sky no longer shows along the foot of a closed room's walls. Let its box reach to the middle of the walls, the floor and the ceiling. A probe that you have keeps its Falloff, so set it to 0 for the same.
+  - A polished floor in a room mirrors an open door to the sky as sky.
+- **The picture**:
+  - `Mesh::color`, **Color** on the Mesh card, multiplies the color of the material, so one material serves things of every color. It may change in every frame, as for a flash at a hit, on a mesh that has Movable on.
+  - Coarser copies belong to the mesh, and whatever draws the mesh uses them. **Coarser Copies** on the Mesh card says how many there are, and each is drawn from where nobody sees the difference.
+  - **Create > Effects** has a campfire, a torch, smoke and an explosion. Each comes into your project as a prefab with its pictures and sounds, so you can change all of it.
+  - `ParticleEmitter::follow` says how much of the way of a moving emitter its living particles go along. The flames of the ready-made torch have it, so somebody can carry the torch.
+  - A particle that gives off light is no longer lit by lamps besides, so a fire's own lamp does not burn out its flame. An `Alpha` particle with an emission is darker in the light than it was. One near a surface fades over its Softness and not over its whole size, so a flame keeps its foot on the ground.
+  - A follow camera that a wall pushes onto its character leaves the character out of the picture. Its shadow stays.
+  - Smoke behind glass is seen through the glass.
+  - A normal map is as strong on the ground and in a decal as on a mesh.
+  - A wet, bumpy surface has no small hard glints far away any more.
+  - A grading strip is always read as a table of colors, whatever its import settings say.
+  - Water with a Waterline foams round whatever solid stands in it, a post and a wall alike.
+  - A polished floor shows the wall beside a thing, where it showed a pale ghost of the thing or a hole of sky.
+  - A decal far off is no longer grainy.
+  - A debug line that lies on a surface is whole at a low render scale.
+- **The window and the screens**:
+  - A game can be Windowed, Borderless or Fullscreen. Borderless fills the screen and stays there while the player uses another monitor. The game goes on at its full rate meanwhile. In a menu, a third option of the Fullscreen setting is Borderless, and a menu with two stays as it is.
+  - With `UIElement::fit`, a text is as large as its words, and a row or a column as long as its children. `size` is then the margin around them.
+  - A menu fits a screen that is narrower than it was made for, such as 1024x768, where the settings of both examples lost the first letters of their labels. `UICanvas::referenceWidth` says how wide a canvas needs its view to be, and in a narrower one all of it is drawn smaller. It is 0 until you set it, and a canvas then looks as before.
+  - A level that is played alone begins as the player first sees it. It stands still and silent behind the splash or the loading screen.
+- **Characters**:
+  - A `CharacterEye` on a first-person eye follows the stance smoothly, on every end of an online game.
+  - A character that falls as a ragdoll is its bones alone: its own capsule touches nothing meanwhile.
+  - Nobody hangs in a gap, is drawn into a sharp corner or is held up under a steep roof. A character stands over a gap a little narrower than itself, and can walk and jump off it.
+  - Its feet stay on a stair of up to 60 degrees at a run, and a jump pad or a blast throws it however fast it runs.
+  - One that carries another on its head can walk to every side.
+- **Movement and physics**:
+  - What only an animation moves is drawn as smoothly as the camera, its size too. It stood still for two or three frames and then jumped.
+  - A trigger hears of every body that crosses it, however fast. One made of a mesh hears of everybody who walks through it, where it missed many.
+  - A body under a parent that shrinks to nearly nothing waits, and stands where it was once the parent has its size again. It was thrown far away, or lost. While the parent stays below about 1/2,900 of its size, a `Dynamic` body hangs in the air.
+  - Gravity goes up to 30 m/s2, and so does the pull on a single body (`gravityScale`).
+  - A trigger of boxes or capsules that a behavior or a clip swings hears each body that it passes. One made of a mesh can still miss a slow body.
+  - A fast body tells of each loose one that it flies through, such as a crate or a character.
+  - A body keeps its turn under a parent that is scaled more along one axis.
+- **Online**:
+  - Everybody sees the same door and the same platform at the same place, also where they are parts of a prefab that stands in the scene, and nobody is pulled back on a platform. The parts of a prefab that is made in play each computer still moves for itself. A shot from moving ground is judged from where its shooter stood on it.
+  - A player hears why the conversation ended: `NetEnd::GivenUp` is new, for one whom the server does not have any more, and who has no place in the server's next level gets `Declined` and no longer `ServerClosed`. The log names the file when two copies of a game differ in a prefab that is made in play.
+  - A part of what a player drives, such as a gun, answers `isMine()` and gets the player's keys.
+  - A menu that pauses the game keeps the keys off the player online too. A player who comes back as a new character looks the way that it was put to face, once the old one is destroyed.
+  - A ball or a crate that rolls no longer jumps ahead when a player first touches it, and two players who push each other on a moving platform are not drawn into one another.
+- **Memory**:
+  - A level's texture pages hold what it has and no more, where about half of them was empty.
+  - Baked light takes the memory of the lights that a level bakes: for the sun alone, two bytes a texel in place of five.
+  - A world without a sun gives back the sun's shadow maps, 256 MiB at the default resolution, and a terrain with few plants takes little room for them.
+  - A game's server reads no picture's pixels and no sound's samples. Paintball's takes less than a third of what it took.
+  - A graphics card that is full says so in the log, with what helps, in a shipped game too.
+- **Waits**:
+  - At a game's first start one large program compiles in 1.7 s in place of 7.7.
+  - Behind the loading screen the ground comes sooner.
+  - A new export of a model cooks only what it changed: one rock of a set of six took 37 files, and takes 6.
+  - An unwrap for baked light goes on through an export that does not touch its mesh.
+  - A first look at many files is far quicker: 1,000 files took 17 seconds and take less than one.
+- **The editor**:
+  - Effects play while you edit.
+  - A game's screens stand faint over the scene until you select one or double-click a control of it. A click goes through them to what is behind.
+  - What you select shows its shape, whatever **View > Show** hides.
+  - What you make or drop at a wall stands in front of it, and **Drop to Ground** no longer lifts a crate that has another on top of it.
+  - Things that you copy together name each other's copies. A joint that was copied with its crate held the first crate.
+  - **From Folder...** makes a material of each set of images in a folder.
+  - The previews stand on a lighter stage, so dark things show, and a character shows its front in its own colors.
+  - The list that a field takes an entity from says what each entity is in.
+  - One Enter too many after **Create** or **+ Add** opens the list, where it took the first row unseen.
+  - When you drop a changed model, picture, sound or font on the editor again, it says what becomes of it.
+  - A model that you drop lands where you look, and not in the middle of the world.
+  - A new Water in the editor lies a little over what is below it.
+  - **Create** makes a cylinder.
+  - A long tip stands on several lines.
+  - When scripts are loaded again, no behavior is reported missing that only a deleted entity had.
+  - A window behind another tab comes to the front when you pick it in the Window menu, where it was closed.
+  - A new lamp stays under a low ceiling, and a new shape no longer stands on top of itself.
+  - After a save that was refused, because the file had changed outside the editor, an undo builds a deleted copy from the prefab as it is now, and Recover says that the file changed.
+  - A second editor on the same project leaves the first one's copy against a crash alone.
+  - The Inspector says a prefab's note once. A closed card takes less room, and the row of a file shows the file's name.
+  - The grid key brings back the lines that it hid in this project, not those of another one.
+- **The Assets window**:
+  - The tile of a mesh shows its material, where most were gray, and the tile of a prefab with a character shows it posed, with what it holds. All pictures are drawn anew once.
+  - The coarser copies that the cook makes of a mesh are listed only when you search for them.
+  - It no longer slows the editor down in a large project, and the first picture of a session stops no frame.
+- **The Console**:
+  - On Windows its Build view shows the lines of a build. Every line was empty there.
+  - It follows new lines also when one is wider than the window, and the button that counts the new ones leads down to them.
+  - A build's output stands in letters of one width, so a compiler's arrow points at the right place.
+- **Saves, files and tools**:
+  - A save reaches the disk at once, so a power cut a moment later no longer takes it.
+  - A game can be renamed and its players keep their saves: before you rename it, write its old name as the **Player Folder** in **File > Settings** (`playerFolder` in `project.json`).
+  - A game can bring a shared library of its own, such as a store's or a voice chat's. The recipe is `docs/recipes/bring-a-library.md`.
+  - A choice that this engine does not know in a project, a material or a player's settings is reported with its file and its field.
+  - A name in a scene, a prefab or a behavior's field that this engine does not know is reported once, with its file, its field and its entity.
+  - A save of `project.json` keeps what this engine does not know inside a block, such as `render`, and a value that it cannot read.
+  - A copy of an engine's file that a full disk or a killed editor cut short is made again.
+  - On Windows a save is tried again, for a quarter of a second at most, while another program holds the file open.
+  - The manual has a page with every value and every map of a material's file.
+- **`vkm` and the installer**:
+  - `vkm run` opens a game as its player left it, fullscreen or in a window. Until the player has chosen, it opens in a window.
+  - `vkm new` that fails or is stopped leaves no half-made folder behind.
+  - On Windows, Ctrl+C stops what `vkm run` and `vkm edit` started, and closing one window of `vkm run --players` lets the server and the other games end by themselves.
+  - The Windows installer leaves each `%NAME%` in your PATH as you wrote it. A PATH that an earlier installer has already changed stays as it is, because nobody knows what it was. The uninstaller also works for a user whose folder has letters outside ASCII.
+  - The SDK says which Linux it runs on: one with glibc 2.35 or newer. So does the page that offers the download.
+- **The examples and the templates**:
+  - LEVELS in Light the Town shows the medal times of the level under the pointer.
+  - The ball of a new project stays on its floor. It rolled off after a minute of Play, and an error followed.
+- **Breaking: what you must do**:
+  - **Move your project to this engine.** The editor asks when you open it: choose **Update and Open**. In a terminal, run `vkm update` in the project's folder. Until then its code does not build.
+  - **Open your scenes and prefabs as they are.** The points below name the few that need a look. A scene that 2.1.0 has saved does not open in an older engine, as its format is 6.
+  - **Wait for one cook.** Every asset is cooked again at the first start.
+  - **Update both ends of an online game.** The protocol is 22, so a new build does not play with an older one. Give a part of a placed prefab that every end works out for itself, such as scenery that moves by the clock, a `NetLocal`. A gun on a character that stands in the scene needs one too. A menu that lists every `NetEnd` gets one row, for `GivenUp`.
+  - **Move a scene's old fog into its weather.** `Environment::fog` and `FogSettings` are gone, and the log names an older scene's `fog` as a field that nobody knows. Where its `enabled` was true, write a block `weather` in its place, inside the scene's `environment`: `fog` = the cube root of (the old `density` / 0.2608), so 0.49 for the old default of 0.03; `fogHeight` = `height`; `fogFalloff` = 1 / `heightFalloff`, or 1000 where that was 0; `fogColor` = `albedo`; and `fogIndoors` = 1 for a fog that fills rooms too, as the old one did. `anisotropy` and `maxDistance` have no successor. Under a procedural sky a thick or a high fog hides the sun now, so look at the light of such a level: a lower `fog` or a smaller `fogFalloff` brings the sun back. From any other scene just take `fog` out.
+  - **Take out what uses the `LOD` component, which is gone.** The meshes keep the copies that their `.import` lists. What you set by hand is lost: a distance, a bias, another mesh as a level. The log says only `Unknown component key 'LOD'`, once for each file. In code, delete `LOD` and `ecs/component/render/lod.h`. For a mesh that your code makes, put the coarser meshes into its `levels`, near to far, each with its `drawnFrom` in meters.
+  - **Put a lamp into a room that was lit only by light from next door.** It is dark now.
+  - **Turn off Movable on what never moves,** under **Mesh > More**: the walls, the floors and the furniture. A mesh counts as movable until you do, so an older level may be lit as if it had no walls. The card of the probe or the volume says how many meshes it leaves out. A game says nothing.
+  - **Lower the opacity of a see-through material whose map is itself opaque.** It hides the smoke behind it now. Of two panes, one behind the other, the nearest counts.
+  - **Look at ground and decals whose material has a `normalScale` other than 1.** Below 1 their bumps are slightly stronger, and above 1 weaker.
+  - **Look at a level that has a probe or a volume, and a sky whose Intensity is not 1.** The Intensity scaled all the light that they keep, that of the lamps and the sun too. It scales the light of the sky alone now, so in a night level with a low Intensity the lamps light the walls around them more than before. A game that changes the Intensity in play sees it a second or so later, and no longer at once.
+  - **Put a floor that you made of a solid Collider on a Water on an entity of its own.** Such a Collider is the water's ice now, and is there only while the water is frozen over. The one of a `Dynamic` body stays solid.
+  - **Look at a pool or a fountain whose Waterline is above 0.** Its walls foam now, where some did not. A Waterline of 0 keeps it clear.
+  - **Look for a fallen character by its bones.** While its ragdoll is active, no cast and no overlap finds its own capsule, and its controller stands still. The bones are on the layer `Ragdoll::BONE_LAYER`.
+  - **Turn down Wind on an emitter that stands indoors.** The wind carries every particle that has drag.
+  - **Look at rows and columns with a Relative Size along them.** Such a share counted twice, so half came out as a quarter. It counts once now. If you had made up for that, write the share that you want.
+  - **Expect more hits, if small things of yours fly fast.** A body that flies through a loose one within a tick brings an `onCollisionEnter` and a `CollisionEvent` for each. It pushes nothing and is not stopped, so a shot stays a `cast`.
+  - **Make a corridor wide enough for two,** if two players are to pass in it: 1.2 m for two characters of 0.6 m. The wall took one of them in before.
+  - **Look at a start scene that waits before it loads the next one.** Its seconds no longer pass under the splash, so the player sees them.
+  - **Make a jump pad as narrow as a stair's step a trigger,** as who runs down can pass over a solid one.
+  - **To throw a character, add to its speed** and do not set it.
+  - **Put what your game sends out of a screen that stands in a level by itself.** Such a screen, and all that is in it, is each player's own and is not sent to who joins. An error in the log names what is not sent.
+  - **Package a game once that links a library of its own.** `vkm package` now also names a library that needs Microsoft's C++ runtime, and on Linux one that is asked for by its whole path, because a player's computer may lack them.
+  - **Record hashes of your own again,** as a box at rest may lie some bits elsewhere.
+  - **Drop what your game wrote around the engine:** a switch of the capsule under a ragdoll, an easing of a first-person eye, a sum for a push, a character that hides itself from its near camera.
+- **Breaking, in code that reaches further inside**: these have new names or forms.
+  - `SceneChange::setSplashShows` is `setSplashCovers`. `SceneChange::Opened` takes a bool, and `OpenEnd` is gone.
+  - `Prefab::isInsideInstance` is `isPrefabPart`.
+  - `Prefab::instantiateInto` takes the slots in place of `Rebuild`, and `Prefab::reloadComponent` returns nothing.
+  - `ComponentSerializer::save` and `load` of a `ScriptComponent` take a `Namer` and a `Resolver`.
+  - A `BehaviorFieldVisitor` of your own needs `field(const FieldInfo&, EntityId&)`.
+  - `LOD::levelName` and `LOD::distanceSpanning` are `AssetName::level` and `MeshAsset::distanceSpanning`.
+  - `ComponentSerializer::saveShape` is `shape`. `Prefab::overridesToJson` takes an `EntityNamer`, and `overridesFromJson` an `EntityResolver`.
+  - `MemberJob` is gone, as a `FrameJob` is made of two methods of its owner. `ResourceManager::swap` and `epoch` are gone.
+  - `UICanvas::scaleIn()` takes the size of the view, where it took its height.
+  - What the engine alone reads stands in `assets/engine/` of its folder, and `assets/README.md` says what each folder is for. A tool of yours that read one of those files finds it there, some under a new name.
+- **For who works on the engine itself**: a library's tests run in its own repository alone, and more than 700 tests that nobody would miss are gone. A build folder that you made before still builds the libraries' tests, until you configure it once with `cmake -U 'VKM_*_BUILD_TESTS' build`.
+- **The libraries**: vkmPlatform 1.1.0, vkmPhysics 1.1.0, vkmNetwork 1.1.0, vkmAudio 1.1.0, vkmOpenGL 2.1.0, vkmLog 1.0.1 and vkmTest 1.0.1.
+
 ## 2.0.0
 
 The engine taken apart and put back simpler. Physics, audio, the network's transport, the platform and the test harness are libraries of their own beside vkmLog and vkmOpenGL. New are water from a pond to a spectral sea, baked shadows for fixed lights, decals that lay a material's roughness, metal and normals too, a character that crouches, slides and lies prone, footsteps and settings screens with no code, hosting from a game's menu, and a start that never shows black. A behavior is written one way, the editor works as other editors do, and every frame does less for the same picture. Games need porting: **Breaking**, at the end of this entry, says what each must change.

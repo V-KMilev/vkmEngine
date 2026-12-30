@@ -52,20 +52,29 @@ struct TableRow {
     std::string              name;
     std::string              use;                        ///< As rowUse() writes it.
     AssetType                kind   = AssetType::Count;
-    uint64_t                 cooked = 0;                 ///< The key of the cooked file (cookedKey(), AssetFolder::cookedFile).
+    uint64_t                 cooked = 0;                 ///< The key of the cooked file (AssetFolder::cookedFile), given by what the asset is made from (docs/pipeline/inside.md, "The cook").
     std::vector<std::string> inputs;                     ///< Every file that the cook read or looked for, as paths from the folder's root. A file that did not exist is listed too.
+    uint64_t                 read   = 0;                 ///< The inputs as the cook read them (inputsKey()). The row is current while they still give it.
 };
 
 /**
- * @brief The key of the cooked file for a row: a hash of the cooker's version, the row's kind, part and use, and the bytes of its inputs.
+ * @brief A hash of the cooker's version, a kind, a use, and what an asset is made from.
  *
- * A file's name is not in it, so two files with the same bytes share one cooked file. A model's name is, because its parts refer to each other by name.
+ * @param kind The kind of the asset.
+ * @param use  The use of its row (rowUse()).
+ * @param from The hash of each thing that it is made from, in a fixed order. 0 stands for a file that does not exist.
+ * @return The key. No name is in it, so assets that are made from the same bytes share one cooked file.
+ */
+uint64_t cookedKey(AssetType kind, const std::string& use, const std::vector<uint64_t>& from);
+
+/**
+ * @brief The cookedKey() that the bytes of a row's inputs give.
  *
- * @param row    Its `cooked` is not read.
+ * @param row    Only its kind, its use and its inputs are read.
  * @param stamps Of the inputs, by path from the folder's root. An input without a stamp counts as a file that does not exist.
  * @return The key.
  */
-uint64_t cookedKey(const TableRow& row, const std::unordered_map<std::string, FileStamp>& stamps);
+uint64_t inputsKey(const TableRow& row, const std::unordered_map<std::string, FileStamp>& stamps);
 
 /**
  * @brief The TableRow::use of a mesh with lightmap coordinates (MeshAsset::lightmapUVs).
@@ -178,6 +187,9 @@ class AssetFolder {
         /// Whether there is a row for @p name, under any use.
         bool contains(const std::string& name) const;
 
+        /// Whether one of the rows for @p name, under any use, has the cooked file @p cooked.
+        bool serves(const std::string& name, uint64_t cooked) const;
+
         /// The name of every asset of @p kind that has a row, sorted, each once.
         std::vector<std::string> namesOf(AssetType kind) const;
 
@@ -187,6 +199,9 @@ class AssetFolder {
         /// Grows with every change of the rows.
         uint64_t revision() const;
 
+        /// Grows when namesOf() may give other names, so not for one more use of an asset that has a row.
+        uint64_t namesRevision() const;
+
         /**
          * @brief Whether the table was on disk when this folder last read or wrote it.
          *
@@ -195,7 +210,7 @@ class AssetFolder {
         bool hasTable() const;
 
         /**
-         * @brief Whether the inputs of @p row as they are now still make its key (cookedKey()), and this build can read the cooked file.
+         * @brief Whether the inputs of @p row are as its cook read them (TableRow::read), and this build can read the cooked file.
          *
          * For a host that cooks.
          *
@@ -229,9 +244,9 @@ class AssetFolder {
         void addRows(std::vector<TableRow> rows, const std::unordered_map<std::string, FileStamp>& stamps);
 
         /**
-         * @brief Put in the table what a cook of a whole file made, and take out its other rows of no use and the failure noted for the file (fail()).
+         * @brief Put in the table what a cook of a whole file made, and take out its other rows and the failure noted for the file (fail()).
          *
-         * A row with a use stays, but not that of a mesh that changed (LIGHTMAP_USE).
+         * The rows of the images in a model stay, because each is cooked alone.
          *
          * @param file   The file that was cooked, as a path from the root.
          * @param rows   Every row that its cook made.
@@ -248,7 +263,7 @@ class AssetFolder {
          *
          * A cook that makes the row ends the note.
          *
-         * @param row What was to be cooked, with its inputs and the key that they made (cookedKey()). A key of 0 means that the next cook is tried even if no input changes.
+         * @param row What was to be cooked, with its inputs and their key (TableRow::read). A key of 0 means that the next cook is tried even if no input changes.
          */
         void fail(TableRow row);
 
@@ -298,9 +313,9 @@ class AssetFolder {
         void moveFile(const std::string& from, const std::string& to);
 
         /**
-         * @brief Copy a file to the same path in this folder, with its settings, its rows and their cooked files, and save the table.
+         * @brief Copy a file to the same path in this folder, with its settings, its rows and their cooked files.
          *
-         * A file that is already there is left alone.
+         * A file that is already there is left alone, unless it is the start of the one in @p from and then nothing but zeros, as a copy that was stopped or a power cut leaves it. That one is copied again.
          *
          * @param from The folder to copy from.
          * @param file The path from both roots.
@@ -309,7 +324,7 @@ class AssetFolder {
         bool copyFileFrom(AssetFolder& from, const std::string& file);
 
         /**
-         * @brief Write the table, if it changed, as a whole or not at all.
+         * @brief Write the table, if it lacks a change, as a whole or not at all.
          *
          * What another process saved since this folder last read or wrote the table is taken first, except where this folder changed the same row since. No other process that saves reads or writes the table meanwhile.
          *
@@ -318,7 +333,11 @@ class AssetFolder {
         bool save();
 
         /**
-         * @brief save(), unless no row and no stamp changed since the table was last read or written.
+         * @brief save(), unless no row, no failure and no stamp changed since the last save, also one that failed.
+         *
+         * So a table that cannot be written is tried, and logged, once for each change and not at every look. Whoever closes the folder calls save(), which tries it once more.
+         *
+         * No change of the rows saves them, because the table is written as a whole. Whoever makes the changes calls this after the last.
          */
         void saveChanges();
 
@@ -345,16 +364,29 @@ class AssetFolder {
     private:
         using RowKey = std::pair<std::string, std::string>;  ///< The name and the use.
 
+        /// How the table on disk stands against this folder.
+        enum class Table : uint8_t {
+            Saved,    ///< It has every change.
+            Changed,  ///< It lacks one that no save has tried to write.
+            Refused   ///< It lacks one, and the last save failed.
+        };
+
     private:
+        /// contains() for a caller that holds m_lock.
+        bool hasRow(const std::string& name) const;
+
         /**
-         * @brief Note that the rows changed.
+         * @brief Note that the rows changed, but not the names in them.
          *
          * The caller holds m_lock.
          */
-        void changed();
+        void rowsChanged();
 
-        /// The key that the inputs of @p row make as they are now.
-        uint64_t keyNow(const TableRow& row) { return cookedKey(row, stampsNow(row.inputs)); }
+        /// rowsChanged() for a change that may have brought a name or taken one away.
+        void namesChanged();
+
+        /// Whether the inputs of @p row are as its cook read them (TableRow::read).
+        bool isAsRead(const TableRow& row) { return inputsKey(row, stampsNow(row.inputs)) == row.read; }
 
         /**
          * @brief The stamp of @p input as it is now, or none when it cannot be read.
@@ -385,15 +417,16 @@ class AssetFolder {
         std::filesystem::path                      m_root;
         std::filesystem::path                      m_cooked;
         std::map<RowKey, TableRow>                 m_rows;
-        std::map<RowKey, TableRow>                 m_failed;            ///< What the last cook could not make (fail()).
-        std::unordered_map<std::string, FileStamp> m_stamps;            ///< The last stamp taken of each file, by its path from the root. It can be newer than the cook of a row.
-        uint64_t                                   m_revision = 0;
-        bool                                       m_unsaved  = false;  ///< Whether saveChanges() has something to write.
+        std::map<RowKey, TableRow>                 m_failed;                 ///< What the last cook could not make (fail()).
+        std::unordered_map<std::string, FileStamp> m_stamps;                 ///< The last stamp taken of each file, by its path from the root. It can be newer than the cook of a row.
+        uint64_t                                   m_revision      = 0;
+        uint64_t                                   m_namesRevision = 0;
+        Table                                      m_table         = Table::Saved;
         mutable std::shared_mutex                  m_lock;
-        std::mutex                                 m_saving;            ///< Held during a save, so that two saves write in the order in which they read the rows. Held while a cooked file is put in place too, so that one thread at a time waits for the claim.
-        std::map<RowKey, TableRow>                 m_savedRows;         ///< m_rows as the table on disk held them when this folder last read or wrote it.
-        std::map<RowKey, TableRow>                 m_savedFailed;       ///< The same of m_failed.
-        std::optional<uint64_t>                    m_savedTable;        ///< The hash of the table file's bytes then, or none when there was none.
+        std::mutex                                 m_saving;                 ///< Held during a save, so that two saves write in the order in which they read the rows. Held while a cooked file is put in place too, so that one thread at a time waits for the claim.
+        std::map<RowKey, TableRow>                 m_savedRows;              ///< m_rows as the table on disk held them when this folder last read or wrote it.
+        std::map<RowKey, TableRow>                 m_savedFailed;            ///< The same of m_failed.
+        std::optional<uint64_t>                    m_savedTable;             ///< The hash of the table file's bytes then, or none when there was none.
 };
 
 } // namespace Vkm::Engine

@@ -122,6 +122,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/charred_wood.material",
           "mesh": "assets/meshes/logs.glb:mesh0",
           "movable": false,
@@ -181,21 +186,13 @@
     },
     {
       "components": {
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 9.657,
-              "mesh": "assets/models/stone_fire_pit/stone_fire_pit_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 24.142,
-              "mesh": "assets/models/stone_fire_pit/stone_fire_pit_1k.gltf:mesh0:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/stone_fire_pit_1k_mat0.material",
           "mesh": "assets/models/stone_fire_pit/stone_fire_pit_1k.gltf:mesh0",
           "movable": false,
@@ -252,7 +249,7 @@
         "Transform": {
           "position": [
             0.0,
-            1.1,
+            0.6,
             0.0
           ],
           "rotation": [
@@ -333,6 +330,7 @@
           "drag": 0.5,
           "emission": 0.0,
           "emitting": true,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.5,
@@ -340,10 +338,10 @@
             0.5
           ],
           "inheritVelocity": 0.0,
-          "intensity": 2.5,
+          "intensity": 1.7,
           "lifeLostOnHit": 0.0,
           "lifetime": {
-            "max": 0.9,
+            "max": 1.0,
             "min": 0.5
           },
           "lightColor": [
@@ -356,7 +354,7 @@
           "normalMap": "",
           "radius": 0.14,
           "randomFrame": false,
-          "rate": 100.0,
+          "rate": 220.0,
           "ratePerMeter": 0.0,
           "render": "Stretched",
           "rotation": {
@@ -370,8 +368,8 @@
           "sheetFps": 0.0,
           "sheetRows": 1,
           "size": {
-            "max": 0.13,
-            "min": 0.07
+            "max": 0.11,
+            "min": 0.05
           },
           "sizeOverLife": {
             "keys": [
@@ -381,11 +379,11 @@
               },
               {
                 "time": 1.0,
-                "value": 0.3
+                "value": 0.2
               }
             ]
           },
-          "softness": 0.6,
+          "softness": 0.9,
           "speed": {
             "max": 1.2,
             "min": 0.7
@@ -394,11 +392,12 @@
             "max": 0.0,
             "min": 0.0
           },
-          "stretch": 0.12,
+          "stretch": 0.09,
           "texture": "",
-          "trailLength": 0.0,
-          "turbulence": 0.8,
-          "turbulenceScale": 1.5
+          "trailLength": 0.3,
+          "turbulence": 1.2,
+          "turbulenceScale": 2.5,
+          "wind": 0.5
         },
         "Transform": {
           "position": [
@@ -466,6 +465,7 @@
           "drag": 0.6,
           "emission": 0.0,
           "emitting": true,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.5,
@@ -527,11 +527,12 @@
             "max": 0.0,
             "min": 0.0
           },
-          "stretch": 0.04,
+          "stretch": 0.004,
           "texture": "",
-          "trailLength": 0.0,
+          "trailLength": 0.3,
           "turbulence": 1.0,
-          "turbulenceScale": 0.8
+          "turbulenceScale": 0.8,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -588,9 +589,9 @@
                   0.16,
                   0.15,
                   0.14,
-                  0.15
+                  0.12
                 ],
-                "time": 0.15
+                "time": 0.3
               },
               {
                 "color": [
@@ -608,6 +609,7 @@
           "drag": 0.3,
           "emission": 0.0,
           "emitting": true,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.5,
@@ -618,8 +620,8 @@
           "intensity": 1.0,
           "lifeLostOnHit": 0.0,
           "lifetime": {
-            "max": 8.0,
-            "min": 5.0
+            "max": 6.0,
+            "min": 4.0
           },
           "lightColor": [
             1.0,
@@ -631,9 +633,9 @@
           "normalMap": "",
           "radius": 0.15,
           "randomFrame": false,
-          "rate": 5.0,
+          "rate": 8.0,
           "ratePerMeter": 0.0,
-          "render": "Billboard",
+          "render": "Stretched",
           "rotation": {
             "max": 3.14,
             "min": 0.0
@@ -656,7 +658,7 @@
               },
               {
                 "time": 1.0,
-                "value": 3.0
+                "value": 3.2
               }
             ]
           },
@@ -669,16 +671,17 @@
             "max": 0.3,
             "min": -0.3
           },
-          "stretch": 0.0,
+          "stretch": 0.16,
           "texture": "",
-          "trailLength": 0.0,
-          "turbulence": 0.25,
-          "turbulenceScale": 0.5
+          "trailLength": 0.3,
+          "turbulence": 0.6,
+          "turbulenceScale": 0.8,
+          "wind": 0.7
         },
         "Transform": {
           "position": [
             0.0,
-            1.4,
+            1.7,
             0.0
           ],
           "rotation": [

@@ -12,8 +12,8 @@ $entry    = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\vkmEngine
 
 function Say($text) { Write-Host "vkmEngine: $text" }
 
-# A path as a PowerShell literal: in single quotes, a quote in it doubled.
-function Literal($text) { "'" + $text.Replace("'", "''") + "'" }
+# A path as a PowerShell literal. PowerShell takes a curly quote for a straight one, so each kind is doubled.
+function Literal($text) { "'" + [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($text) + "'" }
 
 if (-not [Environment]::Is64BitOperatingSystem) {
     throw 'vkmEngine ships for 64-bit Windows only'
@@ -76,12 +76,15 @@ try {
 }
 
 # The .ico holds the PNG that is beside it.
-$icon = Join-Path $dest 'assets\logo\vkm_engine_icon.ico'
+$icon = Join-Path $dest 'assets\engine\logo\vkm_engine_icon.ico'
 
-# vkm.cmd is in the engine's root folder.
-$path = [Environment]::GetEnvironmentVariable('Path', 'User')
+# vkm.cmd is in the engine's root folder. The PATH is read and written as the registry holds it, because [Environment] would put the value that each %NAME% in it has today in the name's place.
+$environment = 'HKCU:\Environment'
+$path = (Get-Item $environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
 $dirs = @($path -split ';' | Where-Object { $_ -and $_ -ne $dest })
-[Environment]::SetEnvironmentVariable('Path', (@($dest) + $dirs) -join ';', 'User')
+Set-ItemProperty $environment -Name Path -Type ExpandString -Value ((@($dest) + $dirs) -join ';')
+# [Environment] tells the running programs that the environment changed, which gives a new terminal the new PATH. It does so also when it deletes a variable that is not there.
+[Environment]::SetEnvironmentVariable('vkmEngine', [NullString]::Value, 'User')
 
 $shell = New-Object -ComObject WScript.Shell
 $link  = $shell.CreateShortcut($shortcut)
@@ -93,19 +96,23 @@ $link.Save()
 
 # The uninstaller removes everything installed above, what a stopped install left beside it, and the tools vkm fetched.
 $uninstall = Join-Path $dest 'uninstall.ps1'
-@"
+$removes = @"
 `$ErrorActionPreference = 'Continue'
 Remove-Item -Force $(Literal $shortcut) -ErrorAction SilentlyContinue
 Remove-Item -Recurse -Force $(Literal $entry) -ErrorAction SilentlyContinue
-`$path = [Environment]::GetEnvironmentVariable('Path', 'User')
+`$environment = 'HKCU:\Environment'
+`$path = (Get-Item `$environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
 `$dirs = @(`$path -split ';' | Where-Object { `$_ -and `$_ -ne $(Literal $dest) })
-[Environment]::SetEnvironmentVariable('Path', `$dirs -join ';', 'User')
+Set-ItemProperty `$environment -Name Path -Type ExpandString -Value (`$dirs -join ';')
+[Environment]::SetEnvironmentVariable('vkmEngine', [NullString]::Value, 'User')
 Remove-Item -Recurse -Force (Join-Path `$env:LOCALAPPDATA 'vkm') -ErrorAction SilentlyContinue
 Set-Location `$env:USERPROFILE
 Remove-Item -Recurse -Force $(Literal $work), $(Literal "$dest.old") -ErrorAction SilentlyContinue
 Remove-Item -Recurse -Force $(Literal $dest)
 Write-Host 'vkmEngine: removed. Your projects are where you left them.'
-"@ | Set-Content -Encoding UTF8 $uninstall
+"@
+# Set-Content under PowerShell 7 leaves out the mark by which Windows PowerShell, which runs the uninstaller, knows a file as UTF-8.
+[IO.File]::WriteAllText($uninstall, $removes, [Text.Encoding]::UTF8)
 
 New-Item -Force -Path $entry | Out-Null
 $values = @{

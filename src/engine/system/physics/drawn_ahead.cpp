@@ -40,13 +40,27 @@ bool isUnderInterpolated(const Scene& scene, const NetSession& net, EntityId par
     return under;
 }
 
+// What the frame wrote since stays.
+void restore(Transform& at, const Transform& drawn, const Transform& tick) {
+    if (at.position == drawn.position) at.position = tick.position;
+    if (at.rotation == drawn.rotation) at.rotation = tick.rotation;
+    if (at.scale == drawn.scale)       at.scale    = tick.scale;
+}
+
 } // namespace
 
 DrawnAhead::DrawnAhead()  = default;
 DrawnAhead::~DrawnAhead() = default;
 
-void DrawnAhead::carry(Scene& scene, const NetSession& net, float ahead, float tick) {
+void DrawnAhead::carry(
+    Scene& scene,
+    const NetSession& net,
+    float ahead,
+    float tick,
+    const std::vector<DrawnPose>& animated
+) {
     m_due.clear();
+    m_animated.clear();
     m_sockets.clear();
     m_epoch = scene.epoch();
     if (ahead <= 0.0f) return;
@@ -55,8 +69,15 @@ void DrawnAhead::carry(Scene& scene, const NetSession& net, float ahead, float t
     const Physics::StepParams params = stepParamsOf(scene.physics(), tick);
     // Counted in steps, so a frame at the moment of a tick draws what the tick will give.
     const float stepsAhead = ahead / tick * static_cast<float>(stepsIn(tick));
-    markPosedByAnimation(scene, m_posed);
+    markInactive(scene, m_inactive);
     listDue(scene, net);
+
+    // After every body's pose is read and before the first is moved, so that a body below one of these moves once.
+    for (const DrawnPose& pose : animated) {
+        Transform& at = scene.get<Transform>(pose.entity);
+        m_animated.push_back({pose.entity, at, pose.local});
+        at = pose.local;
+    }
 
     // A body reads where its parents are drawn, so each depth waits for the one above.
     for (size_t first = 0; first < m_due.size();) {
@@ -79,11 +100,11 @@ void DrawnAhead::listDue(Scene& scene, const NetSession& net) {
         if (rb.motion == Physics::Motion::Static || rb.sleeping) return;
         if (rb.linearVelocity == still && rb.angularVelocity == still) return;
         if (!net.simulates(scene, id)) return;
-        const bool posed = id.slot() < m_posed.size() && m_posed[id.slot()];
+        const bool inactive   = id.slot() < m_inactive.size() && m_inactive[id.slot()];
         const EntityId parent = HierarchyOperations::parentOf(scene, id);
-        // No pose can be put back under a parent scaled to zero, so the body is drawn where its tick left it.
+        // No pose can be put back under a parent scaled to nearly nothing, so the body is drawn where its tick left it.
         if (HierarchyOperations::isFlattened(scene, parent)) return;
-        const bool callerMoves = posed || rb.motion == Physics::Motion::Kinematic;
+        const bool callerMoves = inactive || rb.motion == Physics::Motion::Kinematic;
         // Its velocity includes the parent's move, and an interpolated parent stands where this frame falls already.
         if (callerMoves && isUnderInterpolated(scene, net, parent)) return;
         const uint32_t depth = parent ? depthOf(scene, id) : 0u;
@@ -103,11 +124,19 @@ void DrawnAhead::listDue(Scene& scene, const NetSession& net) {
     }
 }
 
-void DrawnAhead::carryOne(Scene& scene, Due& due, const Physics::StepParams& params, float ahead, float stepsAhead) {
+void DrawnAhead::carryOne(
+    Scene& scene,
+    Due& due,
+    const Physics::StepParams& params,
+    float ahead,
+    float stepsAhead
+) {
     const Rigidbody& rb = *due.rb;
     glm::vec3 position  = due.pose.position;
     glm::quat rotation  = due.pose.rotation;
     if (due.callerMoves) {
+        // An Animation may have shrunk the parent to nothing since the tick.
+        if (HierarchyOperations::isFlattened(scene, due.parent)) return;
         position += rb.linearVelocity * ahead;
         rotation = Physics::turned(rotation, rb.angularVelocity, ahead);
     } else {
@@ -137,21 +166,23 @@ void DrawnAhead::carryOne(Scene& scene, Due& due, const Physics::StepParams& par
 void DrawnAhead::putBack(Scene& scene) {
     // When the frame replaced the world, its entities were never moved.
     if (scene.epoch() == m_epoch) {
-        for (const Due& due : m_due) {
-            Transform* at = due.moved ? scene.tryGet<Transform>(due.entity) : nullptr;
-            if (!at) continue;
-            if (at->position == due.drawn.position) at->position = due.tick.position;
-            if (at->rotation == due.drawn.rotation) at->rotation = due.tick.rotation;
-        }
-        // A socket that the frame took off its bone or put under another parent stays.
+        // What was moved last goes back first, as an entity can be more than one of these. A socket that the frame took off its bone or put under another parent stays.
         for (const Placed& socket : m_sockets) {
             const bool held = scene.has<BoneSocket>(socket.entity)
                 && HierarchyOperations::parentOf(scene, socket.entity) == socket.parent;
             if (!held) continue;
             if (Transform* at = scene.tryGet<Transform>(socket.entity)) *at = socket.tick;
         }
+        for (const Due& due : m_due) {
+            Transform* at = due.moved ? scene.tryGet<Transform>(due.entity) : nullptr;
+            if (at) restore(*at, due.drawn, due.tick);
+        }
+        for (auto one = m_animated.rbegin(); one != m_animated.rend(); ++one) {
+            if (Transform* at = scene.tryGet<Transform>(one->entity)) restore(*at, one->drawn, one->tick);
+        }
     }
     m_due.clear();
+    m_animated.clear();
     m_sockets.clear();
 }
 

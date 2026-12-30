@@ -13,7 +13,6 @@
 #include "vkm_log/logger.h"
 #include "vkm_opengl/core/context.h"
 #include "vkm_opengl/core/gl.h"
-#include "vkm_opengl/shader/shader.h"
 #include "vkm_opengl/texture/texture.h"
 
 #include "asset/gl_asset_mirror.h"
@@ -62,19 +61,17 @@ std::unique_ptr<Vkm::OpenGL::Texture> makePicture(
 
 } // namespace
 
-GLPreview::GLPreview() = default;
+GLPreview::GLPreview()
+    : m_composite("post/composite", std::vector<std::string>{"COVERAGE"})
+    , m_stage(editorProgram("stage"))
+    , m_blur(editorProgram("ground"))
+    , m_swatch(editorProgram("swatch"))
+{}
 
 GLPreview::~GLPreview() = default;
 
-void GLPreview::init() {
-    m_composite = std::make_unique<Vkm::OpenGL::Shader>(
-        "post/composite",
-        std::vector<std::string>{"COVERAGE"}
-    );
-    m_stage     = std::make_unique<Vkm::OpenGL::Shader>(editorProgram("stage"));
-    m_blur      = std::make_unique<Vkm::OpenGL::Shader>(editorProgram("ground"));
-    m_swatch    = std::make_unique<Vkm::OpenGL::Shader>(editorProgram("swatch"));
-    m_tri       = std::make_unique<GLScreenTriangle>();
+void GLPreview::ensureTargets() {
+    if (m_ground.texture) return;
     m_scratch.resize(SCENE_SIZE, SCENE_SIZE);
     m_display.resize(SCENE_SIZE, SCENE_SIZE);
     m_under.resize(GROUND_SIZE, GROUND_SIZE);
@@ -145,8 +142,9 @@ std::optional<Math::AABB> GLPreview::gather(
         // Posed when the request brings a palette, which holds a bone for each its mesh is skinned to (PreviewDraw::bones).
         const bool posed = !asset.skin.empty() && !draw.bones.empty();
         const auto bones = posed ? static_cast<uint32_t>(draw.bones.size()) : 0u;
-        m_object.draws[i]     = ObjectDraw{draw.mesh, draw.material, bones};
-        m_object.skinFirst[i] = posed ? static_cast<uint32_t>(m_bones.size()) : 0u;
+        m_object.draws[i]       = ObjectDraw{draw.mesh, draw.material, bones};
+        m_object.draws[i].color = draw.color;
+        m_object.skinFirst[i]   = posed ? static_cast<uint32_t>(m_bones.size()) : 0u;
         if (posed) m_bones.insert(m_bones.end(), draw.bones.begin(), draw.bones.end());
         m_object.visible.push_back(object);
         if (m_object.bounds[i].valid()) drawn.expand(m_object.bounds[i]);
@@ -205,21 +203,21 @@ glm::mat4 GLPreview::drawGround(
     Vkm::OpenGL::setDepthTest(false);
     Vkm::OpenGL::setFaceCulling(false);
     const float texel = 1.0f / static_cast<float>(GROUND_SIZE);
-    m_blur->bind();
+    m_blur.bind();
     m_across.fbo.bind();
     m_across.fbo.setDrawBuffer(GL_COLOR_ATTACHMENT0);
     Vkm::OpenGL::setViewport(0, 0, static_cast<int32_t>(GROUND_SIZE), static_cast<int32_t>(GROUND_SIZE));
-    m_blur->setUniform1i("u_fromDepth", 1);
-    m_blur->setUniform2fv("u_step", glm::vec2(texel, 0.0f));
+    m_blur.setUniform1i("u_fromDepth", 1);
+    m_blur.setUniform2fv("u_step", glm::vec2(texel, 0.0f));
     m_under.bindTexture(GLTarget::Attachment::Depth, GLBindings::PreviewTextureSlots::SOURCE);
-    m_tri->draw();
+    m_tri.draw();
 
     m_ground.fbo.bind();
     m_ground.fbo.setDrawBuffer(GL_COLOR_ATTACHMENT0);
-    m_blur->setUniform1i("u_fromDepth", 0);
-    m_blur->setUniform2fv("u_step", glm::vec2(0.0f, texel));
+    m_blur.setUniform1i("u_fromDepth", 0);
+    m_blur.setUniform2fv("u_step", glm::vec2(0.0f, texel));
     m_across.texture->bindSlot(GLBindings::PreviewTextureSlots::SOURCE);
-    m_tri->draw();
+    m_tri.draw();
     m_ground.texture->generateMipmaps();
 
     return projection * view;
@@ -232,7 +230,7 @@ uint32_t GLPreview::render(
     const ResourceManager& resources
 ) {
     if (req.draws.empty() || req.width == 0 || req.height == 0) return 0;
-    if (!m_composite) init();
+    ensureTargets();
 
     // The studio's room, or under the sky the scene's: its sky, its sun and its exposure.
     const bool studio = !req.sky;
@@ -339,8 +337,8 @@ LitInputs GLPreview::drawAsset(
 
     // The studio's room where the sky's cubes are read, or the scene's sky at its own strength; none of the frame's inputs, which describe its eye.
     LitInputs lit;
-    lit.ibl          = studio || sky;
-    lit.iblIntensity = studio ? 1.0f : scene.skyIntensity;
+    lit.ambient.ibl          = studio || sky;
+    lit.ambient.iblIntensity = studio ? 1.0f : scene.skyIntensity;
     if (studio) {
         m_studio.bind();
     } else if (sky) {
@@ -413,10 +411,10 @@ void GLPreview::tonemap(
     targets.display.bind();
     Vkm::OpenGL::setDepthTest(false);
     Vkm::OpenGL::setFaceCulling(false);
-    GLCompositePass::bindDisplay(*m_composite, shown, parts.shadows);
-    m_composite->setUniform1i("u_hasFog", 0);
+    GLCompositePass::bindDisplay(m_composite, shown, parts.shadows);
+    m_composite.setUniform1i("u_hasFog", 0);
     targets.scene.bindTexture(GLTarget::Attachment::Color, GLBindings::CompositeTextureSlots::SCENE);
-    m_tri->draw();
+    m_tri.draw();
 }
 
 void GLPreview::drawStage(const PreviewRequest& req, const Targets& targets, const Shot& shot) {
@@ -424,21 +422,21 @@ void GLPreview::drawStage(const PreviewRequest& req, const Targets& targets, con
     entry.fbo.bind();
     entry.fbo.setDrawBuffer(GL_COLOR_ATTACHMENT0);
     Vkm::OpenGL::setViewport(0, 0, static_cast<int32_t>(entry.width), static_cast<int32_t>(entry.height));
-    m_stage->bind();
-    m_stage->setUniformMatrix4fv("u_invViewProjection", req.camera.invViewProj);
-    m_stage->setUniform3fv("u_eye", req.camera.position);
-    m_stage->setUniformMatrix4fv("u_groundProjection", shot.ground);
-    m_stage->setUniform1f("u_groundHeight", shot.box.min.y);
-    m_stage->setUniform3fv("u_center", shot.center);
-    m_stage->setUniform1f("u_radius", shot.radius);
-    m_stage->setUniform3fv("u_backdrop", req.backdrop.edge);
-    m_stage->setUniform3fv("u_glow", req.backdrop.glow);
-    m_stage->setUniform3fv("u_pool", req.backdrop.floor);
-    m_stage->setUniform1f("u_floor", shot.floor ? 1.0f : 0.0f);
-    m_stage->setUniform1f("u_aspect", static_cast<float>(req.width) / static_cast<float>(req.height));
+    m_stage.bind();
+    m_stage.setUniformMatrix4fv("u_invViewProjection", req.camera.invViewProj);
+    m_stage.setUniform3fv("u_eye", req.camera.position);
+    m_stage.setUniformMatrix4fv("u_groundProjection", shot.ground);
+    m_stage.setUniform1f("u_groundHeight", shot.box.min.y);
+    m_stage.setUniform3fv("u_center", shot.center);
+    m_stage.setUniform1f("u_radius", shot.radius);
+    m_stage.setUniform3fv("u_backdrop", req.backdrop.edge);
+    m_stage.setUniform3fv("u_glow", req.backdrop.glow);
+    m_stage.setUniform3fv("u_pool", req.backdrop.floor);
+    m_stage.setUniform1f("u_floor", shot.floor ? 1.0f : 0.0f);
+    m_stage.setUniform1f("u_aspect", static_cast<float>(req.width) / static_cast<float>(req.height));
     targets.display.bindTexture(GLTarget::Attachment::Color, GLBindings::PreviewTextureSlots::SOURCE);
     m_ground.texture->bindSlot(GLBindings::PreviewTextureSlots::GROUND);
-    m_tri->draw();
+    m_tri.draw();
     if (entry.levels) entry.ldr->generateMipmaps();
 }
 
@@ -462,7 +460,7 @@ uint32_t GLPreview::renderTexture(
     const GLTexturePlace& image,
     TextureUsage usage
 ) {
-    if (!m_composite) init();
+    ensureTargets();
     const bool levels = thumbnail(request.width, request.height);
     Entry& entry = ensureEntry(request.key, request.width, request.height, levels);
     entry.scene.reset();
@@ -475,18 +473,18 @@ uint32_t GLPreview::renderTexture(
     Vkm::OpenGL::setDepthTest(false);
     Vkm::OpenGL::setBlending(false);
     Vkm::OpenGL::setFaceCulling(false);
-    m_swatch->bind();
-    m_swatch->setUniform4fv("u_rect", request.rect);
-    m_swatch->setUniform4fv("u_channels", glm::vec4(request.channels));
-    m_swatch->setUniform1i("u_encode", usage == TextureUsage::Color ? 1 : 0);
-    m_swatch->setUniform1i("u_normal", usage == TextureUsage::Normal ? 1 : 0);
-    m_swatch->setUniform2fv("u_checks", request.checks);
-    m_swatch->setUniform3fv("u_checkDark", request.checkDark);
-    m_swatch->setUniform3fv("u_checkLight", request.checkLight);
-    m_swatch->setUniform4fv("u_around", request.around);
+    m_swatch.bind();
+    m_swatch.setUniform4fv("u_rect", request.rect);
+    m_swatch.setUniform4fv("u_channels", glm::vec4(request.channels));
+    m_swatch.setUniform1i("u_encode", usage == TextureUsage::Color ? 1 : 0);
+    m_swatch.setUniform1i("u_normal", usage == TextureUsage::Normal ? 1 : 0);
+    m_swatch.setUniform2fv("u_checks", request.checks);
+    m_swatch.setUniform3fv("u_checkDark", request.checkDark);
+    m_swatch.setUniform3fv("u_checkLight", request.checkLight);
+    m_swatch.setUniform4fv("u_around", request.around);
     image.bind(GLBindings::PreviewTextureSlots::SOURCE);
-    m_swatch->setUniform1i("u_imageLayer", static_cast<int>(image.layer));
-    m_tri->draw();
+    m_swatch.setUniform1i("u_imageLayer", static_cast<int>(image.layer));
+    m_tri.draw();
     if (entry.levels) entry.ldr->generateMipmaps();
 
     // Whatever draws next draws into the window.

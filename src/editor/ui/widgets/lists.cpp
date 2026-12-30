@@ -7,7 +7,9 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "search.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/text_lines.h"
@@ -23,14 +25,6 @@ constexpr float  SEARCH_LIST_WIDTH = 360.0f;  ///< The widest a list grows when 
 constexpr float RAIL_GAP = 20.0f;  ///< Between a rail and what stands beside it, in design pixels.
 
 } // namespace
-
-bool matchesFilter(std::string_view text, std::string_view filter) {
-    const auto same = [](char a, char b) {
-        return tolower(static_cast<unsigned char>(a)) == tolower(static_cast<unsigned char>(b));
-    };
-    return filter.empty()
-        || std::search(text.begin(), text.end(), filter.begin(), filter.end(), same) != text.end();
-}
 
 void nothingMatches() { ImGui::TextDisabled("Nothing matches the search."); }
 
@@ -75,8 +69,8 @@ int searchComboRows(const std::vector<ComboRow>& rows) {
             const ImGuiSelectableFlags span = ImGuiSelectableFlags_SpanAvailWidth;
             if (ImGui::Selectable("##row", row.selected, span, ImVec2(words.x, words.y))) picked = shown[k];
             const bool cut = drawElided(dl, at, row.dim ? faint : ink, row.label, room);
-            if (cut) ImGui::SetItemTooltip("%s", row.label.c_str());
-            if (row.tip) ImGui::SetItemTooltip("%s", row.tip);
+            if (cut) itemTip("%s", row.label.c_str());
+            if (row.tip) itemTip("%s", row.tip);
             if (indent > 0.0f) ImGui::Unindent(indent);
             ImGui::PopID();
         }
@@ -135,7 +129,7 @@ bool pickerChip(const PickerItem& item) {
     const float textX  = pad + side + EditorStyle::px(EditorStyle::TIGHT);
     const bool clicked = ImGui::InvisibleButton("##chip", ImVec2(width, height));
     const bool hovered = ImGui::IsItemHovered();
-    if (item.tip) ImGui::SetItemTooltip("%s", item.tip);
+    if (item.tip) itemTip("%s", item.tip);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 max(at.x + width, at.y + height);
@@ -160,7 +154,7 @@ bool pickerCell(const PickerItem& item, float width, bool hot, bool& hovered) {
     const float height = EditorStyle::px(PICKER_CELL_HEIGHT);
     const bool clicked = ImGui::InvisibleButton("##item", ImVec2(width, height));
     hovered = ImGui::IsItemHovered();
-    if (item.tip) ImGui::SetItemTooltip("%s", item.tip);
+    if (item.tip) itemTip("%s", item.tip);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 max(at.x + width, at.y + height);
@@ -319,8 +313,9 @@ const PickerItem* drawSectionedPicker(SectionedPicker& picker, const char* hint,
     moved = drawPickerSections(picker, height, searching) || moved;
     listShown(picker);
     const bool stepped = stepPickerHot(picker, keys, moved);
-    const bool entered = ImGui::IsKeyPressed(ImGuiKey_Enter)
-        || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
+    // The press that opened the picker is still heard in its first frame, and repeats while the key is held.
+    const bool entered = !ImGui::IsWindowAppearing()
+        && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
     const PickerItem* picked = nullptr;
     if (keys && picker.hot >= 0 && entered) picked = &picker.items[static_cast<size_t>(picker.hot)];
 
@@ -402,6 +397,10 @@ ListRowResult listRow(const ListRow& row) {
     const ImU32 glyph   = ImGui::GetColorU32(row.selected ? EditorStyle::TEXT : EditorStyle::TEXT_LABEL);
     const ImU32 iconInk = row.linked ? ImGui::GetColorU32(EditorStyle::ACCENT) : glyph;
     drawEditorIcon(dl, row.icon, iconCenter, side * 0.42f, iconInk);
+    if (row.added) {
+        const ImVec2 corner(iconCenter.x + side * 0.42f, iconCenter.y + side * 0.30f);
+        drawEditorIcon(dl, EditorIcon::Plus, corner, side * 0.24f, ImGui::GetColorU32(EditorStyle::ACCENT));
+    }
     dl->AddText(ImVec2(at.x + textX, midY - ImGui::GetTextLineHeight() * 0.5f), ink, row.label);
     return result;
 }
@@ -426,7 +425,8 @@ void endRail() {
     ImGui::SameLine(0.0f, gap);
 }
 
-bool railRow(EditorIcon icon, const char* label, bool selected, const char* count) {
+bool railRow(EditorIcon icon, const char* label, bool selected, const char* count, float height) {
+    if (height <= 0.0f) height = EditorStyle::px(EditorStyle::LIST_ROW);
     const ImVec2 at    = ImGui::GetCursorScreenPos();
     const float  reach = ImGui::GetContentRegionAvail().x;
     const float  side  = ImGui::GetFontSize();
@@ -435,10 +435,10 @@ bool railRow(EditorIcon icon, const char* label, bool selected, const char* coun
 
     float textX = left;
     if (icon != EditorIcon::None) textX += side + EditorStyle::px(EditorStyle::TIGHT);
-    const bool clicked = rowPill(label, textX + words, selected, EditorStyle::px(EditorStyle::LIST_ROW));
+    const bool clicked = rowPill(label, textX + words, selected, height);
 
     ImDrawList* dl    = ImGui::GetWindowDrawList();
-    const float midY  = at.y + EditorStyle::px(EditorStyle::LIST_ROW) * 0.5f;
+    const float midY  = at.y + height * 0.5f;
     const ImU32 ink   = ImGui::GetColorU32(selected ? EditorStyle::TEXT : EditorStyle::TEXT_NAME);
     const ImU32 glyph = ImGui::GetColorU32(selected ? EditorStyle::TEXT : EditorStyle::TEXT_LABEL);
     drawEditorIcon(dl, icon, ImVec2(at.x + left + side * 0.5f, midY), side * 0.42f, glyph);

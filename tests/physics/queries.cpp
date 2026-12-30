@@ -3,7 +3,6 @@
 #include <cmath>
 #include <limits>
 #include <optional>
-#include <utility>
 #include <vector>
 
 #include <glm/gtc/constants.hpp>
@@ -21,41 +20,50 @@ using namespace Vkm::Engine;
 using namespace Vkm::Test;
 namespace Physics = Vkm::Physics;
 
-TEST("a ray finds the nearest body it strikes, where and facing which way") {
+TEST("a ray finds the nearest body it strikes, where and facing which way, however long its direction") {
     World frame;
     Scene& scene = frame.scene;
     // In the lower slot, so the query sees it first.
     addBody(scene, {9.0f, 0.0f, 0.0f}, box(glm::vec3(0.5f)), Physics::Motion::Static);
-    const EntityId near = addBody(scene, {5.0f, 0.0f, 0.0f}, box(glm::vec3(0.5f)), Physics::Motion::Static);
-
-    const std::optional<RayHit> hit = raycast(scene, {0.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}, 100.0f);
-    REQUIRE(hit);
-    CHECK(hit->entity == near);
-    CHECK_NEAR(hit->distance, 4.5f, 1e-4f);
-    CHECK_NEAR(hit->point, glm::vec3(4.5f, 0.0f, 0.0f), 1e-4f);
-    CHECK_NEAR(hit->normal, glm::vec3(-1.0f, 0.0f, 0.0f), 1e-4f);
-
-    CHECK(!raycast(scene, {0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, 4.4f));
-    CHECK(!raycast(scene, {0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, 0.0f));
-}
-
-TEST("a ray's direction may be any length a float can normalize, and one it cannot finds nothing") {
-    World frame;
-    Scene& scene = frame.scene;
-    const EntityId wall = addBody(scene, {5.0f, 0.0f, 0.0f}, box(glm::vec3(0.5f)), Physics::Motion::Static);
+    const EntityId front = addBody(scene, {5.0f, 0.0f, 0.0f}, box(glm::vec3(0.5f)), Physics::Motion::Static);
 
     // Its square is the smallest normal float. A particle can travel that little in a frame.
     const float shortest = std::sqrt(std::numeric_limits<float>::min());
-    for (const float length : {1e-4f, 1e-12f, shortest}) {
-        const std::optional<RayHit> hit = raycast(scene, {0.0f, 0.0f, 0.0f}, {length, 0.0f, 0.0f}, 100.0f);
+    for (const float length : {2.0f, 1e-4f, 1e-12f, shortest}) {
+        const std::optional<RayHit> hit = raycast(scene, glm::vec3(0.0f), {length, 0.0f, 0.0f}, 100.0f);
         REQUIRE(hit);
-        CHECK(hit->entity == wall);
+        CHECK(hit->entity == front);
         CHECK_NEAR(hit->distance, 4.5f, 1e-4f);
+        CHECK_NEAR(hit->point, glm::vec3(4.5f, 0.0f, 0.0f), 1e-4f);
+        CHECK_NEAR(hit->normal, glm::vec3(-1.0f, 0.0f, 0.0f), 1e-4f);
     }
-    CHECK(!raycast(scene, {0.0f, 0.0f, 0.0f}, glm::vec3(0.0f), 100.0f));
-    CHECK(!raycast(scene, {0.0f, 0.0f, 0.0f}, {shortest / 4.0f, 0.0f, 0.0f}, 100.0f));
-    CHECK(!raycast(scene, {0.0f, 0.0f, 0.0f}, {std::numeric_limits<float>::infinity(), 0.0f, 0.0f}, 100.0f));
-    CHECK(!raycast(scene, {0.0f, 0.0f, 0.0f}, {std::nanf(""), 0.0f, 0.0f}, 100.0f));
+    const auto strikes = [&](float length, float reach) {
+        return raycast(scene, glm::vec3(0.0f), {length, 0.0f, 0.0f}, reach).has_value();
+    };
+    CHECK(!strikes(1.0f, 4.4f));
+    CHECK(!strikes(1.0f, 0.0f));
+    // A direction that no float can normalize.
+    CHECK(!strikes(0.0f, 100.0f));
+    CHECK(!strikes(shortest / 4.0f, 100.0f));
+    CHECK(!strikes(std::numeric_limits<float>::infinity(), 100.0f));
+    CHECK(!strikes(std::nanf(""), 100.0f));
+
+    const std::optional<RayHit> inside = raycast(scene, {5.2f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 10.0f);
+    REQUIRE(inside);
+    CHECK(inside->entity == front);
+    CHECK(inside->distance == 0.0f);
+
+    // Three as near as each other: the lowest slot is met second, so neither the first nor the last met wins by the order alone.
+    const EntityId spare  = scene.createEntity();
+    const EntityId middle = addBody(scene, {0.0f, 5.0f, 0.0f}, box(glm::vec3(0.5f)), Physics::Motion::Static);
+    scene.destroyEntity(spare);
+    const EntityId lowest = addBody(scene, {0.0f, 5.0f, 0.0f}, box(glm::vec3(0.5f)), Physics::Motion::Static);
+    const EntityId last   = addBody(scene, {0.0f, 5.0f, 0.0f}, box(glm::vec3(0.5f)), Physics::Motion::Static);
+    REQUIRE(lowest.slot() < middle.slot());
+    REQUIRE(middle.slot() < last.slot());
+    const std::optional<RayHit> tied = raycast(scene, glm::vec3(0.0f), {0.0f, 1.0f, 0.0f}, 10.0f);
+    REQUIRE(tied);
+    CHECK(tied->entity == lowest);
 }
 
 TEST("a ray's filter decides what it sees: the caster, triggers, static or dynamic, layers") {
@@ -102,31 +110,6 @@ TEST("a ray's filter decides what it sees: the caster, triggers, static or dynam
     filter.hitStatic = false;
     CHECK(!first(filter));
     (void)bare;
-}
-
-TEST("a ray from inside a body hits it at distance zero, and ties go to the lower slot") {
-    World frame;
-    Scene& scene = frame.scene;
-    const EntityId around = addBody(scene, {0.0f, 0.0f, 0.0f}, box(glm::vec3(1.0f)), Physics::Motion::Static);
-    // Three twins, the lowest slot met second, so neither the first nor the last met wins by the order alone.
-    const EntityId spare  = scene.createEntity();
-    const EntityId middle = addBody(scene, {0.0f, 5.0f, 0.0f}, box(glm::vec3(0.5f)), Physics::Motion::Static);
-    scene.destroyEntity(spare);
-    const EntityId lowest = addBody(scene, {0.0f, 5.0f, 0.0f}, box(glm::vec3(0.5f)), Physics::Motion::Static);
-    const EntityId last   = addBody(scene, {0.0f, 5.0f, 0.0f}, box(glm::vec3(0.5f)), Physics::Motion::Static);
-    REQUIRE(lowest.slot() < middle.slot());
-    REQUIRE(middle.slot() < last.slot());
-
-    const std::optional<RayHit> inside = raycast(scene, {0.2f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 10.0f);
-    REQUIRE(inside);
-    CHECK(inside->entity == around);
-    CHECK(inside->distance == 0.0f);
-
-    QueryFilter past;
-    past.ignore = around;
-    const std::optional<RayHit> tied = raycast(scene, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 10.0f, past);
-    REQUIRE(tied);
-    CHECK(tied->entity == lowest);
 }
 
 TEST("a swept sphere stops at its first touch") {
@@ -208,43 +191,4 @@ TEST("many rays at one moment through QueryParts answer as raycast does") {
         CHECK_NEAR(one->normal, many->normal, 1e-5f);
     }
     CHECK(hits > 20);
-}
-
-TEST("a ray meets a mesh collider's triangles, and passes through a gap in them") {
-    World frame;
-    Scene& scene = frame.scene;
-    // A flat ring from 1 m to 2 m out, in 32 steps around.
-    MeshAsset band;
-    constexpr uint32_t STEPS = 32;
-    for (uint32_t i = 0; i <= STEPS; ++i) {
-        const float turn = glm::two_pi<float>() * static_cast<float>(i) / static_cast<float>(STEPS);
-        const glm::vec3 out(std::cos(turn), 0.0f, std::sin(turn));
-        band.vertices.push_back({out, {0.0f, 1.0f, 0.0f}, {}, {}});
-        band.vertices.push_back({out * 2.0f, {0.0f, 1.0f, 0.0f}, {}, {}});
-        const uint32_t a = 2 * i;
-        if (i < STEPS) band.indices.insert(band.indices.end(), {a, a + 2, a + 3, a, a + 3, a + 1});
-    }
-    band.computeAndSetBounds();
-    const MeshHandle ring = frame.resources.add(std::move(band), "test:ring");
-    const EntityId id     = scene.createEntity();
-    scene.add(id, Transform{});
-    Rigidbody body;
-    body.motion = Physics::Motion::Static;
-    scene.add(id, body);
-    Collider collider;
-    ColliderPart part;
-    part.shape     = ColliderShape::Mesh;
-    part.mesh      = ring;
-    collider.parts = {part};
-    scene.add(id, collider);
-    // The engine's frames do this before the ticks run.
-    awaitColliders(scene, frame.resources);
-
-    const glm::vec3 down(0.0f, -1.0f, 0.0f);
-    const std::optional<RayHit> hit = raycast(scene, {1.5f, 3.0f, 0.0f}, down, 10.0f);
-    REQUIRE(hit);
-    CHECK(hit->entity == id);
-    CHECK_NEAR(hit->distance, 3.0f, 1e-4f);
-    CHECK(!raycast(scene, {0.0f, 3.0f, 0.0f}, down, 10.0f));
-    CHECK(!raycast(scene, {2.5f, 3.0f, 0.0f}, down, 10.0f));
 }

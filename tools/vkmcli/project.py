@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import shell
 from .engine import TOOL_DIR, development
-from .shell import die, megabytes, note, say, show, size_of, typed
+from .shell import die, listen_for_stop, megabytes, note, say, show, size_of, typed
 
 
 # The cook's flags that ask the engine about a project, or make a project this engine's (app/cook/questions.cpp).
@@ -185,6 +185,37 @@ def on_the_web(readme: str) -> str:
     return re.sub(r"\]\(\.\./\.\./docs/([\w/-]+)\.md", address, readme)
 
 
+def copy_project(template: Path, made_from: Project, dest: Path):
+    """Copy the folder `template`, which holds the project `made_from`, into `dest`, and make the copy this engine's, named for its folder."""
+    # The tools write into the project's root alone. A folder of the same name deeper down is the template's own. No repository goes along, the project's or a submodule's, because a push from the copy would go to the first project's.
+    shutil.copytree(
+        template,
+        dest,
+        dirs_exist_ok=True,
+        ignore=lambda folder, _names: (".git", *(made_from.generated if Path(folder) == template else ()))
+    )
+    if not (dest / ".gitignore").exists():
+        shutil.copyfile(GENERATED_FILE, dest / ".gitignore")
+    # An example's README links the docs/ in the engine's folder, which a copy is not in.
+    readme = dest / "README.md"
+    if template.parent == development().examples and readme.is_file():
+        readme.write_bytes(on_the_web(readme.read_bytes().decode("utf-8")).encode("utf-8"))
+    if rc := make_this_engines(dest, NAME, dest.name):
+        die(f"could not make {dest} a project of this engine (code {rc}); what the engine said is above")
+
+
+def delete_copy(dest: Path, existed: bool):
+    """Delete what copy_project made before it failed: the folder `dest`, or only what is in it when the folder was there before."""
+    try:
+        for made in (dest.iterdir() if existed else (dest,)):
+            if made.is_dir():
+                shutil.rmtree(made)
+            elif made.exists():
+                made.unlink()
+    except OSError as e:
+        say(f"could not delete all of {dest} ({e}); delete it before you try again")
+
+
 def cmd_new(args) -> int:
     template = template_folder(args.template)
     # Read before anything is copied, so a template that is not a project leaves nothing behind.
@@ -200,26 +231,14 @@ def cmd_new(args) -> int:
         existed = dest.exists()
         if existed and any(dest.iterdir()):
             die(f"'{dest}' already exists and is not empty")
-        # The tools write into the project's root alone. A folder of the same name deeper down is the template's own. No repository goes along, the project's or a submodule's, because a push from the copy would go to the first project's.
-        shutil.copytree(
-            template,
-            dest,
-            dirs_exist_ok=True,
-            ignore=lambda folder, _names: (".git", *(made_from.generated if Path(folder) == template else ()))
-        )
+        listen_for_stop()
+        try:
+            copy_project(template, made_from, dest)
+        except BaseException:  # A Ctrl+C or a stop leaves nothing half made either.
+            delete_copy(dest, existed)
+            raise
     except OSError as e:
         die(f"could not make {dest}: {e}")
-    if not (dest / ".gitignore").exists():
-        shutil.copyfile(GENERATED_FILE, dest / ".gitignore")
-    # An example's README links the docs/ in the engine's folder, which a copy is not in.
-    readme = dest / "README.md"
-    if template.parent == development().examples and readme.is_file():
-        readme.write_bytes(on_the_web(readme.read_bytes().decode("utf-8")).encode("utf-8"))
-    if rc := make_this_engines(dest, NAME, dest.name):
-        shutil.rmtree(dest)
-        if existed:
-            dest.mkdir()
-        die(f"could not make {dest} a project of this engine (code {rc}); what the engine said is above, and nothing is left made")
 
     print(f"created {dest}")
     print(f"  cd {typed(args.name)}")

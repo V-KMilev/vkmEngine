@@ -22,7 +22,7 @@ uint64_t wordOf(const Handle<AssetT>& handle) {
 }
 
 // By its key too, as a lightmap's place goes by that.
-uint64_t digestOfObject(const RenderObjects& objects, uint32_t o, bool casts) {
+uint64_t cutsOf(const RenderObjects& objects, uint32_t o, bool casts) {
     const ObjectDraw& draw = objects.draws[o];
     static_assert(sizeof(glm::mat4) == 8 * sizeof(uint64_t), "A matrix is eight words");
     std::array<uint64_t, 12> words{};
@@ -32,6 +32,13 @@ uint64_t digestOfObject(const RenderObjects& objects, uint32_t o, bool casts) {
     words[3] = wordOf(draw.material);
     std::memcpy(&words[4], &objects.models[o], sizeof(glm::mat4));
     return fnv1a64Words(words.data(), words.size());
+}
+
+// No shadow shows a color.
+uint64_t looksOf(uint64_t cuts, const glm::vec3& color) {
+    uint64_t words[2] = {};
+    std::memcpy(words, &color, sizeof(color));
+    return fnv1a64Words(words, 2, cuts);
 }
 
 Math::AABB boxOfObject(const RenderObjects& objects, uint32_t o, const std::optional<Math::AABB>& shape) {
@@ -74,7 +81,8 @@ void GLFixedWorld::listChanged(const RenderObjects& objects, const GLAssetMirror
     const auto relist = [&](uint32_t o, bool fixed, bool casts) {
         const Object& was = m_objects[o];
         // Named for its level of detail alone, or as it was.
-        const bool same = fixed && was.drawn != NONE && was.digest == digestOfObject(objects, o, casts)
+        const bool same = fixed && was.drawn != NONE
+            && was.looks == looksOf(cutsOf(objects, o, casts), objects.draws[o].color)
             && isSame(was.box, boxOfObject(objects, o, m_drawn[was.drawn].shape));
         if (same) return;
         remove(o);
@@ -109,14 +117,16 @@ void GLFixedWorld::add(const RenderObjects& objects, uint32_t o, bool casts, con
     const uint32_t place = drawnWith(objects.bases[o], objects.draws[o].material, mirror);
     Drawn& drawn = m_drawn[place];
     Object& object = m_objects[o];
-    object.digest = digestOfObject(objects, o, casts);
-    object.box    = boxOfObject(objects, o, drawn.shape);
-    object.drawn  = place;
-    object.at     = static_cast<uint32_t>(drawn.objects.size());
-    object.casts  = casts;
+    object.cuts  = cutsOf(objects, o, casts);
+    object.looks = looksOf(object.cuts, objects.draws[o].color);
+    object.box   = boxOfObject(objects, o, drawn.shape);
+    object.drawn = place;
+    object.at    = static_cast<uint32_t>(drawn.objects.size());
+    object.casts = casts;
     drawn.objects.push_back(o);
 
-    m_digests += object.digest;
+    m_looks += object.looks;
+    m_cuts  += object.cuts;
     for (Part& part : m_parts) {
         if (isIn(part, object)) addTo(part, object);
     }
@@ -125,7 +135,8 @@ void GLFixedWorld::add(const RenderObjects& objects, uint32_t o, bool casts, con
 void GLFixedWorld::remove(uint32_t o) {
     Object& object = m_objects[o];
     if (object.drawn == NONE) return;
-    m_digests -= object.digest;
+    m_looks -= object.looks;
+    m_cuts  -= object.cuts;
     for (Part& part : m_parts) {
         if (isIn(part, object)) removeFrom(part, object);
     }
@@ -207,7 +218,7 @@ void GLFixedWorld::lookAt(Drawn& drawn, const GLAssetMirror& mirror) {
 }
 
 uint64_t GLFixedWorld::digest(Reads reads) const {
-    uint64_t sum = m_digests;
+    uint64_t sum = reads == Reads::Looks ? m_looks : m_cuts;
     for (const Drawn& drawn : m_drawn) sum += reads == Reads::Looks ? drawn.looks : drawn.cuts;
     return sum;
 }
@@ -234,7 +245,7 @@ bool GLFixedWorld::isPartUp(const Part& part) const {
 }
 
 uint64_t GLFixedWorld::digestOf(const Part& part, Reads reads) const {
-    uint64_t sum = part.objects;
+    uint64_t sum = reads == Reads::Looks ? part.looks : part.cuts;
     for (const Use& use : part.uses) {
         const Drawn& drawn = m_drawn[use.drawn];
         sum += reads == Reads::Looks ? drawn.looks : drawn.cuts;
@@ -245,12 +256,12 @@ uint64_t GLFixedWorld::digestOf(const Part& part, Reads reads) const {
 bool GLFixedWorld::isIn(const Part& part, const Object& object) {
     const ShadedRegion& shaded = part.shaded;
     if (part.sun != glm::vec3(0.0f)) return object.casts && shaded.isShadedBy(shaded.seen(object.box));
-    return glm::all(glm::lessThanEqual(object.box.min, part.region.max))
-        && glm::all(glm::greaterThanEqual(object.box.max, part.region.min));
+    return object.box.meets(part.region);
 }
 
 void GLFixedWorld::addTo(Part& part, const Object& object) {
-    part.objects += object.digest;
+    part.looks += object.looks;
+    part.cuts  += object.cuts;
     const auto before = [](const Use& use, uint32_t drawn) { return use.drawn < drawn; };
     const auto at = std::lower_bound(part.uses.begin(), part.uses.end(), object.drawn, before);
     if (at != part.uses.end() && at->drawn == object.drawn) ++at->count;
@@ -258,7 +269,8 @@ void GLFixedWorld::addTo(Part& part, const Object& object) {
 }
 
 void GLFixedWorld::removeFrom(Part& part, const Object& object) {
-    part.objects -= object.digest;
+    part.looks -= object.looks;
+    part.cuts  -= object.cuts;
     const auto before = [](const Use& use, uint32_t drawn) { return use.drawn < drawn; };
     const auto at = std::lower_bound(part.uses.begin(), part.uses.end(), object.drawn, before);
     if (--at->count == 0) part.uses.erase(at);

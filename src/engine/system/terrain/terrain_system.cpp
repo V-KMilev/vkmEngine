@@ -3,6 +3,7 @@
 #include "system/terrain/terrain_system.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -153,29 +154,22 @@ std::string prefixOf(uint64_t serial) {
 }
 
 // A key of what TerrainPlantLayers::of reads: the terrain, as two may share a version. While it holds, so do the layers.
-uint64_t layerInputsOf(const TerrainAsset& terrain, uint64_t meshes) {
-    const std::array<uint64_t, 3> read = {terrain.uid(), terrain.version(), meshes};
+uint64_t layerInputsOf(const TerrainAsset& terrain, uint64_t meshes, uint64_t materials) {
+    const std::array<uint64_t, 4> read = {terrain.uid(), terrain.version(), meshes, materials};
     return fnv1a64Words(read.data(), read.size());
 }
 
 } // namespace
 
 TerrainSystem::TerrainSystem() {
-    m_lane.add(m_pages, 0, "TerrainSystem/Pages");
-    m_lane.add(m_chunks, 1, "TerrainSystem/Chunks");
-    m_lane.add(m_tiles, 2, "TerrainSystem/Tiles");
+    m_lane.add({*this, &TerrainSystem::nextPage, &TerrainSystem::makePage}, 0, "TerrainSystem/Pages");
+    m_lane.add({*this, &TerrainSystem::nextChunk, &TerrainSystem::runChunk}, 1, "TerrainSystem/Chunks");
+    m_lane.add({*this, &TerrainSystem::nextTile, &TerrainSystem::runTile}, 2, "TerrainSystem/Tiles");
 }
 
 void TerrainSystem::update(FrameContext& ctx) {
     PROFILE_SCOPE("TerrainSystem");
     ResourceManager& resources = ctx.resources;
-    if (resources.epoch() != m_epoch) {
-        m_made.clear();
-        m_frame.placements.clear();
-        m_space.clear();
-        m_epoch = resources.epoch();
-    }
-
     const uint64_t meshes = resources.revision<MeshAsset>();
     if (meshes != m_meshesLeft) m_meshesMoved = meshes;
 
@@ -184,6 +178,7 @@ void TerrainSystem::update(FrameContext& ctx) {
     reshare();
 
     m_resources = &resources;
+    m_covered   = ctx.work.covered();
     ctx.work.run(m_lane);
     m_resources = nullptr;
     if (!m_planted && m_space.draws() == 0) m_space.clear();
@@ -395,7 +390,7 @@ void TerrainSystem::queueChunks(Ground& ground, const GridRegion& region) {
 }
 
 bool TerrainSystem::followLayers(const ResourceManager& resources, Made& made, const TerrainAsset& terrain) {
-    const uint64_t inputs = layerInputsOf(terrain, m_meshesMoved);
+    const uint64_t inputs = layerInputsOf(terrain, m_meshesMoved, resources.revision<MaterialAsset>());
     if (inputs == made.layersFrom) return false;
     made.layersFrom = inputs;
     auto layers = std::make_shared<const TerrainPlantLayers>(TerrainPlantLayers::of(terrain, resources));
@@ -664,6 +659,8 @@ void TerrainSystem::reshare() {
         if (made.ground.shown) made.ground.ask = made.layers->drawsAt(made.ground.paint);
         if (const Ground* ground = made.shownGround()) asked += ground->ask;
     }
+    const auto most = static_cast<double>(TerrainPlants::MAX_PLANT_DRAWS);
+    m_space.expect(static_cast<size_t>(asked < most ? std::ceil(asked) : most));
     const float share = TerrainPlants::shareOf(asked);
     if (share == m_share) return;
     if (m_share == 1.0f) {
@@ -707,7 +704,7 @@ uint64_t TerrainSystem::makePage(uint64_t) {
 
 std::optional<FrameJob::Piece> TerrainSystem::nextChunk() {
     if (const std::optional<FrameJob::Piece> publish = nextPublish(m_chunkTasks)) return publish;
-    if (m_chunkTasks.begun.size() >= taskRoom()) return std::nullopt;
+    if (!hasRoom(m_chunkTasks)) return std::nullopt;
     if (!nextInTurn(m_chunkTurn, &Ground::beginsChunks)) return std::nullopt;
     return FrameJob::Piece{BEGIN};
 }
@@ -727,7 +724,7 @@ std::optional<FrameJob::Piece> TerrainSystem::nextTile() {
     if (const std::optional<FrameJob::Piece> publish = nextPublish(m_tileTasks)) return publish;
     // A tile asking more than it holds would wait on room the pages job makes first.
     if (m_planted && m_space.wantsPage()) return std::nullopt;
-    if (m_tileTasks.begun.size() >= taskRoom()) return std::nullopt;
+    if (!hasRoom(m_tileTasks)) return std::nullopt;
     if (!nextInTurn(m_tileTurn, &Ground::looksAtTiles)) return std::nullopt;
     return FrameJob::Piece{BEGIN};
 }
@@ -739,8 +736,8 @@ uint64_t TerrainSystem::runTile(uint64_t most) {
     return lookAt(*m_resources, made, most);
 }
 
-size_t TerrainSystem::taskRoom() {
-    return std::max<size_t>(Platform::workerCount(), 1);
+bool TerrainSystem::hasRoom(const Tasks& tasks) const {
+    return m_covered || tasks.begun.size() < std::max<size_t>(Platform::workerCount(), 1);
 }
 
 } // namespace Vkm::Engine

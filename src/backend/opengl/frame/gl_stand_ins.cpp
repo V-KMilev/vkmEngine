@@ -64,7 +64,7 @@ struct Item {
 };
 
 constexpr std::array ITEMS{
-    Item{bit(STATIC_WHOLE), NO_LISTS},    // baked; the prepass's static; the solid shadow, into a cascade clamped and a spot's tile; the cubes
+    Item{bit(STATIC_WHOLE), NO_LISTS},    // the rain, which falls in every slice; baked; the prepass's static; the solid shadow, into a cascade clamped and a spot's tile; the cubes
     Item{bit(STATIC_PLAIN), NO_LISTS},    // bakedPlain
     Item{bit(STATIC_LAYERED), NO_LISTS},  // layered
     Item{bit(CUT_WHOLE), NO_LISTS},       // pbr, alpha to coverage; the masked shadow
@@ -75,13 +75,13 @@ constexpr std::array ITEMS{
     Item{bit(POSED_PLAIN), NO_LISTS},     // plainSkinned
     Item{bit(POSED_CUT) | bit(POSED_CUT_WHOLE), NO_LISTS},  // the posed masked shadow; skinned and plainSkinned, alpha to coverage
     Item{bit(STATIC_WHOLE) | bit(STATIC_PLAIN) | bit(POSED_WHOLE) | bit(POSED_PLAIN), OUTLINES},  // both outline programs, through walls and not
-    Item{0, PARTICLES},                   // billboard and strip; at half size, the half depth and the composite
+    Item{bit(CLEAR_WHOLE) | bit(POSED_CLEAR_WHOLE), PARTICLES},  // both prepass programs under glass; billboard and strip, there and over it; at half size, the half depth and the composite
     Item{bit(POND) - 1u, DECAL},          // the decal: its boxes' draw, the binning the cut-out and see-through surfaces ask, and the four programs laying it from the cells
     Item{bit(POND), NO_LISTS},            // water's forward and prepass programs, its fields
     Item{bit(SEA), WIND},                 // the grids, the swell and the ripples
     Item{bit(SHORE) | bit(STATIC_WHOLE) | bit(POSED_WHOLE), NO_LISTS},  // the shore's programs and textures
     Item{bit(STATIC_WHOLE), NO_LISTS, GLStandIns::LIGHTMAPS},  // the receivers' raster, the dilate and the shadow
-    Item{bit(STATIC_WHOLE) | bit(STATIC_LAYERED), NO_LISTS, GLStandIns::VOLUME},  // both surfels, the relight and the fill
+    Item{bit(STATIC_WHOLE) | bit(STATIC_LAYERED), NO_LISTS, GLStandIns::VOLUME},  // both surfels, the fold, the relight and the fill
     Item{0, NO_LISTS, GLStandIns::PROBE},  // the sky's measure
     Item{0, NO_LISTS, GLStandIns::SKY},    // both paintings, the irradiance and the prefilter
 };  ///< Each comment names the programs the item draws first. The bakes' items are last. The lights are in every slice.
@@ -106,6 +106,8 @@ constexpr uint8_t meterOf(const Item& item) {
 }
 
 constexpr float SIDE = 0.4f;  ///< A cube's edge, meters.
+
+constexpr double A_SLICE = 1.0 / 60.0;  // The seconds that pass from slice to slice, as in a frame of play, so that what appears in one presses the snow. The world's own clock stands still behind the splash.
 
 // The static row and the posed row, both through the water's top for the shore.
 glm::vec3 placeOf(uint32_t object) {
@@ -152,7 +154,7 @@ RenderObjects laidOut(MeshHandle cube, MeshHandle posed, const std::array<Materi
     Water shore;
     shore.ripples   = 0.0f;
     shore.waterline = 1.0f;
-    objects.waters  = {pond, sea, shore};
+    objects.waters  = {{pond, 0.0f}, {sea, 0.0f}, {shore, 0.0f}};
     return objects;
 }
 
@@ -210,6 +212,7 @@ void layParticles(const CameraData& eye, RenderView::SceneLists& out) {
     for (ParticleLists& blend : out.particles) {
         blend.billboards.assign(1, particle);
         blend.strips.assign(1, strip);
+        blend.boxes.assign(1, ParticleData::boundsOf(particle));
     }
 }
 
@@ -242,6 +245,7 @@ size_t GLStandIns::roundItems() const {
 }
 
 uint64_t GLStandIns::roundFor(const RenderSettings& settings) const {
+    if (!m_drawn) return 0;
     const bool alike = m_rounds > 0 && shapeOf(settings) == shapeOf(m_settings);
     if (!alike) return m_rounds + 1;
     return underWay() ? m_rounds : 0;
@@ -272,19 +276,25 @@ size_t GLStandIns::slice(const RenderView& frame, size_t count) {
     }
     if (!m_whole) m_next = ITEMS.size();
 
+    m_view.worldSeconds += A_SLICE;
     // The frame's own, but for its world.
-    m_view.viewportX      = frame.viewportX;
-    m_view.viewportY      = frame.viewportY;
-    m_view.viewportWidth  = frame.viewportWidth;
-    m_view.viewportHeight = frame.viewportHeight;
-    m_view.surfaceWidth   = frame.surfaceWidth;
-    m_view.surfaceHeight  = frame.surfaceHeight;
-    m_view.frameSeconds   = frame.frameSeconds;
-    m_view.worldSeconds   = frame.worldSeconds;
-    m_view.settings       = &m_settings;
-    m_view.environment    = &m_environment;
-    m_view.objects        = &m_objects;
-    m_view.hasCamera      = true;
+    m_view.viewportX        = frame.viewportX;
+    m_view.viewportY        = frame.viewportY;
+    m_view.viewportWidth    = frame.viewportWidth;
+    m_view.viewportHeight   = frame.viewportHeight;
+    m_view.surfaceWidth     = frame.surfaceWidth;
+    m_view.surfaceHeight    = frame.surfaceHeight;
+    m_view.frameSeconds     = frame.frameSeconds;
+    m_view.settings         = &m_settings;
+    m_view.environment      = &m_environment;
+    m_view.objects          = &m_objects;
+    m_view.hasCamera        = true;
+    m_view.weather.now.rain = 0.5f;
+    m_view.weather.now.snow = 0.5f;
+    m_view.weather.ground   = WeatherGround::under(m_view.weather.now);
+    // Half rain leaves the snow no depth.
+    m_view.weather.ground.snow = 1.0f;
+    m_view.weather.ground.deep = 0.5f;
 
     const glm::vec3 eye(0.0f, 2.0f, 4.0f);
     const float aspect = static_cast<float>(std::max(m_view.sceneWidth(), 1u))
@@ -351,8 +361,6 @@ bool GLStandIns::make() {
     // The waves as at time 0.
     m_wind   = {WaveSurface::at(m_environment.waves, 0.0), Ripples::at(m_environment.waves, 0.0), glm::vec2(0.0f)};
     m_lights = lightsUnder(m_environment.sunDirection());
-    // In fog, so the fog's programs and the programs that read it are drawn first here too.
-    m_environment.fog.enabled = true;
 
     const glm::mat4 box = glm::scale(glm::translate(glm::mat4(1.0f), placeOf(STATIC_WHOLE)), glm::vec3(1.5f * SIDE));
     DecalData decal;
@@ -388,6 +396,8 @@ void GLStandIns::lay(size_t from, size_t to) {
         if ((shown & (1u << object)) == 0) continue;
         m_objects.visible.push_back(object);
         if (object < POND) m_objects.scene.push_back(object);
+        // A capture pictures what is fixed alone.
+        m_objects.draws[object].fixed = m_bakes != NO_BAKES && object < POND;
     }
     m_objects.casterCount = m_bakes == NO_BAKES ? static_cast<uint32_t>(m_objects.scene.size()) : 0u;
     for (const uint32_t object : m_objects.visible) {

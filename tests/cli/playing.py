@@ -1,11 +1,14 @@
 """How vkm starts a server and its players, and how it stops what it started."""
 
+import _thread
 import contextlib
 import io
+import json
 import os
 import signal
 import subprocess
 import sys
+import threading
 import types
 import unittest
 from unittest import mock
@@ -13,6 +16,7 @@ from unittest import mock
 import _vkm
 
 from vkmcli import play, shell  # noqa: E402 - _vkm put tools/ on the path
+from vkmcli.engine import PRIMARY_PROGRAMS  # noqa: E402
 
 # Both programs. The server leaves a player that does not wait for it two seconds to come too early, and a player ends with 0 when the server had said that it serves.
 HOST = """
@@ -46,8 +50,23 @@ os.kill(os.getppid(), signal.SIGTERM)
 time.sleep(60)
 """
 
-# A program that hears no request to stop.
-DEAF = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('started', flush=True); time.sleep(60)"
+# Listens for a stop as the engine's programs do (modules/vkmPlatform/vkm_platform/process/this_process.cpp), on Windows by an event whose name starts with the first argument. Its goodbye takes the seconds that the second one says.
+LISTENING = """
+import ctypes, os, pathlib, signal, sys, time
+if os.name == "nt":
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.CreateEventW.restype = ctypes.c_void_p
+    event = ctypes.c_void_p(kernel.CreateEventW(None, True, False, sys.argv[1] + str(os.getpid())))
+else:
+    signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM])
+print("listening", flush=True)
+if os.name == "nt":
+    kernel.WaitForSingleObject(event, 60000)
+else:
+    signal.sigtimedwait([signal.SIGTERM], 60)
+time.sleep(float(sys.argv[2]))
+pathlib.Path(__file__).with_name("goodbye").touch()
+"""
 
 
 class Playing(unittest.TestCase):
@@ -65,20 +84,49 @@ class Playing(unittest.TestCase):
                 ended = stop
         return root, ended, said.getvalue()
 
-    def test_a_player_starts_once_the_server_says_it_serves_and_its_lines_are_passed_on(self):
+    def test_a_player_starts_once_the_server_says_that_it_serves_and_not_before(self):
         _, ended, said = self.play("plays")
         self.assertEqual(ended, 0, said)
         self.assertIn("booting\nServing 'game'", said)
 
-    def test_no_player_starts_on_a_server_that_ends_before_it_serves(self):
+        # Given a port, HOST ends before it serves.
         root, ended, said = self.play("refused", port=27015)
         self.assertIsInstance(ended, SystemExit)
         self.assertIn("booting\nvkm: the server exited before any player started (code 7)", said)
         self.assertFalse((root / "came").exists())
 
+    def test_an_agent_hears_of_the_tools_through_vkm_with_no_editor_open(self):
+        root = _vkm.scratch("agent")
+        asked = root / "asked"
+        lines = [{"jsonrpc": "2.0", "id": n, "method": method} for n, method in enumerate(("initialize", "tools/list"))]
+        asked.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+        tree = types.SimpleNamespace(host=lambda role: _vkm.BUILD / PRIMARY_PROGRAMS.name / f"vkm_{role}{shell.EXE}")
+        with asked.open() as given, (root / "said").open("w") as said, \
+                mock.patch.object(play, "development", lambda: tree), \
+                mock.patch.object(play, "describe", lambda where: types.SimpleNamespace(root=where)), \
+                mock.patch.object(sys, "stdin", given), mock.patch.object(sys, "stdout", said):
+            self.assertEqual(play.cmd_mcp(types.SimpleNamespace(project=root)), 0)
+        # Nothing but the answers, one to a line.
+        shaken, listed = map(json.loads, (root / "said").read_text(encoding="utf-8").splitlines())
+        self.assertIn("instructions", shaken["result"])
+        self.assertIn("find", [tool["name"] for tool in listed["result"]["tools"]])
 
-@unittest.skipIf(os.name == "nt", "Windows has no SIGTERM between processes")
+
 class Stopping(unittest.TestCase):
+    def listening(self, name: str, goodbye: float):
+        """Start LISTENING in the folder `name`. Return it once it listens, and the file that it makes at the end of its goodbye, which takes `goodbye` seconds."""
+        source = _vkm.scratch(name) / "program.py"
+        source.write_text(LISTENING, encoding="utf-8")
+        program = subprocess.Popen(
+            [sys.executable, str(source), shell.STOP_EVENT, str(goodbye)],
+            stdout=subprocess.PIPE,
+            encoding="utf-8"
+        )
+        self.addCleanup(program.stdout.close)
+        self.assertEqual(program.stdout.readline(), "listening\n")
+        return program, source.with_name("goodbye")
+
+    @unittest.skipIf(os.name == "nt", "Windows has no SIGTERM between processes")
     def test_a_server_has_the_time_to_say_goodbye_when_vkm_is_told_to_stop(self):
         root = _vkm.scratch("stopped")
         host = root / "host.py"
@@ -89,14 +137,26 @@ class Stopping(unittest.TestCase):
             shell.run([sys.executable, host])
         self.assertTrue((root / "goodbye").exists())
 
-    def test_a_program_that_does_not_stop_when_asked_is_ended(self):
-        deaf = subprocess.Popen([sys.executable, "-c", DEAF], stdout=subprocess.PIPE, encoding="utf-8")
-        self.addCleanup(deaf.stdout.close)
-        self.assertEqual(deaf.stdout.readline(), "started\n")
-        with mock.patch.object(shell, "STOP_TIMEOUT", 0.1):
-            shell.stop(deaf)
-        self.assertEqual(deaf.returncode, -signal.SIGKILL)
+    def test_a_program_is_stopped_as_soon_as_ctrl_c_is_pressed(self):
+        ended = _vkm.scratch("interrupted") / "ended"
+        threading.Timer(0.5, _thread.interrupt_main).start()
+        with self.assertRaises(KeyboardInterrupt):
+            shell.run([sys.executable, "-c", "import pathlib, sys, time; time.sleep(4); pathlib.Path(sys.argv[1]).touch()", ended])
+        self.assertFalse(ended.exists())
 
+    def test_a_program_that_listens_for_a_stop_is_waited_for_and_any_other_is_ended(self):
+        for name, goodbye, timeout, leaves in (("asked", 0.5, shell.STOP_TIMEOUT, True), ("deaf", 60, 0.1, False)):
+            with self.subTest(name), mock.patch.object(shell, "STOP_TIMEOUT", timeout):
+                program, said = self.listening(name, goodbye)
+                shell.stop(program)
+                self.assertEqual(program.returncode == 0, leaves, program.returncode)
+                self.assertEqual(said.exists(), leaves)
+
+        # Without a limit, one that is only waited for ends by itself, with 0.
+        program = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(10)"])
+        with mock.patch.object(shell, "STOP_TIMEOUT", None):
+            shell.stop(program)
+        self.assertNotEqual(program.returncode, 0)
 
 if __name__ == "__main__":
     _vkm.main()

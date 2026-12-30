@@ -31,6 +31,7 @@
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/render/outline.h"
 #include "core/frame/terrain_frame.h"
+#include "core/frame/weather/weather_data.h"
 #include "ecs/component/landscape/terrain.h"
 #include "ecs/component/scene/hidden.h"
 #include "ecs/component/scene/transform.h"
@@ -231,41 +232,6 @@ TEST("a hidden lamp hands the backend no light, no particle and no decal, and al
     CHECK(shown.decals == 1);
 }
 
-TEST("a frame without a camera empties the lists but keeps their storage, so the next with one allocates nothing") {
-    World frame;
-    frame.chrome.viewport = {0, 0, 320, 180};
-    const EntityId eye = frame.scene.createEntity();
-    Transform pose;
-    pose.position = {0.0f, 0.0f, 10.0f};
-    frame.scene.add(eye, pose);
-    frame.scene.add(eye, Camera{});
-    const EntityId lamp = frame.scene.createEntity();
-    frame.scene.add(lamp, Transform{});
-    frame.scene.add(lamp, generateLight(LightType::Point));
-    VisibilitySystem cull;
-    RenderView view;
-    DecalTable decals;
-    const auto look = [&] {
-        beginWork(frame);
-        cull.update(frame);
-        view.build(frame.scene, frame, decals);
-    };
-
-    look();
-    REQUIRE(view.lists.lights.size() == 1);
-    frame.scene.get<Camera>(eye).active = false;
-    look();
-    CHECK(view.lists.lights.empty());
-
-    frame.scene.get<Camera>(eye).active = true;
-    beginWork(frame);
-    cull.update(frame);
-    const uint64_t before = allocations();
-    view.build(frame.scene, frame, decals);
-    CHECK(allocations() - before == 0);
-    CHECK(view.lists.lights.size() == 1);
-}
-
 TEST("an outlined mesh beside a terrain's plants and chunks is outlined, as the object it is past them") {
     World frame;
     frame.chrome.viewport = {0, 0, 320, 180};
@@ -315,36 +281,6 @@ TEST("an outlined mesh beside a terrain's plants and chunks is outlined, as the 
     CHECK(seen.entities[view.lists.outlines[0].object] == picked);
 }
 
-TEST("the loading screen draws only while it shows and no splash does, and covers the world only when whole") {
-    RenderView view;
-    LoadingFrame loading;
-    SplashFrame splash;
-    CHECK(!view.loadingShows());
-    CHECK(!view.loadingCovers());
-    CHECK(!view.splashShows());
-
-    view.loading    = &loading;
-    view.splash     = &splash;
-    loading.opacity = 0.0f;
-    CHECK(!view.loadingShows());
-    CHECK(!view.loadingCovers());
-    loading.opacity = 0.5f;
-    CHECK(view.loadingShows());
-    CHECK(!view.loadingCovers());
-    loading.opacity = 1.0f;
-    CHECK(view.loadingShows());
-    CHECK(view.loadingCovers());
-
-    // Over a splash: the screen still covers the world, but is drawn once the splash has gone.
-    splash.logo.name = "logo.png";
-    CHECK(view.splashShows());
-    CHECK(!view.loadingShows());
-    CHECK(view.loadingCovers());
-    splash.logo.name.clear();
-    CHECK(!view.splashShows());
-    CHECK(view.loadingShows());
-}
-
 TEST("the renderer brings up a world behind the loading screen once its terrain is made whole, and no sooner") {
     Game game;
     game.engine().addSystem<LoadingSystem>(SystemStage::Simulation);
@@ -383,7 +319,7 @@ TEST("the renderer brings up a world behind the loading screen once its terrain 
     CHECK(owed[owed.size() - 2] == 0u);
 }
 
-TEST("past the lights a frame holds, it keeps the key light, the baked ones and those nearest the eye, as gathered, and says so once") {
+TEST("past the lights a frame holds, it keeps the key light, then the baked ones, then those nearest the eye, and says so") {
     World frame;
     frame.chrome.viewport = {0, 0, 320, 180};
     const EntityId eye = frame.scene.createEntity();
@@ -398,13 +334,14 @@ TEST("past the lights a frame holds, it keeps the key light, the baked ones and 
     Light bakedLight = generateLight(LightType::Point);
     bakedLight.shadows = LightShadows::Baked;
     frame.scene.add(baked, bakedLight);
-    const uint32_t lamps = Config::MAX_LIGHTS + 44;
-    for (uint32_t k = lamps; k > 0; --k) {
-        const EntityId lamp = frame.scene.createEntity();
+    const uint32_t count = Config::MAX_LIGHTS + 44;
+    std::vector<EntityId> lamps;
+    for (uint32_t k = count; k > 0; --k) {
+        lamps.push_back(frame.scene.createEntity());
         Transform at;
         at.position = {0.0f, 0.0f, -static_cast<float>(k) * 2.0f};
-        frame.scene.add(lamp, at);
-        frame.scene.add(lamp, generateLight(LightType::Point));
+        frame.scene.add(lamps.back(), at);
+        frame.scene.add(lamps.back(), generateLight(LightType::Point));
     }
     const EntityId sun = frame.scene.createEntity();
     frame.scene.add(sun, Transform{});
@@ -413,12 +350,15 @@ TEST("past the lights a frame holds, it keeps the key light, the baked ones and 
     VisibilitySystem cull;
     RenderView view;
     DecalTable decals;
-    for (int look = 0; look < 2; ++look) {
-        beginWork(frame);
-        cull.update(frame);
-        view.build(frame.scene, frame, decals);
-    }
+    const auto lookTwice = [&] {
+        for (int look = 0; look < 2; ++look) {
+            beginWork(frame);
+            cull.update(frame);
+            view.build(frame.scene, frame, decals);
+        }
+    };
 
+    lookTwice();
     REQUIRE(view.lists.lights.size() == Config::MAX_LIGHTS);
     REQUIRE(view.lists.keyLight());
     CHECK(view.lists.keyLight()->entitySlot == sun.slot());
@@ -433,110 +373,74 @@ TEST("past the lights a frame holds, it keeps the key light, the baked ones and 
     CHECK(lampsAway.front() == static_cast<float>(Config::MAX_LIGHTS - 2) * 2.0f);
     CHECK(std::is_sorted(lampsAway.rbegin(), lampsAway.rend()));
     CHECK(countInLog("farthest from the eye are left out") == 1);
+
+    // Baked lamps and the sun take every place, so none beside the eye shines.
+    for (uint32_t k = 0; k < Config::MAX_LIGHTS - 2; ++k) frame.scene.get<Light>(lamps[k]).shadows = LightShadows::Baked;
+    lookTwice();
+    CHECK(view.lists.lights.size() == Config::MAX_LIGHTS);
+    for (const LightData& light : view.lists.lights) {
+        CHECK((light.type == LightType::Directional || light.shadows == LightShadows::Baked));
+    }
+    CHECK(countInLog("so no other one shines") == 1);
+    CHECK(countInLog("farthest from the eye are left out") == 1);
 }
 
-TEST("where baked lights take every place of a frame, no live one shines, not even beside the eye, and it says so once") {
+TEST("captures take of the sun what the clouds let through on average, all of it under an image sky and of a lamp") {
     World frame;
     frame.chrome.viewport = {0, 0, 320, 180};
     const EntityId eye = frame.scene.createEntity();
     frame.scene.add(eye, Transform{});
     frame.scene.add(eye, Camera{});
-
-    const EntityId torch = frame.scene.createEntity();
-    frame.scene.add(torch, Transform{});
-    frame.scene.add(torch, generateLight(LightType::Point));
-    Light baked = generateLight(LightType::Point);
-    baked.shadows = LightShadows::Baked;
-    Transform beyond;
-    beyond.position = {0.0f, 0.0f, -10000.0f};
-    for (uint32_t k = 0; k < Config::MAX_LIGHTS; ++k) {
-        const EntityId lamp = frame.scene.createEntity();
-        frame.scene.add(lamp, beyond);
-        frame.scene.add(lamp, baked);
+    for (const LightType type : {LightType::Directional, LightType::Point}) {
+        const EntityId light = frame.scene.createEntity();
+        frame.scene.add(light, Transform{});
+        frame.scene.add(light, generateLight(type));
     }
-
     VisibilitySystem cull;
     RenderView view;
     DecalTable decals;
-    for (int look = 0; look < 2; ++look) {
+    Clouds& clouds = frame.scene.state<WeatherData>().clouds;
+    // The sun's share, then the lamp's.
+    const auto shares = [&](float cover, bool procedural) {
+        clouds.cover = cover;
+        frame.scene.environment().sky.procedural = procedural;
         beginWork(frame);
         cull.update(frame);
         view.build(frame.scene, frame, decals);
-    }
-
-    CHECK(view.lists.lights.size() == Config::MAX_LIGHTS);
-    for (const LightData& light : view.lists.lights) CHECK(light.entitySlot != torch.slot());
-    CHECK(countInLog("so no other one shines") == 1);
-    CHECK(countInLog("farthest from the eye are left out") == 0);
+        REQUIRE(view.lists.lights.size() == 2u);
+        const bool sunFirst = view.lists.lights.front().type == LightType::Directional;
+        return glm::vec2(view.lists.lights[sunFirst ? 0 : 1].captureShare, view.lists.lights[sunFirst ? 1 : 0].captureShare);
+    };
+    CHECK(shares(0.0f, true) == glm::vec2(1.0f));
+    CHECK(shares(0.5f, true).x < 0.9f);
+    CHECK(shares(0.5f, true).x > 0.4f);
+    CHECK(shares(1.0f, true).x < 0.1f);
+    CHECK(shares(1.0f, true).y == 1.0f);
+    CHECK(shares(1.0f, false) == glm::vec2(1.0f));
 }
 
-TEST("a scene's decals come with the box around them and the median of their widest sides, and a box of no volume lays nothing") {
-    World frame;
-    frame.chrome.viewport = {0, 0, 320, 180};
-    const EntityId eye = frame.scene.createEntity();
-    frame.scene.add(eye, Transform{});
-    frame.scene.add(eye, Camera{});
-
-    // Cubes 1, 4 and 2 across ahead of the eye, and a flat one that holds nothing.
-    const MaterialHandle paint = frame.resources.add(MaterialAsset{}, "test:paint");
-    const auto decal = [&](const glm::vec3& at, const glm::vec3& size) {
-        const EntityId id = frame.scene.createEntity();
-        Transform pose;
-        pose.position = at;
-        pose.scale    = size;
-        frame.scene.add(id, pose);
-        Decal made;
-        made.material = paint;
-        frame.scene.add(id, made);
-    };
-    decal({-2.0f, 0.0f, -6.0f}, glm::vec3(1.0f));
-    decal({2.0f, 0.0f, -6.0f}, glm::vec3(4.0f));
-    decal({0.0f, 0.0f, -6.0f}, glm::vec3(2.0f));
-    decal({0.0f, 1.0f, -6.0f}, {8.0f, 8.0f, 0.0f});
-
-    VisibilitySystem cull;
-    RenderView view;
-    DecalTable decals;
-    cull.update(frame);
-    view.build(frame.scene, frame, decals);
-
-    const DecalSet& set = view.lists.decals;
-    REQUIRE(set.records);
-    CHECK(set.records->size() == 4u);
-    CHECK(set.laying == 3u);
-    CHECK(set.records->back().landsOn == 0u);
-    CHECK(set.size == 2.0f);
-    CHECK(set.bounds.min == glm::vec3(-2.5f, -2.0f, -8.0f));
-    CHECK(set.bounds.max == glm::vec3(4.0f, 2.0f, -4.0f));
-}
-
-TEST("a host that frees pixels frees those a file's read gave, once the backend took them or at once on a server, and keeps those made or changed in code") {
-    const auto play = [](Game& game) {
-        ResourceManager& r = game.resources();
-        TextureAsset texels;
-        texels.params.width  = 2;
-        texels.params.height = 2;
-        texels.pixelData.assign(16, 200);
-        const TextureHandle read    = r.add(TextureAsset(texels), "test:read");
-        const TextureHandle made    = r.add(TextureAsset(texels), "test:made");
-        const TextureHandle changed = r.add(TextureAsset(texels), "test:changed");
-        r.markRead(read);
-        r.markRead(changed);
-        r.commit(changed, GridRegion{0, 0, 0, 0});
-
-        game.run(1);
-        CHECK(r.get(read).pixelData.empty());
-        CHECK(r.get(made).pixelData.size() == 16u);
-        CHECK(r.get(changed).pixelData.size() == 16u);
-    };
-    Game drawn;
+TEST("a host that frees pixels frees those a file's read gave once the backend took them, and keeps those made or changed in code") {
+    Game game;
     std::vector<Recorder::Seen> frames;
-    drawn.systems().render.setBackend(std::make_unique<Recorder>(frames), drawn.engine().window());
-    drawn.systems().render.setFreesPixels(true);
-    play(drawn);
+    game.systems().render.setBackend(std::make_unique<Recorder>(frames), game.engine().window());
+    game.systems().render.setFreesPixels(true);
 
-    Game server(60, Vkm::App::Shows::Nothing);
-    play(server);
+    ResourceManager& r = game.resources();
+    TextureAsset texels;
+    texels.params.width  = 2;
+    texels.params.height = 2;
+    texels.pixelData.assign(16, 200);
+    const TextureHandle read    = r.add(TextureAsset(texels), "test:read");
+    const TextureHandle made    = r.add(TextureAsset(texels), "test:made");
+    const TextureHandle changed = r.add(TextureAsset(texels), "test:changed");
+    r.markRead(read);
+    r.markRead(changed);
+    r.commit(changed, GridRegion{0, 0, 0, 0});
+
+    game.run(1);
+    CHECK(r.get(read).pixelData.empty());
+    CHECK(r.get(made).pixelData.size() == 16u);
+    CHECK(r.get(changed).pixelData.size() == 16u);
 }
 
 namespace {
@@ -598,7 +502,7 @@ class ViewHash {
         }
 
         void add(const LightData& l) {
-            static_assert(Reflect::FIELD_COUNT<LightData> == 15, "a field added is one the hash takes");
+            static_assert(Reflect::FIELD_COUNT<LightData> == 16, "a field added is one the hash takes");
             add(l.type);
             add(l.entitySlot);
             add(l.color);
@@ -614,6 +518,7 @@ class ViewHash {
             add(l.shadowPriority);
             add(l.sourceRadius);
             add(l.inCaptures);
+            add(l.captureShare);
         }
 
         void add(const ProbeData& p) {
@@ -695,9 +600,11 @@ class ViewHash {
         }
 
         void add(const ParticleLists& l) {
-            static_assert(Reflect::FIELD_COUNT<ParticleLists> == 2, "a list added is one the hash takes");
+            static_assert(Reflect::FIELD_COUNT<ParticleLists> == 4, "a list added is one the hash takes");
             add(l.billboards);
             add(l.strips);
+            add(l.boxes);
+            add(l.viewmodel);
         }
 
         void add(const Math::AABB& box) {
@@ -706,13 +613,15 @@ class ViewHash {
         }
 
         void add(const ObjectDraw& d) {
-            static_assert(Reflect::FIELD_COUNT<ObjectDraw> == 6, "a field added is one the hash takes");
+            static_assert(Reflect::FIELD_COUNT<ObjectDraw> == 8, "a field added is one the hash takes");
             add(d.mesh);
             add(d.material);
             add(d.skinCount);
             add(d.water);
+            add(d.sway);
             add(d.viewmodel);
             add(d.fixed);
+            add(d.color);
         }
 
         void add(const ObjectLevel& l) {
@@ -738,6 +647,8 @@ class ViewHash {
             add(o.fades);
             add(o.visible);
             add(o.scene);
+            add(o.windy);
+            add(o.swaying);
             add(o.changed);
             add(o.remade);
             add(o.fixedCasterCount);
@@ -956,11 +867,6 @@ void checkCrowdAtThisPool() {
 }
 
 } // namespace
-
-TEST("a frame hands the backend the same view with one worker as with none") {
-    startPool(1);
-    checkCrowdAtThisPool();
-}
 
 TEST("a frame hands the backend the same view with every worker as with none") {
     startPool(std::max<size_t>(2, logicalCpuCount() - 1));

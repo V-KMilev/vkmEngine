@@ -10,6 +10,7 @@
 
 #include <imgui.h>
 
+#include "ui/style/editor_tips.h"
 #include "undo/component_edit.h"
 #include "undo/component_commands.h"
 #include "undo/prefab_overrides.h"
@@ -91,7 +92,7 @@ void drawOpening(const Project& project) {
 
 void drawSelectionCount(size_t selected) {
     ImGui::TextDisabled("%zu selected - an edit reaches each that has the component", selected);
-    ImGui::SetItemTooltip(
+    itemTip(
         "The cards are the active entity's; a value the others hold differently shows a dash. Lists, "
         "entity fields, the name, Ragdoll and a behavior's card act on it alone."
     );
@@ -185,7 +186,7 @@ void InspectorPanel::drawIdentityHeader(EditorContext& ec, EntityId id) {
     inlineIcon(entityIconKind(scene, id), ih, ImGui::GetColorU32(EditorStyle::ACCENT));
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
         const std::string wire = wireIdentity(scene, id);
-        ImGui::SetTooltip("#%u%s%s", id.slot(), wire.empty() ? "" : "\n", wire.c_str());
+        itemTip("#%u%s%s", id.slot(), wire.empty() ? "" : "\n", wire.c_str());
     }
     ImGui::SameLine();
 
@@ -223,7 +224,7 @@ void InspectorPanel::drawIdentityHeader(EditorContext& ec, EntityId id) {
     }
     ImGui::SameLine(ImGui::GetContentRegionMax().x - addW);
     if (ImGui::Button(add, ImVec2(addW, 0.0f))) ImGui::OpenPopup("##AddComp");
-    ImGui::SetItemTooltip("Add a component or a behavior to what is selected");
+    itemTip("Add a component or a behavior to what is selected");
     drawAddComponentMenu(ec, id);
 }
 
@@ -262,7 +263,7 @@ void offerAdditions(SectionedPicker& picker, const Scene& scene, const std::vect
 void InspectorPanel::drawAddComponentMenu(EditorContext& ec, EntityId id) {
     if (!ImGui::BeginPopup("##AddComp")) return;
     const Scene& scene = ec.world();
-    if (Prefab::instanceRootOf(scene, id)) {
+    if (Prefab::isPrefabOwned(scene, id)) {
         cardNote(
             Note::Warning,
             "Components on an instance belong to the prefab: Apply to Prefab keeps what is added here, saving "
@@ -295,47 +296,49 @@ InstanceChoice drawInstanceButtons(EditorContext& ec, EntityId root, const Prefa
     ImGui::BeginDisabled(unbuilt);
     if (ImGui::Button("Apply to Prefab")) chosen = InstanceChoice::Apply;
     ImGui::EndDisabled();
-    const char* applyTip = "Write this instance, overrides and all, over its prefab: every instance takes them. "
-        "Undo cannot bring the old prefab back.";
+    const char* applyTip = "Write this instance over its prefab, overrides, additions and all: every instance takes them";
     if (unbuilt) applyTip = "The prefab could not be opened, so there is nothing to write over it";
     if (playing) applyTip = "Stop the play session first";
-    ImGui::SetItemTooltip("%s", applyTip);
+    itemTip("%s", applyTip);
     ImGui::SameLine();
     ImGui::BeginDisabled(instance.overrides.empty());
     if (ImGui::Button("Revert All")) {
         PrefabOverrides::revertAll(ec, root);
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("Drop every override: the instance as its prefab is");
+    itemTip("Drop every override. What was added to the instance stays");
     ImGui::SameLine();
     if (ImGui::Button("Unpack")) chosen = InstanceChoice::Unpack;
-    ImGui::SetItemTooltip("Keep these entities as they are, no longer an instance of the prefab");
+    itemTip("Keep these entities as they are, no longer an instance of the prefab");
     ImGui::EndDisabled();
     return chosen;
 }
 
-void noteOverrides(const Scene& scene, EntityId id, const PrefabInstance& instance) {
-    const PrefabEntity* marker = scene.tryGet<PrefabEntity>(id);
+void noteOverrides(const Scene& scene, EntityId id, EntityId root) {
+    const PrefabInstance& instance = scene.get<PrefabInstance>(root);
+    const PrefabEntity* marker     = scene.tryGet<PrefabEntity>(id);
     if (Prefab::isUnbuiltInstance(scene, id)) {
         const char* lost = "The prefab file could not be opened, so this instance's entities are empty. "
             "Restore it and load the scene again: the reference, any overrides and where its entities "
             "stood are kept until then.";
         cardNote(Note::Danger, "%s", lost);
     } else if (!marker) {
-        cardNote(Note::Warning, "Added to the scene, not the prefab: dropped when the scene loads again.");
+        cardNote(Note::Info, "Added to this instance alone. Apply to Prefab gives it to every one.");
     } else {
+        const size_t added = Prefab::instanceEntities(scene, root).added.size();
         const uint32_t uid = marker->uid;
         size_t here = 0;
         for (const PrefabOverride& o : instance.overrides) {
             if (o.uid == uid) ++here;
         }
-        if (instance.overrides.empty()) {
+        if (instance.overrides.empty() && added == 0) {
             ImGui::TextDisabled("No overrides. Editing a field here makes one.");
         } else {
             ImGui::TextDisabled(
-                "%zu override(s) here, %zu in the instance.",
+                "%zu override(s) here, %zu in the instance, %zu added.",
                 here,
-                instance.overrides.size()
+                instance.overrides.size(),
+                added
             );
         }
     }
@@ -356,15 +359,15 @@ void InspectorPanel::drawPrefabSection(EditorContext& ec, EntityId id) {
 
         drawPropertyLabel("Source");
         ImGui::TextWrapped("%s", instance.source.c_str());
-        ImGui::SetItemTooltip("%s", instance.source.c_str());
+        itemTip("%s", instance.source.c_str());
         chosen = drawInstanceButtons(ec, root, instance);
 
         if (root != id) {
             drawPropertyLabel("Root");
             if (ImGui::Button(entityName(scene, root))) state.document.selection.select(root);
-            ImGui::SetItemTooltip("Select the instance root");
+            itemTip("Select the instance root");
         }
-        noteOverrides(scene, id, instance);
+        noteOverrides(scene, id, root);
     }
     endComponentCard();
     if (chosen == InstanceChoice::Apply)  EditorActions::applyToPrefab(ec, root);

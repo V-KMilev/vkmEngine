@@ -22,9 +22,9 @@
 #include "convention/gl_bindings.h"
 #include "frame/draw/gl_instance_batcher.h"
 #include "base/math/aabb.h"
+#include "core/frame/water/iced_water.h"
 #include "core/frame/water/swell.h"
 #include "debug/error/fault_latch.h"
-#include "ecs/component/landscape/water.h"
 #include "ecs/settings/wave_settings.h"
 #include "resource/asset/material_asset.h"
 
@@ -67,7 +67,7 @@ struct WaveUBO {
 /// WaterBody in shaders/opengl/include/waves.glsl, in std430.
 struct WaterBodyGPU {
     glm::vec4 shares;  ///< x = of the waves, y = of the ripples, z = flow along +U in m/s, w = foam.
-    glm::vec4 shore;   ///< x = meters of waterline foam; yzw unused.
+    glm::vec4 shore;   ///< x = meters of waterline foam, y = how far it is frozen over (IcedWater); zw unused.
 };
 
 /**
@@ -190,7 +190,6 @@ class GLWater {
             glm::vec2 middle{0.0f};   ///< On the XZ plane, snapped to whole texels.
             float     top    = 0.0f;  ///< The highest the water reaches.
             float     bottom = 0.0f;  ///< SHORE_DEPTH under its lowest.
-            glm::mat4 shoreVP{1.0f};  ///< Looking straight down from the top, screen up toward -Z.
             glm::vec4 area{0.0f};     ///< xy its corner (least X, most Z), z its edge, w 1.
         };
 
@@ -198,7 +197,7 @@ class GLWater {
         void drawMaps(const RenderView& view, bool swelling, const Shore& shore, const WaterDrawing& drawing);
 
         /// Write each Water's values into @p stream and bind them.
-        void uploadBodies(const std::vector<Water>& waters, Vkm::OpenGL::StreamRing& stream);
+        void uploadBodies(const std::vector<IcedWater>& waters, Vkm::OpenGL::StreamRing& stream);
 
         /// Lay out the grid of object @p object over @p box, its mesh's, at @p spacing meters between vertices.
         void layGrid(const RenderObjects& objects, uint32_t object, const Math::AABB& box, float spacing);
@@ -234,6 +233,9 @@ class GLWater {
             const ShoreSquare& square,
             const GLAssetMirror& mirror
         );
+
+        /// Looking straight down on @p square from over all of m_shoreObjects, screen up toward -Z.
+        glm::mat4 shoreLook(const ShoreSquare& square) const;
 
         /// Draw the water's height over @p square, which the depths' draw reads in place of the sum.
         void drawShoreHeight(const ShoreSquare& square, const Shore& shore);

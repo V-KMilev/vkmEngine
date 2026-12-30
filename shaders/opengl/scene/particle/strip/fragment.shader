@@ -11,11 +11,12 @@ in vec2  vAcross;
 flat in vec3 vLook;
 
 void main() {
+    if (!shownHere()) discard;
     // Bare, it fades across its width as its softness says; a texture's own alpha does that.
     float across  = vUV.y * 2.0 - 1.0;
     float edge    = abs(across);
     float falloff = u_textured == 1 ? 1.0 : edgeFalloff(vLook.x, edge);
-    falloff *= softFade(vSize, vLook.z > 0.5);
+    falloff *= softFade(vSize * vLook.x, vLook.z > 0.5);
     vec4 sprite = u_textured == 1 ? texture(u_sprite, vec3(vUV, float(u_spriteLayer))) : vec4(1.0);
 
     if (u_blend == PARTICLE_DISTORTION) {
@@ -28,7 +29,5 @@ void main() {
         return;
     }
     vec4 color = vColor * sprite;
-    vec3 rgb   = color.rgb * vLight;
-    if (u_blend == PARTICLE_ALPHA) rgb += color.rgb * vLook.y;
-    writeParticle(rgb, color.a * falloff);
+    writeParticle(color.rgb * mix(vLight, vec3(1.0), vLook.y), color.a * falloff);
 }

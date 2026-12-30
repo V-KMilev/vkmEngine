@@ -2,13 +2,16 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
 
 #include "actions/asset_actions.h"
-#include "actions/copy_parent.h"
+#include "actions/prefab_actions.h"
 #include "asset_labels.h"
+#include "base/math/axes.h"
+#include "base/math/ray.h"
 #include "base/math/rotation.h"
 #include "core/frame_context.h"
 #include "ecs/component/audio/audio_listener.h"
@@ -36,6 +39,7 @@
 #include "ecs/component/ui/ui_scroll.h"
 #include "ecs/component/ui/ui_text.h"
 #include "ecs/hierarchy_operations.h"
+#include "ecs/prefab_instances.h"
 #include "ecs/scene.h"
 #include "ecs/ui_build.h"
 #include "editor_core_context.h"
@@ -46,6 +50,7 @@
 #include "io/asset/engine_assets.h"
 #include "resource/asset/terrain_asset.h"
 #include "resource/resource_manager.h"
+#include "system/physics/authoring/collider_fit.h"
 #include "system/physics/authoring/ragdoll_build.h"
 #include "undo/entity_commands.h"
 #include "undo/entity_snapshot.h"
@@ -54,14 +59,16 @@
 namespace Vkm::Engine::EditorActions {
 
 struct CreateKit {
-    Scene&           scene;
-    ResourceManager& resources;
-    EditorState&     state;
+    EditorCoreContext& ec;
+    Scene&             scene;
+    ResourceManager&   resources;
+    EditorState&       state;
 };
 
 namespace {
 
 constexpr float SEA_SIZE = 200.0f;  ///< The width of Create > Sea's surface, in meters.
+constexpr float ICE_GRIP = 0.05f;   ///< Rigidbody::friction of a new water's ice.
 
 const glm::vec2 LINE(240.0f, 36.0f);  ///< A text, a button or a choice.
 const glm::vec2 SLIDER(240.0f, 12.0f);
@@ -70,6 +77,8 @@ const glm::vec2 TOGGLE(64.0f, 32.0f);
 constexpr const char* WATER_TIP = "A pool on a material of its own. Set its Flow and stretch it: a river.";
 constexpr const char* SEA_TIP   = "Water taking all of the scene's waves";
 constexpr const char* SENSE_TIP = "A box that reports what moves into it (TriggerEvent) and blocks nothing";
+constexpr const char* READY_TIP = "A ready-made prefab, copied into the project's prefabs/effects: open it to change it";
+constexpr const char* BLAST_TIP = "Plays once and removes itself. A behavior places it where something blew up: prefabs/effects/explosion.json";
 
 void addTerrainBody(Scene& scene, EntityId entity, TerrainHandle terrain) {
     scene.add(entity, Terrain{terrain});
@@ -156,6 +165,7 @@ EntityId character(CreateKit& kit) {
 
 EntityId staticBody(CreateKit& kit) {
     const EntityId entity = shape(kit, EngineShapes::CUBE);
+    kit.scene.get<Mesh>(entity).movable = false;
     Rigidbody body;
     body.motion = Physics::Motion::Static;
     kit.scene.add(entity, std::move(body));
@@ -199,6 +209,15 @@ EntityId waterSurface(CreateKit& kit, const char* file, const char* look, const 
 EntityId water(CreateKit& kit) {
     const EntityId entity = waterSurface(kit, EngineShapes::POOL, EngineDefaults::WATER_LOOK, "Water");
     kit.scene.add(entity, Water{});
+    // Its ice, once it is frozen over (docs/water.md).
+    Rigidbody body;
+    body.motion   = Physics::Motion::Static;
+    body.friction = ICE_GRIP;
+    kit.scene.add(entity, std::move(body));
+    Collider collider;
+    collider.parts.clear();
+    addMeshCollider(kit.resources, collider, kit.scene.get<Mesh>(entity).mesh);
+    kit.scene.add(entity, std::move(collider));
     return entity;
 }
 
@@ -215,6 +234,10 @@ EntityId sea(CreateKit& kit) {
     open.waterline = 0.6f;
     kit.scene.add(entity, open);
     return entity;
+}
+
+EntityId effect(CreateKit& kit, const char* file) {
+    return buildInstance(kit.ec, EngineDefaults::effect(file));
 }
 
 UIElement centered(const glm::vec2& size) {
@@ -247,6 +270,7 @@ constexpr std::array<EntityKindRow, static_cast<size_t>(EntityKind::Count)> KIND
     {K::IrradianceVolume, "Irradiance Volume", I::Volume,     G::Lights,    nullptr,   made<Transform, IrradianceVolume>},
     {K::Cube,             "Cube",              I::Cube,       G::Shapes,    nullptr,   [](CreateKit& kit) { return shape(kit, EngineShapes::CUBE); }},
     {K::Sphere,           "Sphere",            I::Sphere,     G::Shapes,    nullptr,   [](CreateKit& kit) { return shape(kit, EngineShapes::SPHERE); }},
+    {K::Cylinder,         "Cylinder",          I::Cylinder,   G::Shapes,    nullptr,   [](CreateKit& kit) { return shape(kit, EngineShapes::CYLINDER); }},
     {K::Plane,            "Plane",             I::Plane,      G::Shapes,    nullptr,   [](CreateKit& kit) { return shape(kit, EngineShapes::PLANE); }},
     {K::Cone,             "Cone",              I::Cone,       G::Shapes,    nullptr,   [](CreateKit& kit) { return shape(kit, EngineShapes::CONE); }},
     {K::Pyramid,          "Pyramid",           I::Pyramid,    G::Shapes,    nullptr,   [](CreateKit& kit) { return shape(kit, EngineShapes::PYRAMID); }},
@@ -256,6 +280,10 @@ constexpr std::array<EntityKindRow, static_cast<size_t>(EntityKind::Count)> KIND
     {K::Trigger,          "Trigger",           I::Colliders,  G::Physics,   SENSE_TIP, trigger},
     {K::ParticleEmitter,  "Particle Emitter",  I::Particle,   G::Effects,   nullptr,   made<Transform, ParticleEmitter>},
     {K::Decal,            "Decal",             I::Decal,      G::Effects,   nullptr,   made<Transform, Decal>},
+    {K::Campfire,         "Campfire",          I::Particle,   G::Effects,   READY_TIP, [](CreateKit& kit) { return effect(kit, EngineDefaults::Effects::CAMPFIRE); }},
+    {K::Torch,            "Torch",             I::Particle,   G::Effects,   READY_TIP, [](CreateKit& kit) { return effect(kit, EngineDefaults::Effects::TORCH); }},
+    {K::Smoke,            "Smoke",             I::Particle,   G::Effects,   READY_TIP, [](CreateKit& kit) { return effect(kit, EngineDefaults::Effects::SMOKE); }},
+    {K::Explosion,        "Explosion",         I::Particle,   G::Effects,   BLAST_TIP, [](CreateKit& kit) { return effect(kit, EngineDefaults::Effects::EXPLOSION); }},
     {K::AudioSource,      "Audio Source",      I::Audio,      G::Audio,     nullptr,   made<Transform, AudioSource>},
     {K::AudioListener,    "Audio Listener",    I::Listener,   G::Audio,     nullptr,   made<Transform, AudioListener>},
     {K::UICanvas,         "UI Canvas",         I::UICanvas,   G::UI,        nullptr,   [](CreateKit& kit) { return UI::canvas(kit.scene, {}); }},
@@ -283,24 +311,19 @@ static_assert(rowsInOrder(), "every EntityKind has its row in KINDS, in order");
 EntityId build(CreateKit& kit, EntityKind kind) {
     const EntityKindRow& row = KINDS[static_cast<size_t>(kind)];
     const EntityId entity    = row.build(kit);
+    if (!entity) return {};
     // Replaces a name that the builder gave.
     kit.scene.getOrAdd<Name>(entity) = makeName(row.name);
     return entity;
 }
 
-// Null when the scene has no canvas of its own that shows. One inside a prefab instance is not its own.
-EntityId canvasFor(const Scene& scene, EditorState& state) {
+// The selected canvas or element, or else the scene's first canvas that shows and is not in a prefab instance. Null when there is none.
+EntityId canvasFor(const Scene& scene, const EditorState& state) {
     const EntityId active = state.document.selection.active();
-    if (scene.has<UICanvas>(active) || scene.has<UIElement>(active)) {
-        if (!refusesNewChild(scene, active)) return active;
-        const char* message =
-            "A prefab instance is built from its prefab - the new element is "
-            "left outside it, under a canvas the scene owns";
-        state.shell.toasts.push(ToastKind::Warning, message);
-    }
+    if (scene.has<UICanvas>(active) || scene.has<UIElement>(active)) return active;
     EntityId first{};
     scene.forEach<UICanvas>([&](EntityId id, const UICanvas&) {
-        if (refusesNewChild(scene, id) || isHidden(scene, id)) return;
+        if (Prefab::instanceRootOf(scene, id) || isHidden(scene, id)) return;
         if (!first || id.slot() < first.slot()) first = id;
     });
     return first;
@@ -356,42 +379,51 @@ EntityId assetEntity(Scene& scene, ResourceManager& resources, AssetType type, S
     }
 }
 
-float heightAboveSurface(
-    const Scene& scene,
-    const ResourceManager& resources,
-    const ViewAim& aim,
-    EntityId entity
-) {
-    if (const Mesh* mesh = scene.tryGet<Mesh>(entity)) return ViewPlacement::meshBase(resources, mesh->mesh);
+// LAMP_HEIGHT above the surface that the lamp is at, or halfway up to a ceiling that is too low for it.
+void hangLamp(Scene& scene, const ResourceManager& resources, EntityId entity) {
+    Light& lamp = scene.get<Light>(entity);
+    glm::vec3& position = scene.get<Transform>(entity).position;
+    // The ray starts above the surface by the bulb's size. From the surface itself it could meet that surface.
+    const float bulb   = lamp.sourceRadius;
+    const auto ceiling = ViewPlacement::firstSurface(scene, resources, {position + Math::WORLD_UP * bulb, Math::WORLD_UP});
+    const bool low     = ceiling && ceiling->t <= Light::LAMP_HEIGHT;
+    const float height = low ? 0.5f * (bulb + ceiling->t) : Light::LAMP_HEIGHT;
+    position.y += height;
+    // Light falls off with the square of the distance, so a lamp that hangs lower needs less to light what is under it alike.
+    const float share = height / Light::LAMP_HEIGHT;
+    lamp.intensity *= share * share;
+}
 
-    // A surface seen from below is a ceiling, and a lamp above it would light another room.
-    const Light* lamp = scene.tryGet<Light>(entity);
-    const bool hangs  = lamp && lamp->type != LightType::Directional && aim.ray.direction.y < 0.0f;
-    return hangs ? Light::LAMP_HEIGHT : 0.0f;
+// On what is below it. A little over it, as the two would show in stripes on one plane.
+void layPool(Scene& scene, const ResourceManager& resources, EntityId entity) {
+    constexpr float LIES_OVER = 0.05f;
+    glm::vec3& position = scene.get<Transform>(entity).position;
+    position.y += LIES_OVER;
+    if (const std::optional<float> drop = ViewPlacement::dropBelow(scene, resources, entity)) position.y += LIES_OVER - *drop;
 }
 
 } // namespace
 
-EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent) {
+EntityId createEntity(EditorCoreContext& ec, EntityKind kind, const ViewAim& aim, EntityId parent) {
     Scene& scene = ec.frame.scene;
     ResourceManager& resources = ec.frame.resources;
     EditorState& state = ec.state;
-    if (refusesNewChild(scene, parent)) {
-        const char* message = "A prefab instance is built from its prefab - Unpack it to add to it";
-        state.shell.toasts.push(ToastKind::Warning, message);
-        return {};
-    }
-    CreateKit kit{scene, resources, state};
+    CreateKit kit{ec, scene, resources, state};
     const EntityId entity = build(kit, kind);
+    if (!entity) return {};
 
     Transform* placed = scene.tryGet<Transform>(entity);
     if (placed && !parent && kind != EntityKind::Terrain && kind != EntityKind::Sea) {
-        if (kind == EntityKind::Camera && state.shell.viewAim.known) {
-            placed->position = state.shell.viewAim.ray.origin;
-            placed->rotation = state.shell.viewAim.rotation;
+        if (kind == EntityKind::Camera && aim.known) {
+            placed->position = aim.ray.origin;
+            placed->rotation = aim.rotation;
         } else {
-            const float height = heightAboveSurface(scene, resources, state.shell.viewAim, entity);
-            placed->position = ViewPlacement::placeInView(scene, resources, state.shell.viewAim, height);
+            const bool atSurface = ViewPlacement::place(scene, resources, entity, aim);
+            const Light* light   = scene.tryGet<Light>(entity);
+            const bool isLamp    = light && light->type != LightType::Directional;
+            // A surface seen from below is a ceiling, and a lamp above it would light another room.
+            if (isLamp && atSurface && aim.ray.direction.y < 0.0f) hangLamp(scene, resources, entity);
+            if (kind == EntityKind::Water) layPool(scene, resources, entity);
         }
     }
 
@@ -419,12 +451,13 @@ bool makesEntity(AssetType type) {
     return type == AssetType::Mesh || type == AssetType::AudioClip || type == AssetType::Terrain;
 }
 
-EntityId createFromAsset(EditorCoreContext& ec, AssetType type, StorageIndex key, const glm::vec3& at) {
+EntityId placeAsset(EditorCoreContext& ec, AssetType type, StorageIndex key, const ViewAim& aim) {
     Scene& scene = ec.frame.scene;
-    const EntityId entity = assetEntity(scene, ec.frame.resources, type, key);
+    ResourceManager& resources = ec.frame.resources;
+    const EntityId entity = assetEntity(scene, resources, type, key);
     if (!entity) return {};
     // A terrain stays at the origin, as one made with Create does.
-    if (type != AssetType::Terrain) scene.get<Transform>(entity).position = at;
+    if (type != AssetType::Terrain) ViewPlacement::place(scene, resources, entity, aim);
     recordCreated(scene, ec.state, entity);
     ec.state.document.selection.select(entity);
     return entity;

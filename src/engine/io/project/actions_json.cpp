@@ -4,6 +4,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
@@ -13,39 +14,59 @@
 
 namespace Vkm::Engine {
 
-std::vector<InputAction> actionsFromJson(const nlohmann::json& doc) {
-    std::vector<InputAction> actions;
-    if (!doc.is_object()) return actions;
-    for (auto it = doc.begin(); it != doc.end(); ++it) {
-        InputAction action{it.key(), {}};
-        const nlohmann::json& list = it.value();
-        for (size_t i = 0; list.is_array() && i < list.size(); ++i) {
-            const nlohmann::json& entry = list[i];
-            const bool scaled = entry.is_object() && entry.contains("bind");
-            const nlohmann::json& named = scaled ? entry["bind"] : entry;
-            std::optional<InputBinding> binding =
-                named.is_string() ? bindingNamed(named.get<std::string>()) : std::nullopt;
-            if (binding && scaled) {
-                const nlohmann::json scale = entry.value("scale", nlohmann::json(1.0f));
-                if (fitsIn<float>(scale)) binding->scale = scale.get<float>();
-                else binding.reset();
-            }
-            if (binding) {
-                action.bindings.push_back(*binding);
-                continue;
-            }
-            const std::string held = entry.dump();
+namespace {
+
+std::optional<InputBinding> bindingFromJson(const nlohmann::json& entry) {
+    const bool scaled = entry.is_object() && entry.contains("bind");
+    const nlohmann::json& named = scaled ? entry["bind"] : entry;
+    std::optional<InputBinding> binding =
+        named.is_string() ? bindingNamed(named.get<std::string>()) : std::nullopt;
+    if (!binding || !scaled) return binding;
+    const nlohmann::json scale = entry.value("scale", nlohmann::json(1.0f));
+    if (!fitsIn<float>(scale)) return std::nullopt;
+    binding->scale = scale.get<float>();
+    return binding;
+}
+
+std::optional<InputAction> actionFromJson(const std::string& name, const nlohmann::json& list) {
+    if (!list.is_array()) return std::nullopt;
+    InputAction action{name, {}};
+    for (const nlohmann::json& entry : list) {
+        if (const std::optional<InputBinding> binding = bindingFromJson(entry)) action.bindings.push_back(*binding);
+    }
+    if (!list.empty() && action.bindings.empty()) return std::nullopt;
+    return action;
+}
+
+void warnUnread(const std::string& name, const nlohmann::json& list) {
+    if (list.is_array()) {
+        for (const nlohmann::json& entry : list) {
+            if (bindingFromJson(entry)) continue;
             LOG_WARNING(
                 "Action '%s' binds %s, which is no key or button; skipped",
-                it.key().c_str(),
-                held.c_str()
+                name.c_str(),
+                entry.dump().c_str()
             );
         }
-        if (!list.is_array() || (!list.empty() && action.bindings.empty())) {
-            LOG_WARNING("Action '%s' has no binding that can be read; left out", it.key().c_str());
-            continue;
-        }
-        actions.push_back(std::move(action));
+    }
+    if (actionFromJson(name, list)) return;
+    LOG_WARNING("Action '%s' has no binding that can be read; left out", name.c_str());
+}
+
+} // namespace
+
+std::vector<InputAction> actionsFromJson(const nlohmann::json& doc) {
+    if (doc.is_object()) {
+        for (const auto& [name, list] : doc.items()) warnUnread(name, list);
+    }
+    return readableActions(doc);
+}
+
+std::vector<InputAction> readableActions(const nlohmann::json& doc) {
+    std::vector<InputAction> actions;
+    if (!doc.is_object()) return actions;
+    for (const auto& [name, list] : doc.items()) {
+        if (std::optional<InputAction> action = actionFromJson(name, list)) actions.push_back(std::move(*action));
     }
     return actions;
 }

@@ -11,12 +11,10 @@
 
 namespace Vkm::Engine {
 
-class CostFit;
-
 /**
  * @brief Runs the work no frame waits on under one budget a frame, which every lane run that frame shares.
  *
- * In play the work takes PLAY_SHARE of the refresh of the CPU, and as much of the GPU. Under the loading cover or the splash it runs until COVER_SHARE of the refresh after the frame began. Each meter's costs are learned from what its pieces took, and each piece takes what fits the time left (docs/core/work-ahead-of-need.md, "A job's turn", has the rules where the fits cannot size a piece).
+ * In play the work takes PLAY_SHARE of a frame of the CPU, and as much of the GPU. Under the loading cover or the splash it runs until COVER_SHARE of the refresh after the frame began. Each meter's costs are learned from what its pieces took, and each piece takes what fits the time left (docs/core/work-ahead-of-need.md, "A job's turn").
  */
 class FrameWork {
     public:
@@ -25,7 +23,7 @@ class FrameWork {
         using Now = TimePoint (*)();
 
         static constexpr float    DEFAULT_REFRESH = 1.0f / 60.0f;  ///< Seconds; the refresh taken where the display names none, a 60 Hz display's.
-        static constexpr float    PLAY_SHARE      = 1.0f / 16.0f;  ///< What the work may take of a frame in play, of the CPU and of the GPU each, as a share of the refresh.
+        static constexpr float    PLAY_SHARE      = 1.0f / 16.0f;  ///< What the work may take of a frame in play, of the CPU and of the GPU each, as a share of how long one lasts.
         static constexpr float    COVER_SHARE     = 3.0f / 4.0f;   ///< When a covered frame's work ends, as a share of the refresh after the frame began. The rest is for the cover's draw and the present.
         static constexpr uint32_t PROGRESS_FRAMES = 4;             ///< Frames a meter's pieces may be refused before one runs whatever it costs.
         static constexpr size_t   METERS          = 16;            ///< The most meters a job has.
@@ -34,7 +32,7 @@ class FrameWork {
         /// What a job did in a turn: the CPU's time measured, the GPU's as charged.
         struct Spend {
             double   cpu        = 0.0;  ///< Seconds.
-            double   gpuCharged = 0.0;  ///< Seconds: an estimate, what its fits charged (CostFit::charge()).
+            double   gpuCharged = 0.0;  ///< Seconds: an estimate from what its pieces took before.
             uint64_t units      = 0;    ///< Of all its meters together.
         };
 
@@ -58,11 +56,13 @@ class FrameWork {
         /**
          * @brief Begin a frame's budget, once a frame before any lane runs: a frame that is never begun leaves the last one's budget spent.
          *
-         * @param began          When the frame began (Clock::frameBegan()).
-         * @param refreshSeconds The display's refresh interval; 0 takes DEFAULT_REFRESH.
-         * @param covered        Whether the loading cover or the splash hides the whole frame (SceneChange::covered()).
+         * Begun again in the same frame, the lanes still to run get a budget of their own. Do so only while rests() is true, or the work that a lane had before is forgotten.
+         *
+         * @param began        When the frame began (Clock::frameBegan()).
+         * @param frameSeconds How long a frame lasts: the display's refresh, or in play the last frame where that was shorter; 0 takes DEFAULT_REFRESH.
+         * @param covered      Whether the loading cover or the splash hides the whole frame (SceneChange::covered()).
          */
-        void beginFrame(TimePoint began, float refreshSeconds, bool covered);
+        void beginFrame(TimePoint began, float frameSeconds, bool covered);
 
         /// Run @p lane's jobs against what is left of the frame's budget.
         void run(FrameLane& lane);
@@ -134,24 +134,14 @@ class FrameWork {
          */
         uint64_t allowance(const FrameLane::Meter& meter, const FrameJob::Piece& piece) const;
 
-        /**
-         * @brief The units a piece may take of @p left seconds by @p fit.
-         *
-         * A piece takes the units whose cost and doubt @p left holds past its cost besides them, kept near the newest measure's size while the fit cannot tell the costs apart. One that @p must run takes units for more time: under the cover, for its cost besides its units; in play, for all of @p left where that cost passes it.
-         *
-         * @param must Whether the piece runs whatever it costs: the first piece of this budget, or its meter waited PROGRESS_FRAMES frames.
-         * @return 0 when it may not run, else @p least at the fewest.
-         */
-        uint64_t fitting(double left, const CostFit& fit, uint64_t least, bool must) const;
-
         /// @p name's report, made at its first turn.
         Report& reportOf(const char* name);
 
     private:
         Now       m_now;
         TimePoint m_until;             ///< A covered frame's end; the end of time in play.
-        double    m_play     = 0.0;    ///< PLAY_SHARE of the refresh, in seconds: the CPU's budget in play, and its least under the cover.
-        double    m_share    = 0.0;    ///< The frame's share of the refresh, in seconds: the GPU's budget.
+        double    m_play     = 0.0;    ///< PLAY_SHARE of the frame, in seconds: the CPU's budget in play, and its least under the cover.
+        double    m_share    = 0.0;    ///< The work's share of the frame, in seconds: the GPU's budget.
         uint64_t  m_frame    = 0;      ///< The frame's number; a lane may run many times in a frame.
         uint64_t  m_wanted   = 0;      ///< The last frame in which a job had a piece to run.
         double    m_cpuSpent = 0.0;

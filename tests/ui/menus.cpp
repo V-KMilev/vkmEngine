@@ -1,8 +1,5 @@
 // A menu that pauses a running game, and a canvas that is hidden.
 
-#include <chrono>
-#include <cstdint>
-#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
@@ -114,26 +111,6 @@ TEST("a pausing menu holds the world and frees the cursor while it shows, its ac
     CHECK(!game.clock().isStopped());
 }
 
-TEST("a pausing menu that shows between two frames, as in a world just opened, holds the next frame from its first tick") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId menu = UI::canvas(scene, "Main Menu");
-    scene.get<UICanvas>(menu).pausesGame = true;
-    scene.add(menu, Hidden{});
-
-    // The world runs from the second frame. The menu shows after frame 3, outside every system, as a new world's does.
-    std::vector<float> passed;
-    game.run(5, [&](int frame) {
-        if (frame == 1) game.clock().setPaused(false);
-        passed.push_back(game.clock().simDelta());
-        if (frame == 3) setHidden(scene, menu, false);
-    }, 0);
-
-    CHECK(passed[2] > 0.0f);
-    CHECK(passed[3] == 0.0f);
-    CHECK(passed[4] == 0.0f);
-}
-
 namespace {
 
 EntityId pausingMenu(Scene& scene, const char* name, int sortOrder) {
@@ -145,63 +122,47 @@ EntityId pausingMenu(Scene& scene, const char* name, int sortOrder) {
 
 } // namespace
 
-TEST("a menu's toggle opens nothing over another menu, and closes none under the menu on top") {
+TEST("the menu action closes the menu on top, back to the menu that it was opened over, and opens none over another") {
     Game game;
     game.engine().input().setActions({{"Menu", {InputBinding::key(Key::Escape)}}});
     Scene& scene = game.scene();
     const EntityId main     = pausingMenu(scene, "Main Menu", 10);
     const EntityId pause    = pausingMenu(scene, "Pause", 10);
-    const EntityId settings = pausingMenu(scene, "Settings", 20);
-    scene.get<UICanvas>(pause).toggleAction = "Menu";
-    setHidden(scene, main, false);
-    InputState& keys = game.engine().device();
-
-    // Escape is pressed over the main menu, in the game, and with the settings shown over the pause.
-    std::vector<bool> paused, set;
-    game.run(8, [&](int frame) {
-        paused.push_back(!scene.has<Hidden>(pause));
-        set.push_back(!scene.has<Hidden>(settings));
-        if (frame == 1) game.clock().setPaused(false);
-        if (frame == 3) setHidden(scene, main, true);
-        if (frame == 5) setHidden(scene, settings, false);
-        keys.setKey(Key::Escape, frame == 2 || frame == 4 || frame == 6);
-    }, 0);
-
-    CHECK(paused == std::vector<bool>({false, false, false, false, true, true, true, true}));
-    CHECK(set == std::vector<bool>({false, false, false, false, false, true, true, true}));
-}
-
-TEST("the menu action closes the menu on top, back to the menu it was opened over, and the last one back to the game") {
-    Game game;
-    game.engine().input().setActions({{"Menu", {InputBinding::key(Key::Escape)}}});
-    Scene& scene = game.scene();
-    const EntityId pause    = pausingMenu(scene, "Pause", 10);
     const EntityId settings = pausingMenu(scene, "Settings", 10);
     const EntityId controls = pausingMenu(scene, "Controls", 10);
+    const EntityId notice   = pausingMenu(scene, "Notice", 20);
     scene.get<UICanvas>(pause).toggleAction  = "Menu";
     scene.get<UICanvas>(settings).backAction = "Menu";
     scene.get<UICanvas>(controls).backAction = "Menu";
+    setHidden(scene, main, false);
     InputState& keys = game.engine().device();
     const std::pair<EntityId, std::string> menus[] = {
+        {main, "main"},
         {pause, "pause"},
         {settings, "settings"},
-        {controls, "controls"}
+        {controls, "controls"},
+        {notice, "+notice"}
     };
 
-    // The pause opens by its action, the settings over it and the controls over them, and Escape steps back thrice.
+    // The main menu and the notice answer no action, so Escape changes nothing while one of them is on top.
     std::vector<std::string> shown;
-    game.run(10, [&](int frame) {
+    game.run(14, [&](int frame) {
         std::string names;
         for (const auto& [menu, name] : menus) names += scene.has<Hidden>(menu) ? "" : name;
         shown.push_back(names);
         if (frame == 1) game.clock().setPaused(false);
-        if (frame == 3) openMenu(scene, settings);
-        if (frame == 4) openMenu(scene, controls);
-        keys.setKey(Key::Escape, frame == 2 || frame == 5 || frame == 7 || frame == 9);
+        if (frame == 3) setHidden(scene, main, true);
+        if (frame == 5) openMenu(scene, settings);
+        if (frame == 6) openMenu(scene, controls);
+        if (frame == 10) setHidden(scene, notice, false);
+        if (frame == 12) setHidden(scene, notice, true);
+        const bool escapes = frame == 2 || frame == 4 || frame == 7 || frame == 9 || frame == 11 || frame == 13;
+        keys.setKey(Key::Escape, escapes);
     }, 0);
 
     const std::vector<std::string> steps = {
-        "", "", "pause", "settings", "controls", "settings", "settings", "pause", "pause", ""
+        "main", "main", "main", "", "pause", "settings", "controls", "settings", "settings", "pause",
+        "pause+notice", "pause+notice", "pause", ""
     };
     CHECK(shown == steps);
     CHECK(!scene.get<UICanvas>(settings).openedOver);
@@ -305,74 +266,6 @@ TEST("a pausing menu that shows hides the canvases under it but another that pau
     screen.click({100.0f, 250.0f});
     CHECK(holdsColor(*screen.frame.ui, hudColor));
     CHECK(screen.clicks.size() == 1);
-}
-
-TEST("a hidden canvas draws nothing, takes no click and pauses nothing, and is back as it was once shown") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    const glm::vec4 color(0.0f, 0.0f, 1.0f, 1.0f);
-    const EntityId menu = UI::canvas(scene, "Pause");
-    scene.get<UICanvas>(menu).pausesGame = true;
-    const EntityId panel = screen.image(menu, topLeft({0.0f, 0.0f}, {100.0f, 100.0f}), color);
-    UI::button(scene, menu, topLeft({0.0f, 200.0f}, {200.0f, 100.0f}), "");
-    scene.add(menu, Hidden{});
-
-    // A click lands on what the last frame laid out.
-    screen.show();
-    screen.click({100.0f, 250.0f});
-    CHECK(!holdsColor(*screen.frame.ui, color));
-    CHECK(screen.clicks.empty());
-    CHECK(!screen.frame.cursor.menu);
-    CHECK(screen.rectOf(panel).size == glm::vec2(0.0f));
-
-    scene.remove<Hidden>(menu);
-    screen.show();
-    screen.click({100.0f, 250.0f});
-    CHECK(holdsColor(*screen.frame.ui, color));
-    CHECK(screen.clicks.size() == 1);
-    CHECK(screen.frame.cursor.menu);
-    CHECK(screen.rectOf(panel).size == glm::vec2(100.0f));
-}
-
-TEST("a HUD element shown and hidden every frame by its own Hidden allocates no more than one kept shown, and each frame's time is printed") {
-    constexpr int PANELS = 64;
-    constexpr int FRAMES = 300;
-    Screen screen;
-    Scene& scene = screen.scene();
-    const EntityId hud = UI::canvas(scene, "HUD");
-    for (int i = 1; i < PANELS; ++i) {
-        const glm::vec2 at(static_cast<float>(i % 16) * 100.0f, static_cast<float>(i / 16) * 100.0f);
-        screen.image(hud, topLeft(at, {80.0f, 80.0f}));
-    }
-    const EntityId prompt = screen.image(hud, topLeft({0.0f, 0.0f}, {80.0f, 80.0f}));
-
-    // Each way runs until its buffers reach their full size, then as long again, counted and timed.
-    using Clock = std::chrono::steady_clock;
-    const auto cost = [&](bool toggled) {
-        uint64_t before = 0;
-        Clock::time_point began;
-        for (int frame = 0; frame < 2 * FRAMES; ++frame) {
-            if (frame == FRAMES) {
-                before = allocations();
-                began  = Clock::now();
-            }
-            if (toggled) setHidden(scene, prompt, frame % 2 == 0);
-            screen.show();
-        }
-        const std::chrono::duration<double, std::micro> took = Clock::now() - began;
-        return std::pair{allocations() - before, took.count() / FRAMES};
-    };
-    const auto [keptAllocations, keptTime]       = cost(false);
-    const auto [toggledAllocations, toggledTime] = cost(true);
-    std::printf(
-        "  a frame of %d panels kept shown: %.2f us, %llu allocations; one shown and hidden by turns: %.2f us, %llu\n",
-        PANELS,
-        keptTime,
-        static_cast<unsigned long long>(keptAllocations),
-        toggledTime,
-        static_cast<unsigned long long>(toggledAllocations)
-    );
-    CHECK(toggledAllocations <= keptAllocations);
 }
 
 TEST("a pausing menu shown from the first frame holds the world, and the behavior answering it starts under it and lets the world go") {

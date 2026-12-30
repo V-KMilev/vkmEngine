@@ -46,9 +46,10 @@ struct NewProject {
 
 /// Asks BuildController to run `vkm`.
 struct VkmRun {
-    std::vector<std::string> words;  ///< What follows `vkm` on its command line.
-    std::string              opens;  ///< A project to open once the run succeeds, or empty.
-    std::string              done;   ///< What a toast says once the run succeeds, before the run's own answer. Empty for no toast.
+    std::vector<std::string> words;          ///< What follows `vkm` on its command line.
+    std::string              opens;          ///< A project to open once the run succeeds, or empty.
+    std::string              done;           ///< What a toast says once the run succeeds, before the run's own answer. Empty for no toast.
+    bool                     quiet = false;  ///< Whether the Console stays behind and a failure goes by itself, as when an agent asked for the run and the person is at something else.
 };
 
 /// Asks for UpdateProjectDialog, for a project of another engine release.

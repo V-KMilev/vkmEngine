@@ -1,25 +1,29 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/container/storage_index.h"
+#include "resource/asset/animation_clip_asset.h"
 #include "resource/asset/material_asset.h"
 #include "resource/asset/mesh_asset.h"
+#include "resource/asset/skeleton_asset.h"
 #include "resource/asset/terrain_asset.h"
 #include "resource/asset_type.h"
 #include "system/render/editor_render_hooks.h"
 
 namespace Vkm::Engine {
 
-struct AnimationClipAsset;
 struct AudioClipAsset;
+class EditorCook;
 class PoseBuffer;
 struct PoseSample;
 class PreviewCache;
 class ResourceManager;
-struct SkeletonAsset;
 
 /**
  * @brief The picture of a loaded asset, for a tile, a picker or a slot.
@@ -68,21 +72,30 @@ GpuTextureId playingPicture(
 );
 
 /**
+ * @brief The material that a mesh's model gives it, loaded when it is not yet.
+ *
+ * One whose file has changed waits for the cook, because a load would cook it in this frame.
+ *
+ * @param resources Takes the material.
+ * @param name      MeshAsset::material.
+ * @return Null when @p name is empty, and when the material does not load.
+ */
+MaterialHandle ownMaterial(ResourceManager& resources, const std::string& name);
+
+/**
  * @brief The meshes rigged to @p rig, posed by @p sample.
  *
- * @param resources Holds the meshes and their materials.
+ * @param resources Holds the meshes.
  * @param rig       It must pass findSkeletonFault.
  * @param sample    A clip that fits @p rig, and the time in it. Null gives the bind pose.
  * @param pose      A buffer for the pose.
- * @param clay      For a mesh whose own material is not loaded.
- * @return A draw for each mesh. Empty when no mesh is rigged to @p rig.
+ * @return A draw for each mesh, without a material. Empty when no mesh is rigged to @p rig.
  */
 std::vector<PreviewDraw> posedFigure(
     const ResourceManager& resources,
     const SkeletonAsset& rig,
     const PoseSample& sample,
-    PoseBuffer& pose,
-    MaterialHandle clay
+    PoseBuffer& pose
 );
 
 /**
@@ -117,21 +130,44 @@ std::vector<PreviewDraw> terrainGround(ResourceManager& resources, TerrainHandle
  */
 std::vector<uint8_t> soundPicture(const AudioClipAsset& clip, uint32_t side);
 
-/**
- * @brief The meshes of the prefab at @p path, each where the prefab places it.
- *
- * @param resources Where the prefab's assets are loaded.
- * @param path      The prefab file, relative to the project's root.
- * @return A draw for each visible entity with a mesh and a material. Empty when the prefab cannot be read.
- */
-std::vector<PreviewDraw> prefabFigure(ResourceManager& resources, const std::string& path);
+/// What the picture of a prefab draws, and what its rigs were posed from, each with its Resource::version then.
+struct PrefabFigure {
+    std::vector<PreviewDraw> draws = {};  ///< One for each visible entity with a mesh and a material.
+
+    std::vector<std::pair<SkeletonHandle, uint64_t>>      skeletons = {};
+    std::vector<std::pair<AnimationClipHandle, uint64_t>> clips     = {};
+
+    bool built = false;  ///< False until refreshFigure() has built it.
+
+    std::optional<std::weak_ptr<void>> cook = {};  ///< The job that cooks what the prefab names, alive until it has ended. None when the cook was not asked.
+};
 
 /**
- * @brief Whether every mesh and material that @p figure draws is still in @p resources.
+ * @brief The meshes of the prefab at @p path as it stands in a scene before Play (poseAtRest), one with a rig turned to show its front.
  *
- * If not, build it again (prefabFigure).
+ * @param resources Where the prefab's assets are loaded. One that is not cooked is cooked in this call.
+ * @param path      The prefab file, relative to the project's root.
+ * @return The figure. Empty when the prefab cannot be read.
  */
-bool figureStands(const ResourceManager& resources, const std::vector<PreviewDraw>& figure);
+PrefabFigure prefabFigure(ResourceManager& resources, const std::string& path);
+
+/**
+ * @brief Build @p figure unless it stands: all that it draws is loaded, and the skeletons and clips that it was posed from are as they were.
+ *
+ * What the prefab names and is not cooked goes to the cook first, so that no frame waits for it. A later call then builds the figure.
+ *
+ * @param figure    The caller keeps it from one call to the next. A new one for a prefab whose file has changed.
+ * @param cook      The project's cook.
+ * @param resources Where the prefab's assets are loaded.
+ * @param path      The prefab file, relative to the project's root.
+ * @return Whether this call built it or asked the cook.
+ */
+bool refreshFigure(
+    PrefabFigure& figure,
+    EditorCook& cook,
+    ResourceManager& resources,
+    const std::string& path
+);
 
 /**
  * @brief The picture of the prefab at @p path.
@@ -139,14 +175,14 @@ bool figureStands(const ResourceManager& resources, const std::vector<PreviewDra
  * @param previews  Holds the picture, under PreviewCache::prefabKey.
  * @param resources Holds what the figure draws.
  * @param path      The prefab file, relative to the project's root.
- * @param figure    What prefabFigure() returned.
+ * @param figure    From refreshFigure(). While it does not stand, the picture stays as it is.
  * @return The picture, or 0 while there is none yet.
  */
 GpuTextureId prefabPicture(
     PreviewCache& previews,
     ResourceManager& resources,
     const std::string& path,
-    const std::vector<PreviewDraw>& figure
+    const PrefabFigure& figure
 );
 
 } // namespace Vkm::Engine

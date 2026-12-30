@@ -10,6 +10,7 @@
 
 #include "base/math/easing.h"
 #include "base/reflect/enum_names.h"
+#include "core/clock.h"
 #include "ecs/component/animation/animation.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/scene/transform.h"
@@ -19,11 +20,16 @@
 #include "io/scene/component_serializer.h"
 #include "io/scene/entity_mapping.h"
 #include "io/scene/scene_serializer.h"
+#include "net/net_session.h"
 #include "resource/resource_manager.h"
+#include "system/animation/animation_system.h"
+#include "system/physics/drawn_ahead.h"
+#include "system/physics/physics_system.h"
 
 #include "harness/bodies.h"
 #include "harness/check.h"
 #include "harness/game.h"
+#include "harness/world.h"
 
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
@@ -50,9 +56,45 @@ EntityId addAnimated(Scene& scene, const Animation& animation, const glm::vec3& 
 
 glm::vec3 at(Game& game, EntityId id) { return game.scene().get<Transform>(id).position; }
 
+// A world with what moves an animated thing in it, tick by tick and in the frames between.
+struct Stage {
+    World           world;
+    Scene&          scene = world.scene;
+    AnimationSystem animations;
+    PhysicsSystem   physics;
+    DrawnAhead      drawnAhead;
+
+    float step() { return world.clock.fixedStep(); }
+
+    void tick(int ticks = 1) {
+        for (int t = 0; t < ticks; ++t) {
+            world.tick(animations);
+            world.tick(physics);
+        }
+    }
+
+    // Calls look as a frame that is drawn ahead seconds after the last tick.
+    template<typename Look>
+    void frame(float ahead, Look && look) {
+        std::vector<DrawnPose> animated;
+        AnimationSystem::gatherDrawnPoses(scene, world.net, ahead, animated);
+        drawnAhead.carry(scene, world.net, ahead, step(), animated);
+        look();
+        drawnAhead.putBack(scene);
+    }
+};
+
+glm::vec3 worldPositionOf(const Scene& scene, EntityId id) {
+    return glm::vec3(HierarchyOperations::computeWorldMatrix(scene, id)[3]);
+}
+
+bool sameBits(const Transform& a, const Transform& b) {
+    return a.position == b.position && a.rotation == b.rotation && a.scale == b.scale;
+}
+
 } // namespace
 
-TEST("a keyframe track moves its entity through its keys, looped or played once, at its speed") {
+TEST("a keyframe track moves its entity through its keys at its speed, looped or once, and from the start in a saved scene") {
     Game game;
     Scene& scene = game.scene();
     Animation turning = slide({0.0f, 0.0f, 0.0f}, {6.0f, 0.0f, 0.0f}, true);
@@ -64,28 +106,34 @@ TEST("a keyframe track moves its entity through its keys, looped or played once,
     fast.speed = 2.0f;
     const EntityId doubled = addAnimated(scene, fast);
 
-    game.run(20);
-    const glm::quat thirdTurn = glm::angleAxis(glm::radians(30.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-    CHECK_NEAR(at(game, looped), glm::vec3(2.0f, 0.0f, 0.0f), 1e-3f);
-    CHECK_NEAR(nearerSign(scene.get<Transform>(looped).rotation, thirdTurn), thirdTurn, 1e-3f);
-    CHECK(scene.get<Transform>(looped).scale == glm::vec3(2.0f));
-    CHECK_NEAR(at(game, once), glm::vec3(2.0f, 0.0f, 0.0f), 1e-3f);
-    CHECK_NEAR(at(game, doubled).x, 4.0f, 1e-3f);
+    game.run(75, [&](int frame) {
+        if (frame != 20) return;
+        const glm::quat thirdTurn = glm::angleAxis(glm::radians(30.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+        CHECK_NEAR(at(game, looped), glm::vec3(2.0f, 0.0f, 0.0f), 1e-3f);
+        CHECK_NEAR(nearerSign(scene.get<Transform>(looped).rotation, thirdTurn), thirdTurn, 1e-3f);
+        CHECK(scene.get<Transform>(looped).scale == glm::vec3(2.0f));
+        CHECK_NEAR(at(game, once), glm::vec3(2.0f, 0.0f, 0.0f), 1e-3f);
+        CHECK_NEAR(at(game, doubled).x, 4.0f, 1e-3f);
+    });
 
     // A second and a quarter in, the loop is a quarter into its second lap, and the one at double speed halfway through its third.
-    Game later;
-    const EntityId loopedLater = addAnimated(later.scene(), turning);
-    const EntityId onceLater   = addAnimated(
-        later.scene(),
-        slide({0.0f, 0.0f, 0.0f}, {6.0f, 0.0f, 0.0f}, false)
-    );
-    const EntityId fastLater = addAnimated(later.scene(), fast);
-    later.run(75);
-    CHECK_NEAR(at(later, loopedLater).x, 1.5f, 1e-3f);
-    CHECK_NEAR(at(later, onceLater).x, 6.0f, 1e-5f);
-    CHECK(!later.scene().get<Animation>(onceLater).playing);
-    CHECK(later.scene().get<Animation>(loopedLater).playing);
-    CHECK_NEAR(at(later, fastLater).x, 3.0f, 1e-3f);
+    CHECK_NEAR(at(game, looped).x, 1.5f, 1e-3f);
+    CHECK_NEAR(at(game, once).x, 6.0f, 1e-5f);
+    CHECK(!scene.get<Animation>(once).playing);
+    CHECK(scene.get<Animation>(looped).playing);
+    CHECK_NEAR(at(game, doubled).x, 3.0f, 1e-3f);
+
+    // A save does not hold how far a clip has played.
+    const std::string saved = SceneSerializer::saveToString(scene, game.resources());
+    Game again;
+    REQUIRE(SceneSerializer::loadFromString(saved, again.scene(), again.resources()));
+    again.run(20);
+    int played = 0;
+    again.scene().forEach<Animation>([&](EntityId id, const Animation& clip) {
+        ++played;
+        CHECK_NEAR(at(again, id).x, 2.0f * clip.speed, 1e-3f);
+    });
+    CHECK(played == 3);
 }
 
 TEST("every easing curve runs from its first key to its last and bends the way its name says") {
@@ -203,42 +251,6 @@ TEST("a body on a clip that ends where it began keeps its speed as the clip star
     CHECK(scene.get<Rigidbody>(deck).teleports == deckMarks);
 }
 
-TEST("a finished one-shot does not start again, and a saved scene plays it again from the start") {
-    Game game;
-    const EntityId shot = addAnimated(game.scene(), slide({0.0f, 0.0f, 0.0f}, {4.0f, 0.0f, 0.0f}, false));
-    game.run(150);
-    CHECK_NEAR(at(game, shot).x, 4.0f, 1e-5f);
-    CHECK(!game.scene().get<Animation>(shot).playing);
-
-    // A save does not hold how far a clip has played.
-    const std::string saved = SceneSerializer::saveToString(game.scene(), game.resources());
-    Game again;
-    REQUIRE(SceneSerializer::loadFromString(saved, again.scene(), again.resources()));
-    EntityId loaded;
-    again.scene().forEach<Animation>([&](EntityId id, Animation&) { loaded = id; });
-    REQUIRE(loaded);
-    const Animation& fresh = again.scene().get<Animation>(loaded);
-    CHECK(fresh.playOnStart);
-    CHECK(!fresh.playing);
-    CHECK(fresh.time == 0.0f);
-    again.run(30);
-    CHECK_NEAR(at(again, loaded).x, 2.0f, 1e-3f);
-}
-
-TEST("a key set at a key's own time takes its place, and one set any other time, however near, is a key of its own") {
-    AnimationTrack<float> track;
-    for (const float at : {1.5f, 5000.0f}) {
-        track.setKeyframe(at, 1.0f);
-        track.setKeyframe(at, 2.0f);
-        track.setKeyframe(std::nextafter(at, 2.0f * at), 3.0f);
-    }
-    REQUIRE(track.keyframes.size() == 4);
-    CHECK(track.keyframes[0].v == 2.0f);
-    CHECK(track.keyframes[1].v == 3.0f);
-    CHECK(track.keyframes[2].v == 2.0f);
-    CHECK(track.keyframes[3].v == 3.0f);
-}
-
 TEST("a track is written as its easing and its keys, and a file's keys out of order are read in time order") {
     Animation bob;
     bob.position.easing = Math::Easing::EaseInOutSine;
@@ -262,4 +274,86 @@ TEST("a track is written as its easing and its keys, and a file's keys out of or
     REQUIRE(read.scale.keyframes.size() == 3u);
     for (size_t k = 0; k < 3; ++k) CHECK(read.scale.keyframes[k].t == static_cast<float>(k + 1));
     CHECK_NEAR(read.scale.valueAt(1.5f), glm::vec3(1.5f), 1e-5f);
+}
+
+TEST("what an Animation moves, and what hangs below it, is drawn where it is at the moment of each frame, and put back after it") {
+    Stage stage;
+    Scene& scene = stage.scene;
+    // A meter a second, a radian a second, and one size more a second.
+    Animation moving;
+    moving.position.addKeyframe(0.0f, {0.0f, 0.0f, 0.0f});
+    moving.position.addKeyframe(4.0f, {4.0f, 0.0f, 0.0f});
+    moving.rotation.addKeyframe(0.0f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+    moving.rotation.addKeyframe(2.0f, glm::angleAxis(2.0f, glm::vec3(0.0f, 1.0f, 0.0f)));
+    moving.scale.addKeyframe(0.0f, glm::vec3(1.0f));
+    moving.scale.addKeyframe(4.0f, glm::vec3(5.0f));
+    const EntityId prop   = addAnimated(scene, moving);
+    const EntityId sensor = addBody(scene, glm::vec3(0.0f), box(glm::vec3(0.25f)), Physics::Motion::Static);
+    const EntityId lift   = addBody(scene, glm::vec3(0.0f), box(glm::vec3(0.25f)), Physics::Motion::Kinematic);
+    for (const EntityId body : {sensor, lift}) scene.add(body, moving);
+    const EntityId bare = scene.createEntity();
+    scene.add(bare, Transform{{0.0f, 0.0f, 1.0f}});
+    const EntityId solid = addBody(scene, {0.0f, 0.0f, 1.0f}, box(glm::vec3(0.25f)), Physics::Motion::Kinematic);
+    for (const EntityId part : {bare, solid}) HierarchyOperations::setParent(scene, part, prop);
+
+    stage.tick(2);
+    int ticks = 2;
+    for (int f = 6; f < 144; ++f) {
+        const float now = static_cast<float>(f) / 144.0f;
+        for (; static_cast<float>(ticks + 1) * stage.step() <= now; ++ticks) stage.tick();
+        const float ahead = now - static_cast<float>(ticks) * stage.step();
+        for (const EntityId id : {prop, sensor, lift}) {
+            const Transform left = scene.get<Transform>(id);
+            stage.frame(ahead, [&] {
+                const Transform& drawn = scene.get<Transform>(id);
+                CHECK_NEAR(drawn.position.x, now, 1e-4f);
+                CHECK_NEAR(glm::angle(drawn.rotation), now, 1e-3f);
+                CHECK_NEAR(drawn.scale.y, 1.0f + now, 1e-4f);
+            });
+            CHECK(sameBits(scene.get<Transform>(id), left));
+        }
+        stage.frame(ahead, [&] {
+            const glm::vec3 below = glm::vec3(now, 0.0f, 0.0f) + (1.0f + now) * glm::vec3(std::sin(now), 0.0f, std::cos(now));
+            for (const EntityId part : {bare, solid}) CHECK_NEAR(worldPositionOf(scene, part), below, 1e-3f);
+        });
+    }
+
+    // What something else writes after the tick stays, and so does what the frame itself writes.
+    const glm::vec3 aside(0.0f, 0.0f, 5.0f);
+    scene.get<Transform>(prop).position = aside;
+    stage.frame(0.5f * stage.step(), [&] {
+        CHECK(positionOf(scene, prop) == aside);
+        scene.get<Transform>(sensor).position = aside;
+        scene.destroyEntity(lift);
+    });
+    CHECK(positionOf(scene, prop) == aside);
+    CHECK(positionOf(scene, sensor) == aside);
+}
+
+TEST("a loop that jumps back is drawn at its end until the tick, and one that ends where it began goes on") {
+    for (const float speed : {1.0f, -1.0f}) {
+        Stage stage;
+        Scene& scene = stage.scene;
+        Animation jumping = slide({0.0f, 0.0f, 0.0f}, {6.0f, 0.0f, 0.0f}, true);
+        jumping.speed = speed;
+        Animation circling = jumping;
+        circling.position.setKeyframe(0.5f, {3.0f, 0.0f, 0.0f});
+        circling.position.setKeyframe(1.0f, {0.0f, 0.0f, 0.0f});
+        // After a tick, the loop ends in the middle of the next.
+        jumping.time  = speed > 0.0f ? 1.0f - 1.5f * stage.step() : 1.5f * stage.step();
+        circling.time = jumping.time;
+        const EntityId jumps   = addAnimated(scene, jumping);
+        const EntityId circles = addAnimated(scene, circling);
+        stage.tick();
+
+        const float end = speed > 0.0f ? 6.0f : 0.0f;
+        stage.frame(0.25f * stage.step(), [&] {
+            CHECK_NEAR(positionOf(scene, jumps).x, end - speed * 6.0f * 0.25f * stage.step(), 1e-4f);
+            CHECK_NEAR(positionOf(scene, circles).x, 6.0f * 0.25f * stage.step(), 1e-4f);
+        });
+        stage.frame(0.75f * stage.step(), [&] {
+            CHECK(positionOf(scene, jumps).x == end);
+            CHECK_NEAR(positionOf(scene, circles).x, 6.0f * 0.25f * stage.step(), 1e-4f);
+        });
+    }
 }

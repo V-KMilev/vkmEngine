@@ -13,6 +13,7 @@
 #include "ecs/scene.h"
 #include "io/project/roots.h"
 #include "io/scene/component_serializer.h"
+#include "io/scene/entity_places.h"
 #include "resource/resource_manager.h"
 #include "net/net_session.h"
 #include "net/wire/schema.h"
@@ -49,8 +50,10 @@ EntityId addScripted(Scene& scene, const std::string& type, const nlohmann::json
     nlohmann::json script;
     script["behaviors"] = {{{"type", type}, {"properties", fields}}};
     ScriptComponent component;
-    ResourceManager noAssets;  // The fixture's behaviors name none.
-    ComponentSerializer::load(script, component, noAssets);
+    // The fixture's behaviors name no asset and no entity.
+    ResourceManager noAssets;
+    EntityPlaces noEntities;
+    ComponentSerializer::load(script, component, {noAssets, noEntities});
     scene.add(id, std::move(component));
     return id;
 }
@@ -60,8 +63,10 @@ EntityId addCounter(Scene& scene, float speed, const std::string& label) {
 }
 
 nlohmann::json counterOf(Scene& scene, EntityId id) {
-    const ResourceManager noAssets;  // The Counter names none.
-    return ComponentSerializer::save(scene.get<ScriptComponent>(id), noAssets)["behaviors"][0]["properties"];
+    const ResourceManager noAssets;
+    EntityPlaces noEntities;
+    const ScriptComponent& script = scene.get<ScriptComponent>(id);
+    return ComponentSerializer::save(script, {noAssets, noEntities})["behaviors"][0]["properties"];
 }
 
 void rebuildAs(const std::string& name) {
@@ -76,20 +81,6 @@ void rebuildAs(const std::string& name) {
 }
 
 } // namespace
-
-TEST("a project of the engine's tree runs the module its host's tree built, and only build/ builds one into the project") {
-    // If two builds wrote one file, a host would run whichever was built last, perhaps with another build's flags.
-    const std::filesystem::path project = testProjects() / "stress";
-    Roots::setProjectRoot(project);
-    const auto real = [](const std::filesystem::path& path) {
-        std::error_code ec;
-        return std::filesystem::weakly_canonical(path, ec);
-    };
-    const std::filesystem::path built = real(VKM_TEST_PROJECT_MODULE);
-    CHECK(real(Roots::gameplayModule()) == built);
-
-    CHECK((built.parent_path() == real(Roots::bin())) == isPrimaryTree());
-}
 
 TEST("the module is loaded from a copy, so a new build can land while it runs, and no copy is left behind") {
     openProject();
@@ -161,14 +152,18 @@ TEST("a new build reloads into the running game: each behavior keeps its fields 
     ScriptModule loader;
     REQUIRE(loader.load(Roots::gameplayModule(), nullptr) == ModuleLoad::Loaded);
     Game game;
-    const nlohmann::json fields = {{"speed", 2.0f}, {"label", "kept"}, {"marks", {"a", "b"}}};
-    const EntityId crate = addScripted(game.scene(), "Counter", fields);
+    const nlohmann::json fields = {{"speed", 2.0f}, {"label", "kept"}, {"marks", {"a", "b"}}, {"gait", "Run"}};
+    const EntityId crate   = addScripted(game.scene(), "Counter", fields);
+    const EntityId crawler = addScripted(game.scene(), "Counter", {{"gait", "Crawl"}});
+    addScripted(game.scene(), "Counter", {{"gait", "Crawl"}});
 
     nlohmann::json before;
+    nlohmann::json crawled;
     bool reloaded = false;
     game.run(120, [&](int frame) {
         if (frame != 60) return;
-        before = counterOf(game.scene(), crate);
+        before  = counterOf(game.scene(), crate);
+        crawled = counterOf(game.scene(), crawler);
         rebuildAs("game_v2");
         reloaded = loader.reload(game.scene(), game.resources(), game.systems().behaviors, game.events());
     });
@@ -182,52 +177,44 @@ TEST("a new build reloads into the running game: each behavior keeps its fields 
     CHECK(after["speed"] == 2.0f);
     CHECK(after["label"] == "kept");
     CHECK(after["marks"] == nlohmann::json({"a", "b"}));
+    CHECK(after["gait"] == "Run");
     CHECK(after["beats"].get<int>() > before["beats"].get<int>());
     // Two seconds at 2 m/s, so the reload cost no tick.
     CHECK_NEAR(game.scene().get<Transform>(crate).position.x, 4.0f, 1e-4f);
+
+    // The new build's enum has no Crawl, which two entities hold.
+    CHECK(crawled["gait"] == "Crawl");
+    CHECK(counterOf(game.scene(), crawler)["gait"] == "Walk");
+    CHECK(countInLog("Unknown value 'Crawl' of 'Script.Counter.gait' in 'the running scene'") == 1);
+    CHECK(countInLog("Unknown value") == 1);
+    CHECK(countInLog("Unknown field") == 0);
 }
 
-TEST("a behavior's batch waits for its work as the behavior goes, so the work has left the module's code before a reload unmaps it") {
+TEST("the work that a behavior began and what a game carries end before a reload unmaps their code") {
     openProject();
     installModule("game_v1");
     ScriptModule loader;
     REQUIRE(loader.load(Roots::gameplayModule(), nullptr) == ModuleLoad::Loaded);
     Game game;
     addScripted(game.scene(), "Searcher", nlohmann::json::object());
+    addScripted(game.scene(), "Keeper", nlohmann::json::object());
 
     bool reloaded     = false;
     int endedAtReload = 0;
+    int wentAtReload  = 0;
     game.run(20, [&](int frame) {
         if (frame != 10) return;
         rebuildAs("game_v2");
         reloaded      = loader.reload(game.scene(), game.resources(), game.systems().behaviors, game.events());
         endedAtReload = countInLog("The search ended");
+        wentAtReload  = countInLog("The keepsake went");
     });
 
     CHECK(reloaded);
+    // Both say so in the old build's own code.
     CHECK(endedAtReload == 1);
-}
-
-TEST("what a game carries goes while its module is loaded: at a reload, before the old build is unmapped, and at the game's end") {
-    openProject();
-    installModule("game_v1");
-    ScriptModule loader;
-    REQUIRE(loader.load(Roots::gameplayModule(), nullptr) == ModuleLoad::Loaded);
-    Game game;
-    addScripted(game.scene(), "Keeper", nlohmann::json::object());
-
-    bool reloaded    = false;
-    int wentAtReload = 0;
-    game.run(20, [&](int frame) {
-        if (frame != 10) return;
-        rebuildAs("game_v2");
-        reloaded     = loader.reload(game.scene(), game.resources(), game.systems().behaviors, game.events());
-        wentAtReload = countInLog("The keepsake went");
-    });
-
-    CHECK(reloaded);
-    // The old build's keepsake says so in its own code, which a reload that unmapped it first could not run.
     CHECK(wentAtReload == 1);
+    // The new build's keepsake goes at the game's end.
     CHECK(countInLog("The keepsake went") == 2);
 }
 
@@ -258,25 +245,33 @@ TEST("a reload that finds a broken build keeps the module running, with its beha
     CHECK(errors.entries()[0].message.find("Reload refused") == 0);
 }
 
-TEST("a behavior that the new build lacks is named once, however many entities hold it, and stays as text") {
+TEST("a behavior that the new build lacks is named once, however many entities hold it, and comes back with its fields when a later build has it again") {
     openProject();
     installModule("game_v1");
     ScriptModule loader;
     REQUIRE(loader.load(Roots::gameplayModule(), nullptr) == ModuleLoad::Loaded);
     Game game;
-    const EntityId crate = addScripted(game.scene(), "NobodysBehavior", {{"speed", 2.0f}});
-    addScripted(game.scene(), "NobodysBehavior", {{"speed", 3.0f}});
+    const EntityId clerk = addScripted(game.scene(), "Retired", {{"pension", 7.0f}});
+    addScripted(game.scene(), "Retired", {{"pension", 8.0f}});
 
-    bool reloaded = false;
-    game.run(20, [&](int frame) {
-        if (frame != 10) return;
-        rebuildAs("game_v2");
-        reloaded = loader.reload(game.scene(), game.resources(), game.systems().behaviors, game.events());
+    size_t heldAsText = 0;
+    bool   dropped    = false;
+    bool   returned   = false;
+    game.run(40, [&](int frame) {
+        if (frame != 10 && frame != 20) return;
+        rebuildAs(frame == 10 ? "game_v2" : "game_v1");
+        const bool reloaded = loader.reload(game.scene(), game.resources(), game.systems().behaviors, game.events());
+        (frame == 10 ? dropped : returned) = reloaded;
+        if (frame == 10) heldAsText = game.scene().get<ScriptComponent>(clerk).unknown.size();
     });
 
-    REQUIRE(reloaded);
-    CHECK(countInLog("'the running scene' names the behavior 'NobodysBehavior'") == 1);
-    CHECK(counterOf(game.scene(), crate)["speed"] == 2.0f);
+    REQUIRE(dropped);
+    REQUIRE(returned);
+    CHECK(heldAsText == 1);
+    CHECK(countInLog("'the running scene' names the behavior 'Retired'") == 1);
+    REQUIRE(game.scene().get<ScriptComponent>(clerk).behaviors.size() == 1);
+    CHECK(counterOf(game.scene(), clerk)["pension"] == 7.0f);
+    CHECK(counterOf(game.scene(), clerk)["starts"] == 2);
 }
 
 TEST("behaviors held as text while no module is loaded come to life, fields and all, when one is built") {

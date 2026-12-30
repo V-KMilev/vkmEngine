@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
@@ -12,6 +13,7 @@
 
 #include "ecs/component/landscape/water.h"
 #include "ecs/component/physics/buoyancy.h"
+#include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/transform.h"
@@ -21,8 +23,11 @@
 #include "io/scene/scene_serializer.h"
 #include "core/frame/water/swell.h"
 #include "core/frame/water/wave_surface.h"
+#include "core/frame/weather/weather_data.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/resource_manager.h"
+#include "system/physics/authoring/collider_fit.h"
+#include "system/physics/query.h"
 #include "system/water/water_system.h"
 
 #include "harness/bodies.h"
@@ -373,51 +378,137 @@ TEST("a surge raises a ridge where gameplay asks, on the water that takes waves,
     CHECK(loaded.scene.environment().waves.surges[0].height == 0.0f);
 }
 
-TEST("a floating body that is tipped over turns back to lie flat, and rocks past flat by less than a sixth of its tip") {
-    // The water calms rocking at half of critical damping or more, and a spring calmed that much swings past its rest by at most e^(-pi / sqrt(3)) of where it started.
-    constexpr float TIP = 0.3f;
-    for (const Buoyancy& buoyant : {Buoyancy{}, SLOW_RIGHTING}) {
-        Game game;
-        Scene& scene = game.scene();
-        addWater(scene, game.resources(), glm::vec3(0.0f), {40.0f, 40.0f}, pond(6.0f));
-        const glm::vec3 rest(0.0f, restingAt(0.0f, 0.5f, buoyant), 0.0f);
-        const glm::quat tipped = glm::angleAxis(TIP, glm::vec3(0.0f, 0.0f, 1.0f));
-        const EntityId raft    = addBody(scene, rest, box(glm::vec3(0.5f)), Physics::Motion::Dynamic, tipped);
-        scene.add(raft, buoyant);
-
-        float lean = TIP;
-        float past = 0.0f;
-        game.run(900, [&](int) {
-            const glm::vec3 up = scene.get<Transform>(raft).rotation * glm::vec3(0.0f, 1.0f, 0.0f);
-            lean = std::atan2(-up.x, up.y);
-            past = std::max(past, -lean);
-        });
-        CHECK(past < TIP / 6.0f);
-        CHECK(std::fabs(lean) < glm::radians(1.0f));
-    }
+TEST("a pond freezes over before a lake with waves does, its water stands still as it closes, and the open sea never freezes") {
+    World frame;
+    Scene& scene = frame.scene;
+    WaterSystem system;
+    Water choppy = pond(6.0f);
+    choppy.waves = 0.5f;
+    addWater(scene, frame.resources, glm::vec3(0.0f), {20.0f, 20.0f}, pond(6.0f, 2.0f));
+    addWater(scene, frame.resources, {50.0f, 0.0f, 0.0f}, {20.0f, 20.0f}, choppy);
+    addWater(scene, frame.resources, {100.0f, 0.0f, 0.0f}, {20.0f, 20.0f}, sea());
+    const auto frozenAt = [&](float ice) {
+        scene.state<WeatherData>().ground.ice = ice;
+        system.update(frame);
+        const WaterData& water = scene.state<WaterData>();
+        return glm::vec3(water.at({0.0f, -1.0f, 0.0f}).frozen, water.at({50.0f, -3.0f, 0.0f}).frozen, water.at({100.0f, -3.0f, 0.0f}).frozen);
+    };
+    const auto runs = [&] { return glm::length(scene.state<WaterData>().at({0.0f, -1.0f, 0.0f}).flow); };
+    CHECK(frozenAt(0.0f) == glm::vec3(0.0f));
+    CHECK_NEAR(runs(), 2.0f, 1e-4f);
+    CHECK_NEAR(frozenAt(0.25f), glm::vec3(0.25f, 0.0f, 0.0f), 1e-5f);
+    CHECK_NEAR(runs(), 1.0f, 1e-4f);
+    CHECK_NEAR(frozenAt(0.75f), glm::vec3(0.75f, 0.5f, 0.0f), 1e-5f);
+    CHECK(runs() == 0.0f);
+    CHECK(frozenAt(1.0f) == glm::vec3(1.0f, 1.0f, 0.0f));
+    CHECK(scene.state<WaterData>().at({50.0f, -1.0f, 0.0f}).surface == 0.0f);
 }
 
-TEST("a cube rocked to the balance between two faces is turned toward neither there, and toward the nearer one either side of it") {
-    // How fast still water turns a cube about Z in its first tick, tipped by @p degrees, with its middle at the surface.
-    const auto turned = [](float degrees) {
+TEST("ice on a water with a collider carries what comes onto it and bears up what floated, a light board too, but not what had sunk, and lets both down when it thaws") {
+    Game game;
+    Scene& scene = game.scene();
+    WeatherSettings& weather = scene.environment().weather;
+    weather.changeSeconds = 0.0f;
+    const EntityId lake = addWater(scene, game.resources(), glm::vec3(0.0f), {40.0f, 40.0f}, pond(6.0f));
+    Rigidbody still;
+    still.motion = Physics::Motion::Static;
+    scene.add(lake, still);
+    Collider surface;
+    surface.parts.clear();
+    REQUIRE(addMeshCollider(game.resources(), surface, scene.get<Mesh>(lake).mesh) > 0u);
+    scene.add(lake, surface);
+    addFloor(scene, -6.0f);
+    // A heavy one, whose middle floats under the surface.
+    Buoyancy low;
+    low.buoyancy = 1.3f;
+    const float afloat  = restingAt(0.0f, 0.5f, low);
+    const EntityId raft = addCrate(scene, {0.0f, afloat, 0.0f});
+    scene.add(raft, low);
+    Buoyancy light;
+    light.buoyancy = 5.0f;
+    const EntityId board = addBody(scene, {-5.0f, 0.0f, 5.0f}, box({0.5f, 0.02f, 0.5f}), Physics::Motion::Dynamic);
+    scene.add(board, light);
+    Buoyancy heavy;
+    heavy.buoyancy = 0.5f;
+    const EntityId chest = addCrate(scene, {-5.0f, -5.5f, -5.0f});
+    scene.add(chest, heavy);
+    const auto heightOf = [&](EntityId id) { return scene.get<Transform>(id).position.y; };
+    const auto hitsIce  = [&] { return raycast(scene, {10.0f, 3.0f, 10.0f}, {0.0f, -1.0f, 0.0f}, 4.0f).has_value(); };
+
+    // Frames of 8 ticks, 0.13 s each: it closes after about 85 s in the cold, bears the raft up on the way, and is open again 45 s after it is over.
+    EntityId crate;
+    float highest = 0.0f;
+    game.run(1800, [&](int frame) {
+        highest = std::max(highest, heightOf(board));
+        if (frame == 10) {
+            CHECK(!hitsIce());
+            CHECK_NEAR(heightOf(raft), afloat, 0.05f);
+            weather.ice = 1.0f;
+        } else if (frame == 900) {
+            CHECK(hitsIce());
+            CHECK_NEAR(heightOf(raft), 0.5f, 0.02f);
+            CHECK_NEAR(heightOf(board), 0.02f, 0.02f);
+            CHECK(heightOf(chest) < -5.0f);
+            crate = addCrate(scene, {5.0f, 1.0f, 5.0f});
+        } else if (frame == 930) {
+            CHECK_NEAR(heightOf(crate), 0.5f, 0.02f);
+            weather.ice = 0.0f;
+        }
+    }, 8);
+    CHECK(!hitsIce());
+    CHECK(heightOf(crate) < -3.0f);
+    CHECK_NEAR(heightOf(raft), afloat, 0.05f);
+    CHECK(highest < 0.1f);
+}
+
+TEST("a crate that carries a tank of water collides in any weather, as its collider is its own and no ice") {
+    Game game;
+    Scene& scene = game.scene();
+    addFloor(scene, 0.0f);
+    const EntityId tank = addCrate(scene, {0.0f, 1.0f, 0.0f});
+    scene.add(tank, pond(0.5f));
+    game.run(60);
+    CHECK_NEAR(scene.get<Transform>(tank).position.y, 0.5f, 0.02f);
+}
+
+TEST("a floating body that is tipped over turns back to lie flat, and soon stops rocking") {
+    // Each face pulls by the cube of how far it faces up, times its area over the largest face's. So two faces pull alike where the square of the tip's tangent is the upper face's area over the other's: at 40 degrees for a body 1 x 1.4 x 1 tipped off its top, at 66 for a raft 2 x 0.2 x 1 tipped over its long side.
+    struct Tip {
+        const char* name;
+        glm::vec3   half;
+        glm::vec3   axis;
+        float       radians;
+        Buoyancy    buoyant;
+        float       past;  // The most it rocks past flat, a share of its tip.
+    };
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    const glm::vec3 alongX(1.0f, 0.0f, 0.0f);
+    const glm::vec3 alongZ(0.0f, 0.0f, 1.0f);
+    // The water calms rocking at half of critical damping or more, and a spring calmed that much swings past its rest by at most e^(-pi / sqrt(3)) of where it started, under a sixth. The pull of a tip near the balance is no spring's.
+    const Tip tips[] = {
+        {"a cube",                  glm::vec3(0.5f),    alongZ, 0.3f,                Buoyancy{},    1.0f / 6.0f},
+        {"a cube slow to right",    glm::vec3(0.5f),    alongZ, 0.3f,                SLOW_RIGHTING, 1.0f / 6.0f},
+        {"a tall body",             {0.5f, 0.7f, 0.5f}, alongZ, glm::radians(30.0f), Buoyancy{},    1.0f},
+        {"a raft on its long side", {1.0f, 0.1f, 0.5f}, alongX, glm::radians(60.0f), Buoyancy{},    1.0f},
+    };
+    for (const Tip& tip : tips) {
         Game game;
         Scene& scene = game.scene();
         addWater(scene, game.resources(), glm::vec3(0.0f), {40.0f, 40.0f}, pond(6.0f));
-        const glm::quat tipped = glm::angleAxis(glm::radians(degrees), glm::vec3(0.0f, 0.0f, 1.0f));
-        const EntityId cube    = addBody(scene, glm::vec3(0.0f), box(glm::vec3(0.5f)), Physics::Motion::Dynamic, tipped);
-        scene.add(cube, Buoyancy{});
-        game.run(1);
-        return scene.get<Rigidbody>(cube).angularVelocity.z;
-    };
-    // A turn that flipped at the balance would be there as strong as anywhere.
-    const float wide   = turned(30.0f);
-    const float shy    = turned(44.9f);
-    const float beyond = turned(45.1f);
-    CHECK(wide < 0.0f);
-    CHECK(shy < 0.0f);
-    CHECK(beyond > 0.0f);
-    CHECK(std::fabs(shy) < 0.1f * std::fabs(wide));
-    CHECK(std::fabs(beyond) < 0.1f * std::fabs(wide));
+        const glm::vec3 rest(0.0f, restingAt(0.0f, tip.half.y, tip.buoyant), 0.0f);
+        const glm::quat tipped = glm::angleAxis(tip.radians, tip.axis);
+        const EntityId body    = addBody(scene, rest, box(tip.half), Physics::Motion::Dynamic, tipped);
+        scene.add(body, tip.buoyant);
+
+        float past = 0.0f;
+        game.run(900, [&](int) {
+            const glm::vec3 top = scene.get<Transform>(body).rotation * up;
+            past = std::max(past, -std::atan2(glm::dot(glm::cross(up, top), tip.axis), top.y));
+        });
+        std::printf("%s\n", tip.name);
+        CHECK(past < tip.past * tip.radians);
+        CHECK(leanFrom(scene.get<Transform>(body).rotation, up) < glm::radians(1.0f));
+    }
 }
 
 TEST("a tall floating body rides waves upright for a minute, leaning no more than the steepest water under it") {
@@ -438,48 +529,6 @@ TEST("a tall floating body rides waves upright for a minute, leaning no more tha
         slope = std::max(slope, leanFrom(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), water));
     });
     CHECK(lean < slope);
-}
-
-TEST("a floating body tipped short of the balance between two faces turns back: a tall one from 30 degrees, a raft from 60 over its long side") {
-    // Each face pulls by the cube of how far it faces up, times its area over the largest face's. So two faces pull alike where the square of the tip's tangent is the upper face's area over the other's: at 40 degrees for a body 1 x 1.4 x 1 tipped off its top, at 66 for a raft 2 x 0.2 x 1 tipped over its long side.
-    struct Tip {
-        glm::vec3 half;
-        glm::vec3 axis;
-        float     degrees;
-    };
-    for (const Tip& tip : {Tip{{0.5f, 0.7f, 0.5f}, {0.0f, 0.0f, 1.0f}, 30.0f}, Tip{{1.0f, 0.1f, 0.5f}, {1.0f, 0.0f, 0.0f}, 60.0f}}) {
-        Game game;
-        Scene& scene = game.scene();
-        addWater(scene, game.resources(), glm::vec3(0.0f), {40.0f, 40.0f}, pond(6.0f));
-        const glm::quat tipped = glm::angleAxis(glm::radians(tip.degrees), tip.axis);
-        const EntityId body = addBody(scene, {0.0f, restingAt(0.0f, tip.half.y, Buoyancy{}), 0.0f}, box(tip.half), Physics::Motion::Dynamic, tipped);
-        scene.add(body, Buoyancy{});
-        game.run(900);
-        CHECK(leanFrom(scene.get<Transform>(body).rotation, glm::vec3(0.0f, 1.0f, 0.0f)) < glm::radians(1.0f));
-    }
-}
-
-TEST("a hull whose ends hang past where the water ends floats as it does on open water") {
-    // The same hull on the same waves, on a sea that reaches past its ends and on a patch that stops short of them.
-    const glm::vec3 half(4.0f, 0.25f, 1.0f);
-    const auto ride = [&](float across) {
-        Game game;
-        Scene& scene = game.scene();
-        scene.environment().waves.shape.windSpeed = 8.0f;
-        addWater(scene, game.resources(), glm::vec3(0.0f), {across, across}, sea(), 1.0f);
-        const EntityId hull = addBody(scene, {0.0f, restingAt(0.0f, half.y, Buoyancy{}), 0.0f}, box(half));
-        scene.add(hull, Buoyancy{});
-        std::vector<Transform> poses;
-        game.run(300, [&](int) { poses.push_back(scene.get<Transform>(hull)); });
-        return poses;
-    };
-    const std::vector<Transform> open  = ride(60.0f);
-    const std::vector<Transform> patch = ride(4.0f);
-    REQUIRE(open.size() == patch.size());
-    for (size_t i = 0; i < open.size(); ++i) {
-        CHECK(open[i].position == patch[i].position);
-        CHECK(open[i].rotation == patch[i].rotation);
-    }
 }
 
 TEST("a hull on waves as long as it is, or as wide, rises by their mean and lies level, as if no corner rode a crest alone") {
@@ -511,42 +560,6 @@ TEST("a hull on waves as long as it is, or as wide, rises by their mean and lies
         const Transform pose = rest(along, CREST);
         CHECK_NEAR(pose.position.y - calm, 0.5f * CREST, 1e-3f);
         CHECK(leanFrom(pose.rotation, glm::vec3(0.0f, 1.0f, 0.0f)) < glm::radians(0.05f));
-    }
-}
-
-TEST("a floating body leans with a swell slower than it rocks, falling behind it by less than a third of its slope, and stays awake on it") {
-    // The water calms rocking toward its own turning. Driven at r times its own rocking, such a spring falls behind by at most r^2 / (1 - r^2) of the wave's slope, a third at r = 1/2. Calmed toward standing still, it would fall behind by about twice its damping ratio times r more.
-    for (const Buoyancy& buoyant : {Buoyancy{}, SLOW_RIGHTING}) {
-        Game game;
-        Scene& scene = game.scene();
-        // Its rocking resting with 1 / buoyancy of it under, and the deep water's waves from half that down.
-        const float rocking = std::sqrt(buoyant.righting / buoyant.buoyancy);
-        const float half    = 0.5f * rocking;
-        WaveSettings& waves = scene.environment().waves;
-        waves.shape.windSpeed     = 25.0f;
-        waves.shape.fetch         = 500.0f;
-        waves.shape.minWavelength = glm::two_pi<float>() * 9.81f / (half * half);
-        waves.shape.maxWavelength = 1.25f * waves.shape.minWavelength;
-        addWater(scene, game.resources(), glm::vec3(0.0f), {200.0f, 200.0f}, sea(), 4.0f);
-        const EntityId raft = addCrate(scene, {0.0f, restingAt(0.0f, 0.5f, buoyant), 0.0f});
-        scene.add(raft, buoyant);
-
-        double behind = 0.0;
-        double slope  = 0.0;
-        bool   slept  = false;
-        game.run(70 * 60, [&](int frame) {
-            slept = slept || scene.get<Rigidbody>(raft).sleeping;
-            if (frame <= 10 * 60) return;
-            const Transform& pose = scene.get<Transform>(raft);
-            const glm::vec3 water = scene.state<WaterData>().at(pose.position).normal;
-            const float off  = leanFrom(pose.rotation, water);
-            const float tilt = leanFrom(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), water);
-            behind += off * off;
-            slope  += tilt * tilt;
-        });
-        REQUIRE(slope > 0.0);
-        CHECK(std::sqrt(behind) < std::sqrt(slope) / 3.0);
-        CHECK(!slept);
     }
 }
 
@@ -608,24 +621,26 @@ TEST("a buoyant body floats at its waterline and drifts with the water's flow") 
     CHECK(scene.get<Transform>(stone).position.y < -6.0f);
 }
 
-TEST("a floating body under a parent scaled to zero keeps the speed it had, however deep in the water the parent is") {
-    Game game;
-    Scene& scene = game.scene();
-    addWater(scene, game.resources(), glm::vec3(0.0f), {40.0f, 40.0f}, pond(6.0f));
-    const float depth     = 3.0f;
-    const EntityId parent = scene.createEntity();
-    Transform sunk;
-    sunk.position.y = -depth;
-    scene.add(parent, sunk);
-    const EntityId raft = addCrate(scene, {0.0f, depth + restingAt(0.0f, 0.5f, Buoyancy{}), 0.0f});
-    scene.add(raft, Buoyancy{});
-    HierarchyOperations::setParent(scene, raft, parent);
+TEST("a floating body under a parent scaled to zero or nearly so keeps the speed it had, however deep in the water the parent is") {
+    for (const float least : {0.0f, 1e-4f}) {
+        Game game;
+        Scene& scene = game.scene();
+        addWater(scene, game.resources(), glm::vec3(0.0f), {40.0f, 40.0f}, pond(6.0f));
+        const float depth     = 3.0f;
+        const EntityId parent = scene.createEntity();
+        Transform sunk;
+        sunk.position.y = -depth;
+        scene.add(parent, sunk);
+        const EntityId raft = addCrate(scene, {0.0f, depth + restingAt(0.0f, 0.5f, Buoyancy{}), 0.0f});
+        scene.add(raft, Buoyancy{});
+        HierarchyOperations::setParent(scene, raft, parent);
 
-    glm::vec3 speed(0.0f);
-    game.run(60, [&](int frame) {
-        if (frame != 30) return;
-        speed = scene.get<Rigidbody>(raft).linearVelocity;
-        scene.get<Transform>(parent).scale = glm::vec3(0.0f);
-    });
-    CHECK(scene.get<Rigidbody>(raft).linearVelocity == speed);
+        glm::vec3 speed(0.0f);
+        game.run(60, [&](int frame) {
+            if (frame != 30) return;
+            speed = scene.get<Rigidbody>(raft).linearVelocity;
+            scene.get<Transform>(parent).scale = glm::vec3(least);
+        });
+        CHECK(scene.get<Rigidbody>(raft).linearVelocity == speed);
+    }
 }

@@ -101,6 +101,14 @@ class NetBaseline {
         bool mayHave(EntityId entity, uint32_t type, bool spawned) const;
 
         /**
+         * @brief Whether the client has an entity from the world it loaded (seed()).
+         *
+         * @param entity By the entity and not by its slot, which can be used again.
+         * @return False for what a snapshot has to make there.
+         */
+        bool isLoaded(EntityId entity) const;
+
+        /**
          * @brief The newest snapshot that described an entity.
          *
          * @param entity By the entity and not by its slot, which can be used again.
@@ -132,8 +140,12 @@ class NetBaseline {
          * @brief Count what a snapshot said as confirmed.
          *
          * @param sequence Of the acknowledged snapshot. One that is not pending is ignored.
+         * @return Its Pending::order, or 0 for one that is not pending.
          */
-        void confirm(uint16_t sequence);
+        uint64_t confirm(uint16_t sequence);
+
+        /// The Pending::order that the next snapshot gets.
+        uint64_t nextOrder() const { return m_recorded + 1; }
 
         /**
          * @brief List the slots whose entity the client may have and that is no longer alive.
@@ -242,7 +254,7 @@ struct NetSnapshotOutline {
         uint32_t                 removed = 0;  ///< One bit for each type that this end may have and the entity does not.
         size_t                   from    = 0;  ///< The bit of the packet at which its components begin.
         std::optional<Transform> at;           ///< Where the entity is, when the snapshot says so.
-        std::optional<uint8_t>   teleports;    ///< Its body's Rigidbody::teleports, when the snapshot describes the body.
+        std::optional<uint8_t>   jumps;        ///< How often it was put somewhere else at once, when the snapshot says so (Rigidbody::teleports, NetJumps).
     };
 
     std::vector<uint32_t>    lost;       ///< The slots of the entities that are gone.

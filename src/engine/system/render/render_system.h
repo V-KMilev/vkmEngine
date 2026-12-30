@@ -55,7 +55,7 @@ class RenderSystem : public System {
         void setBackend(std::unique_ptr<RenderBackend> backend, Platform::Window* window);
 
         /**
-         * @brief Whether a texture's CPU pixels are freed once nothing is left to read them: the backend has its own copy, or there is no backend.
+         * @brief Whether a texture's CPU pixels are freed once the backend has its own copy.
          *
          * For a host that never reads pixels itself. Only textures as their file gave them (Resource::isAsRead) are freed; one made or changed in code keeps its pixels, as its maker may write them again.
          *
@@ -95,7 +95,7 @@ class RenderSystem : public System {
         void writeFinishedScreenshots(bool wait);
 
         /**
-         * @brief Frees the CPU pixels of each texture that is as its file gave it, once the backend has uploaded its version, or at once with no backend.
+         * @brief Frees the CPU pixels of each texture that is as its file gave it, once the backend has uploaded its version.
          *
          * @param resources The graph whose textures lose their CPU pixels.
          */

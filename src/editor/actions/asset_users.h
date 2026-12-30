@@ -59,11 +59,10 @@ class AssetUsers {
         void work(const Scene& scene, const ResourceManager& resources);
 
     private:
-        std::optional<WorldStamp>                               m_made;       ///< The world that the last walk saw. None before the first call.
-        uint64_t                                                m_graph = 0;  ///< The ResourceManager::epoch that the slots belong to.
-        std::array<Kind, static_cast<size_t>(AssetType::Count)> m_kinds;      ///< Indexed by AssetType.
-        std::vector<uint8_t>                                    m_marks;      ///< Kept to reuse its memory. All zero between uses.
-        std::vector<uint32_t>                                   m_marked;     ///< The slots marked in m_marks.
+        std::optional<WorldStamp>                               m_made;    ///< The world that the last walk saw. None before the first call.
+        std::array<Kind, static_cast<size_t>(AssetType::Count)> m_kinds;   ///< Indexed by AssetType.
+        std::vector<uint8_t>                                    m_marks;   ///< Kept to reuse its memory. All zero between uses.
+        std::vector<uint32_t>                                   m_marked;  ///< The slots marked in m_marks.
 };
 
 } // namespace Vkm::Engine

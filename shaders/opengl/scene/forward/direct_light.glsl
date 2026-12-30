@@ -37,14 +37,13 @@ float sphereLobe(Shading sh, Surface s, Light light, inout vec3 Ls) {
     return (a / aWide) * (a / aWide);
 }
 
-/// Every light of the fragment's cluster, or every light without clusters, on @p s; @p count is how many those were. Only a surface @p litFromBehind takes a light behind it.
-vec3 directLight(Shading sh, Surface s, bool litFromBehind, out uint count) {
-    // The fixed lights' baked shadows, a channel each, read once; the texels a pixel spans are taken outside the branch, where derivatives hold.
+/// Every light of the fragment's cluster, or every light without clusters, on @p s; @p count is how many those were. @p lampRoughness stands in for its roughness under every light but a directional one. Only a surface @p litFromBehind takes a light behind it.
+vec3 directLight(Shading sh, Surface s, float lampRoughness, bool litFromBehind, out uint count) {
+    const float sunRoughness = s.roughness;
+    // The page's texels that a pixel spans are taken outside the branch, where derivatives hold.
 #ifdef BAKED
     const bool lightmapped    = sh.lightmapPage >= 0;
-    const vec2 lightmapTexels = fwidth(sh.lightmapUV) * vec2(textureSize(u_lightmapMask, 0).xy);
-    vec4       bakedShadows   = vec4(1.0);
-    if (lightmapped) bakedShadows = lightmapShadows(sh.lightmapUV, sh.lightmapPage, lightmapTexels);
+    const vec2 lightmapTexels = fwidth(sh.lightmapUV) * vec2(textureSize(u_lightmapPages, 0).xy);
 #endif
 
     vec3 Lo = vec3(0.0);
@@ -71,9 +70,9 @@ vec3 directLight(Shading sh, Surface s, bool litFromBehind, out uint count) {
         float       sunBeyond  = 1.0;
         float       visibility = 1.0;
 #ifdef BAKED
-        const int maskChannel = int(light.bake.x);
-        if (lightmapped && maskChannel >= 0) {
-            const float baked = bakedShadows[maskChannel];
+        const int channel = int(light.bake.x);
+        if (lightmapped && channel >= 0) {
+            const float baked = lightmapShadow(sh.lightmapUV, sh.lightmapPage, channel, lightmapTexels);
             // The cascaded sun's alone: another fixed directional light has no live map to draw a penumbra with.
             const bool sun = type == LIGHT_DIRECTIONAL && int(light.spot.w) >= 0;
             if (baked < BAKED_LIT && sun && baked > BAKED_DARK) {
@@ -85,16 +84,12 @@ vec3 directLight(Shading sh, Surface s, bool litFromBehind, out uint count) {
         }
 #endif
         if (live) {
-            visibility = surfaceShadow(
-                shadowTypeOf(light, type),
-                int(light.spot.w),
-                sh.P,
-                sh.Ng,
-                ndotlGeo,
-                sunBeyond,
-                sh.viewmodel
-            );
+            visibility = surfaceShadow(light, sh.P, sh.Ng, ndotlGeo, sunBeyond, sh.viewmodel);
         }
+
+        // Read last, as most of what the sun does not reach needs no clouds.
+        if (type == LIGHT_DIRECTIONAL && visibility > 0.0) visibility *= cloudShade(sh.P, L);
+        if (visibility <= 0.0) continue;
 
         // Micro-shadowing (Chan): the material's AO is the cone a cavity stays open over, so that a grazing light leaves creases dark. Front-lit only.
         float NoLs = dot(sh.N, L);
@@ -103,6 +98,7 @@ vec3 directLight(Shading sh, Surface s, bool litFromBehind, out uint count) {
             visibility *= micro * micro;
         }
 
+        s.roughness      = type == LIGHT_DIRECTIONAL ? sunRoughness : lampRoughness;
         vec3  Ls         = L;
         float sphereNorm = sphereLobe(sh, s, light, Ls);
 

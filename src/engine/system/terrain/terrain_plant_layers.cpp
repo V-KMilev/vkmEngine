@@ -1,10 +1,11 @@
 #include "system/terrain/terrain_plant_layers.h"
 
 #include <algorithm>
+#include <cmath>
 #include <type_traits>
 
 #include "base/fnv1a.h"
-#include "ecs/component/render/lod.h"
+#include "core/frame/weather/wind.h"
 #include "resource/resource_manager.h"
 
 namespace Vkm::Engine {
@@ -29,12 +30,12 @@ TerrainPlantLayers::Part partOf(
     drawn.material = part.material;
     drawn.local    = part.local;
     drawn.bounds   = mesh.bounds;
+    if (const MaterialAsset* material = resources.tryGet(part.material)) drawn.sway = material->sway;
     size_t found = 0;
-    for (size_t level = 0; level < PLANT_LEVELS; ++level) {
-        const auto named = static_cast<uint32_t>(level + 1);
-        const MeshHandle handle = resources.findByName<MeshAsset>(LOD::levelName(mesh.name(), named));
-        if (!handle) continue;
-        drawn.levels[found]    = handle;
+    for (size_t level = 0; level < std::min(mesh.levels.size(), PLANT_LEVELS); ++level) {
+        const MeshAsset* coarser = resources.tryGet(mesh.levels[level]);
+        if (!coarser || !std::isfinite(coarser->drawnFrom)) continue;
+        drawn.levels[found]    = mesh.levels[level];
         drawn.diagonals[found] = PLANT_LEVEL_DIAGONALS[level];
         ++found;
     }
@@ -65,6 +66,7 @@ TerrainPlantLayers TerrainPlantLayers::of(const TerrainAsset& terrain, const Res
             mix(made.key, drawn.mesh);
             mix(made.key, drawn.material);
             mix(made.key, drawn.local);
+            mix(made.key, drawn.sway);
             for (const MeshHandle& level : drawn.levels) {
                 mix(made.key, level);
                 mix(made.key, level ? resources.get(level).version() : 0);
@@ -98,10 +100,12 @@ void TerrainPlantLayers::write(
             draw.model       = plant.local * part.local;
             draw.bounds      = Math::transform(draw.model, part.bounds);
             draw.maxDistance = layer.maxDistance;
+            draw.sway        = part.sway;
             draw.castShadows = layer.castShadows;
             draw.levels      = part.levels;
             const float diagonal = glm::distance(draw.bounds.min, draw.bounds.max);
             for (size_t level = 0; level < PLANT_LEVELS; ++level) draw.levelFrom[level] = diagonal * part.diagonals[level];
+            draw.bounds = Wind::roomToSway(draw.bounds, draw.model, draw.sway);
 
             if (group.count == 0) {
                 group.bounds           = draw.bounds;

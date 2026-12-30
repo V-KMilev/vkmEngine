@@ -49,6 +49,8 @@ void cardNote(Note kind, const char* format, ...) IM_FMTARGS(2);
  * @return Whether the card is open.
  */
 bool beginComponentCard(const char* title, EditorIcon icon, bool defaultOpen, const char* menu = nullptr);
+
+/// End the card, right under its header when it drew no row, as a closed one.
 void endComponentCard();
 
 /**
@@ -88,9 +90,10 @@ bool foldRow(const char* label, bool& open, bool overridden, bool mixed);
  *
  * @param label       As in foldRow. The content gets an id scope of this name.
  * @param defaultOpen Whether it starts open.
+ * @param overridden  As in foldRow.
  * @return Whether the fold is open.
  */
-bool beginFold(const char* label, bool defaultOpen);
+bool beginFold(const char* label, bool defaultOpen, bool overridden = false);
 void endFold();
 
 /// Opens the beginFold of the same id that is drawn next, as after a click that puts something into it.

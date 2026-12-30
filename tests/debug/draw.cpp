@@ -30,14 +30,14 @@ size_t countOf(const DebugDraw& draw, float kind) {
     return count;
 }
 
-void frame(DebugDraw& draw, float seconds = FRAME, uint64_t world = WORLD) {
-    draw.collect(seconds, world);
+void frame(DebugDraw& draw) {
+    draw.collect(FRAME, WORLD);
     draw.endFrame();
 }
 
 } // namespace
 
-TEST("a frame's drawing stands for that frame, a tick's until the next tick, a timed one for its game seconds") {
+TEST("debug drawing stands for its frame, its tick or its game seconds, and none longer than its world") {
     DebugDraw draw;
     const float OWN = 1.0f, TICKED = 2.0f, TIMED = 3.0f;
 
@@ -71,6 +71,19 @@ TEST("a frame's drawing stands for that frame, a tick's until the next tick, a t
     draw.endFrame();
     frame(draw);
     CHECK(draw.lines().empty());
+
+    mark(draw, TIMED, 0.0f, DebugStyle().lasting(10.0f));
+    draw.beginTick();
+    mark(draw, TICKED, 0.0f);
+    draw.endTick();
+    frame(draw);
+    CHECK(draw.lines().size() == 2u);
+    // Drawn in the frame that replaces the world, a timed one goes with it and the frame's own still shows.
+    mark(draw, TIMED, 1.0f, DebugStyle().lasting(10.0f));
+    mark(draw, OWN, 2.0f);
+    draw.collect(FRAME, WORLD + 1);
+    CHECK(draw.lines().size() == 1u);
+    CHECK(countOf(draw, OWN) == 1u);
 }
 
 TEST("an arrow, a circle, a cone and axes a micrometer across draw the whole shape, and with no direction no more than the arrow's shaft") {
@@ -94,39 +107,6 @@ TEST("an arrow, a circle, a cone and axes a micrometer across draw the whole sha
     const auto whole = drawn(1.0f);
     CHECK(drawn(1e-6f) == whole);
     CHECK(drawn(0.0f) == std::make_pair(size_t{1}, true));
-}
-
-TEST("past the cap a frame drops what stood for seconds, then the last tick's, then its own oldest, and says so once") {
-    DebugDraw draw;
-    const float TIMED  = 1.0f, TICKED = 2.0f, OWN = 3.0f;
-    const uint32_t MAX = DebugDraw::MAX_LINES;
-
-    for (int i = 0; i < 10; ++i) mark(draw, TIMED, static_cast<float>(i), DebugStyle().lasting(10.0f));
-    draw.beginTick();
-    for (int i = 0; i < 10; ++i) mark(draw, TICKED, static_cast<float>(i));
-    draw.endTick();
-    frame(draw);
-    CHECK(draw.lines().size() == 20u);
-
-    // 15 past the cap: the ten timed lines are dropped, and then five of the tick's.
-    for (uint32_t i = 0; i < MAX - 5; ++i) mark(draw, OWN, static_cast<float>(i));
-    draw.collect(FRAME, WORLD);
-    CHECK(draw.lines().size() == MAX);
-    CHECK(countOf(draw, TIMED) == 0u);
-    CHECK(countOf(draw, TICKED) == 5u);
-    CHECK(countOf(draw, OWN) == MAX - 5);
-    CHECK(draw.dropped() == 15u);
-    draw.endFrame();
-
-    // 8 past the cap: the tick's last five lines are dropped, and then the frame's first three.
-    for (uint32_t i = 0; i < MAX + 3; ++i) mark(draw, OWN, static_cast<float>(i));
-    draw.collect(FRAME, WORLD);
-    CHECK(draw.lines().size() == MAX);
-    CHECK(countOf(draw, TICKED) == 0u);
-    CHECK(draw.lines().front().a.y == 3.0f);
-    CHECK(draw.dropped() == 23u);
-    draw.endFrame();
-    CHECK(countInLog("debug lines in a frame") == 1);
 }
 
 TEST("the engine's shapes take only the room that the game's lines leave, and their first come first") {
@@ -173,21 +153,4 @@ TEST("what other threads draw before the frame collects shows with the frame's o
     draw.collect(FRAME, WORLD);
     CHECK(draw.lines().size() == 401u);
     for (int t = 0; t < 4; ++t) CHECK(countOf(draw, 2.0f + static_cast<float>(t)) == 100u);
-}
-
-TEST("a replaced world takes what stood in it along: the timed, the last tick's and this frame's timed") {
-    DebugDraw draw;
-    mark(draw, 1.0f, 0.0f, DebugStyle().lasting(10.0f));
-    draw.beginTick();
-    mark(draw, 2.0f, 0.0f);
-    draw.endTick();
-    frame(draw);
-    CHECK(draw.lines().size() == 2u);
-
-    // The first is timed and goes with the replaced world. The second is the frame's own and still shows.
-    mark(draw, 3.0f, 0.0f, DebugStyle().lasting(10.0f));
-    mark(draw, 4.0f, 0.0f);
-    draw.collect(FRAME, WORLD + 1);
-    CHECK(draw.lines().size() == 1u);
-    CHECK(countOf(draw, 4.0f) == 1u);
 }

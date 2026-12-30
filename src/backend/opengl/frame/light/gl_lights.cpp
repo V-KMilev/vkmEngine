@@ -21,8 +21,8 @@ GLLights::~GLLights() = default;
 void GLLights::update(
     const std::vector<LightData>& lights,
     LightSlots shadowSlots,
-    bool steady,
-    LightSlots maskChannels
+    bool forCapture,
+    LightSlots lightmapChannels
 ) {
     LightsBuffer data{};
 
@@ -33,9 +33,9 @@ void GLLights::update(
         GpuLight& gpu = data.lights[i];
 
         gpu.position = glm::vec4(light.position, static_cast<float>(light.type));
-        const float shine = !steady ? light.intensity * light.wave
+        const float shine = !forCapture ? light.intensity * light.wave
             : !light.inCaptures     ? 0.0f
-            : light.intensity;
+            : light.intensity * light.captureShare;
         gpu.color     = glm::vec4(light.color, shine);
         gpu.direction = glm::vec4(light.direction, light.radius);
         // w: the light's shadow slot, or -1: a directional's cascade base, a spot's tile, a point's cube.
@@ -51,12 +51,12 @@ void GLLights::update(
         );
         // z: a point or spot's emitter radius in meters, for its highlight alone (sphereLobe).
         const bool  sphere  = light.type == LightType::Point || light.type == LightType::Spot;
-        const float channel = static_cast<float>(maskChannels[static_cast<uint32_t>(i)]);
+        const float channel = static_cast<float>(lightmapChannels[static_cast<uint32_t>(i)]);
         gpu.bake = glm::vec4(
             channel,
-            spotCastsThroughCube(light) ? 1.0f : 0.0f,
+            forCapture || spotCastsThroughCube(light) ? 1.0f : 0.0f,
             sphere ? light.sourceRadius : 0.0f,
-            0.0f
+            sphere ? shadowRange(light) : 0.0f
         );
     }
 

@@ -3,6 +3,7 @@
 #include "system/physics/physics_system.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <tuple>
@@ -35,9 +36,9 @@
 #include "input/input_command.h"
 #include "net/net_session.h"
 #include "base/math/axes.h"
-#include "base/math/rotation.h"
 #include "vkm_platform/threading/thread_pool.h"
 #include "core/frame/body_pose.h"
+#include "core/frame/water/iced_water.h"
 #include "system/physics/physics_events.h"
 #include "ecs/component/physics/ragdoll.h"
 
@@ -61,10 +62,6 @@ class PoolWorkers final : public Physics::Workers {
             Platform::parallelFor(count, 1, [&](size_t index) { job.run(job.state, index); });
         }
 };
-
-float horizontalLengthSq(const glm::vec3& normal) {
-    return normal.x * normal.x + normal.z * normal.z;
-}
 
 Physics::Joint physicsJointOf(const Joint& joint) {
     Physics::Joint handed;
@@ -90,6 +87,17 @@ void measureMove(Rigidbody& rb, const BodyPose& pose, float step) {
     }
     rb.linearVelocity  = (pose.position - rb.tickPosition) / step;
     rb.angularVelocity = Physics::rotationBetween(rb.tickRotation, pose.rotation) / step;
+}
+
+// A character that the game gave a speed off its ground since the last tick is thrown, as by a pad or a blast, however fast it runs. A speed too low for a contact to bounce at leaves it on its ground.
+void throwIfGiven(CharacterController& cc, Rigidbody& rb) {
+    const float given = glm::dot(rb.linearVelocity - rb.tickVelocity, cc.groundNormal);
+    if (!cc.grounded || given <= Physics::RESTITUTION_THRESHOLD) return;
+    // What its walk rises or sinks by, up a step or down a stair, is no part of the throw, as it is none of a jump.
+    rb.linearVelocity.y -= rb.tickVelocity.y - cc.groundVelocity.y;
+    cc.jumping  = true;
+    cc.stepping = false;
+    cc.grounded = false;
 }
 
 // Of a pair that touches in several steps of a tick, the hardest touch has the point and the speed of the hit.
@@ -159,7 +167,7 @@ Physics::Body stepBodyOf(
     const Scene& scene,
     EntityId id,
     const Rigidbody& rb,
-    bool posed,
+    bool inactive,
     const glm::vec3& position,
     const glm::quat& rotation,
     std::vector<Physics::Part>& parts
@@ -169,7 +177,7 @@ Physics::Body stepBodyOf(
     body.position        = position;
     body.rotation        = rotation;
     body.surfaceVelocity = rotation * rb.surfaceVelocity;
-    if (posed) body.motion = Physics::Motion::Kinematic;
+    if (inactive) body.motion = Physics::Motion::Kinematic;
     if (const CharacterController* character = scene.tryGet<CharacterController>(id)) {
         // Contacts must not topple it, and it hears of them while it stands still.
         body.freezeRotation = true;
@@ -177,11 +185,17 @@ Physics::Body stepBodyOf(
         // The controller steers a character that is held to a face. A walk keeps of gravity only the part into its ground, or a slope it stands on would drag it down.
         if (character->climbing) {
             body.gravityScale = 0.0f;
-        } else if (character->grounded && !character->stepping && !character->coasting()) {
+        } else if (!character->grounded) {
+            // Off the ground it grips nothing, or walls that it is wedged between would hold it up.
+            body.friction = 0.0f;
+        } else if (!character->stepping && !character->coasting()) {
             const glm::vec3  pull   = scene.physics().gravity * rb.gravityScale;
             const glm::vec3& normal = character->groundNormal;
             body.acceleration = normal * glm::dot(pull, normal) - pull;
         }
+        // A wall grips it neither, or its walk along one wall would drag it into the next.
+        const bool atWall = glm::dot(rb.blockNormal, Math::WORLD_UP) < character->slopeLimit();
+        if (atWall && !character->climbing && !character->coasting()) body.friction = 0.0f;
         // Its feet stay where they stand while it walks, and walk with those of the characters it stands on, so the two do not rub. A stack holds each character once at most.
         body.surfaceVelocity = -character->walkVelocity;
         const CharacterController* under = character;
@@ -200,7 +214,7 @@ Physics::Body stepBodyOf(
     }
     body.partCount = static_cast<uint32_t>(parts.size()) - body.firstPart;
     body.trigger   = collider && collider->isTrigger;
-    body.collides  = collider && collider->enabled && !posed;
+    body.collides  = !inactive && collidesNow(scene, id, collider);
     return body;
 }
 
@@ -298,7 +312,7 @@ bool PhysicsSystem::gatherBodies(
     m_rigidbodies.clear();
     m_parents.clear();
 
-    markPosedByAnimation(scene, m_posedBone);
+    markInactive(scene, m_inactive);
     const uint32_t rbCount = static_cast<uint32_t>(rbStorage->size());
     for (uint32_t i = 0; i < rbCount; ++i) {
         gatherBody(scene, net, params, tick, scene.liveAt(rbStorage->keyAt(i)), rbStorage->dataAt(i));
@@ -319,10 +333,10 @@ void PhysicsSystem::gatherBody(
     const Transform* local = scene.tryGet<Transform>(id);
     if (!local) return;
 
-    const bool posed = id.slot() < m_posedBone.size() && m_posedBone[id.slot()];
-    const Physics::Motion motion = posed ? Physics::Motion::Kinematic : rb.motion;
+    const bool inactive = id.slot() < m_inactive.size() && m_inactive[id.slot()];
+    const Physics::Motion motion = inactive ? Physics::Motion::Kinematic : rb.motion;
     rb.couldMove |= motion != Physics::Motion::Static;
-    // No pose can be put back under a parent scaled to zero, so the body waits until the parent has a size again.
+    // No pose can be put back under a parent scaled to nearly nothing, so the body waits until the parent has a size again.
     const EntityId parent = HierarchyOperations::parentOf(scene, id);
     if (motion == Physics::Motion::Dynamic && HierarchyOperations::isFlattened(scene, parent)) return;
     const bool simulated = net.simulates(scene, id);
@@ -330,7 +344,9 @@ void PhysicsSystem::gatherBody(
 
     // In a replay the pose has already moved, so the live tick's velocity is kept.
     if (motion == Physics::Motion::Kinematic && simulated && !net.isReplaying()) measureMove(rb, pose, tick);
-    Physics::Body body = stepBodyOf(scene, id, rb, posed, pose.position, pose.rotation, m_parts);
+    CharacterController* walker = scene.tryGet<CharacterController>(id);
+    if (walker && simulated) throwIfGiven(*walker, rb);
+    Physics::Body body = stepBodyOf(scene, id, rb, inactive, pose.position, pose.rotation, m_parts);
     body.simulated = simulated;
 
     if (const Physics::Unfit why = Physics::unfit(body, m_parts, params); why != Physics::Unfit::None) {
@@ -408,10 +424,10 @@ void PhysicsSystem::gatherJoint(Scene& scene, EntityId self, Joint& joint) {
     handed.bodyB = bodyIndexOf(joint.connected.slot());
     if (handed.bodyB == Physics::NO_BODY) {
         // An entity without a body holds the joint at its point in the world, and so does a body that waits. The point is the one it has with a size, as one collapsed onto this body would pull it on and on.
-        if (!scene.has<Transform>(joint.connected)) return;
-        const glm::mat4 world = HierarchyOperations::spaceOf(scene, joint.connected).toWorld;
-        handed.fixedPosition = glm::vec3(world[3]);
-        handed.fixedRotation = Math::worldRotationOf(world);
+        const Transform* at = scene.tryGet<Transform>(joint.connected);
+        if (!at) return;
+        handed.fixedPosition = glm::vec3(HierarchyOperations::bodySpaceOf(scene, joint.connected).toWorld[3]);
+        handed.fixedRotation = worldPoseOf(scene, joint.connected, *at).rotation;
     }
 
     if (const Physics::Unfit why = Physics::unfit(handed, m_bodies, m_parts); why != Physics::Unfit::None) {
@@ -478,6 +494,13 @@ void PhysicsSystem::writeback(Scene& scene, bool replaying) {
 }
 
 void PhysicsSystem::findSupport() {
+    // A level face blocks nothing, and neither does a loose body that lies on top, as it goes along. Of two alike the later one blocks, as the first one is the support, so over a gap each edge has its own.
+    const auto blocksMore = [&](const glm::vec3& normal, uint32_t by, const glm::vec3& block) {
+        const float upright = std::fabs(normal.y);
+        if (upright == 1.0f || upright > std::fabs(block.y)) return false;
+        return m_bodies[by].motion != Physics::Motion::Dynamic || -normal.y <= glm::length(glm::vec2(normal.x, normal.z));
+    };
+
     // A surface pushes A along -normal and B along +normal. Triggers have no manifolds.
     m_support.assign(m_bodies.size(), Support{});
     for (const Physics::ContactManifold& manifold : m_stepper.manifolds()) {
@@ -496,10 +519,8 @@ void PhysicsSystem::findSupport() {
                 b.body   = manifold.bodyA;
             }
 
-            // The two normals differ only in sign.
-            const float horizontal = horizontalLengthSq(normal);
-            if (horizontal > horizontalLengthSq(a.block)) a.block = -normal;
-            if (horizontal > horizontalLengthSq(b.block)) b.block = normal;
+            if (blocksMore(-normal, manifold.bodyB, a.block)) a.block = -normal;
+            if (blocksMore(normal, manifold.bodyA, b.block)) b.block = normal;
         }
     }
 }
@@ -521,6 +542,7 @@ void PhysicsSystem::writeBody(Scene& scene, size_t k, bool replaying) {
     }
 
     rb.linearVelocity  = body.linearVelocity;
+    rb.tickVelocity    = body.linearVelocity;
     rb.angularVelocity = body.angularVelocity;
     rb.sleeping        = body.sleeping;
     rb.sleepTimer      = body.sleepTimer;

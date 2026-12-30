@@ -15,6 +15,7 @@
 #include "resource/resource_manager.h"
 #include "toasts.h"
 #include "ui/asset/asset_drag.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/fields.h"
 
 namespace Vkm::Engine {
@@ -42,6 +43,8 @@ bool beginSlotTiles(const char* id, const char* preview, EditorIcon glyph, Mixed
 
 /**
  * @brief Draw the open list of an asset slot: a search field and the tiles that match it.
+ *
+ * The levels of a mesh are left out (listsAsset).
  *
  * @param type      The slot's asset type.
  * @param previews  The cache of the tiles' pictures.
@@ -105,8 +108,8 @@ bool pickAsset(
         chosen = slotTiles(TYPE, previews, resources, tiles);
         ImGui::EndCombo();
     }
-    if (current) ImGui::SetItemTooltip("%s", current->name().c_str());
-    if (lost) ImGui::SetItemTooltip("%s", ref.missingName.str().c_str());
+    if (current) itemTip("%s", current->name().c_str());
+    if (lost) itemTip("%s", ref.missingName.str().c_str());
 
     bool picked = false;
     if (ImGui::BeginDragDropTarget()) {

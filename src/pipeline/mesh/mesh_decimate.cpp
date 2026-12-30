@@ -1,5 +1,3 @@
-#define VKM_LOG_CATEGORY "COOK"
-
 #include "mesh/mesh_decimate.h"
 
 #include <algorithm>
@@ -9,12 +7,9 @@
 #include <cstdint>
 #include <cstring>
 #include <numeric>
-#include <string>
 #include <vector>
 
 #include <meshoptimizer.h>
-
-#include "vkm_log/logger.h"
 
 namespace Vkm::Engine {
 
@@ -96,18 +91,9 @@ void compactVertices(const MeshAsset& base, MeshAsset& level) {
 
 Decimation decimateMesh(const MeshAsset& src, float ratio) {
     // A level without its skin would show the bind pose while the full mesh is animated.
-    if (!src.skin.empty()) {
-        LOG_WARNING(
-            "'%s' is skinned; a level would drop its bindings, so it is not decimated",
-            src.name().c_str()
-        );
-        return {};
-    }
+    if (!src.skin.empty()) return {};
     if (src.vertices.empty() || src.indices.size() < 3 || !(ratio > 0.0f && ratio < 1.0f)) return {};
-    if (const std::string fault = findMeshFault(src); !fault.empty()) {
-        LOG_WARNING("'%s' is malformed (%s); it is not decimated", src.name().c_str(), fault.c_str());
-        return {};
-    }
+    if (!findMeshFault(src).empty()) return {};
     const MeshAsset base = canonicalOrder(src);
 
     const size_t triangles   = base.indices.size() / 3;

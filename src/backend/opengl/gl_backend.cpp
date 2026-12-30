@@ -13,6 +13,7 @@
 
 #include "vkm_log/logger.h"
 #include "vkm_opengl/core/context.h"
+#include "vkm_opengl/core/debug.h"
 #include "vkm_opengl/core/gl.h"
 #include "vkm_opengl/core/version.h"
 #include "vkm_opengl/shader/shader.h"
@@ -112,9 +113,9 @@ bool meetsLimits() {
 } // namespace
 
 GLBackend::GLBackend()
-    : m_sceneCapture(m_unitCube, m_forwardPrograms, m_casterDepth, m_skyProgram)
+    : m_sceneCapture(m_unitCube, m_forwardPrograms, m_skyProgram)
     , m_cubeConvolver(m_unitCube)
-    , m_irradianceBaker(m_sceneCapture, m_irradiance, m_ibl)
+    , m_irradianceBaker(m_sceneCapture, m_volumeShadow, m_irradiance, m_ibl)
     , m_passes{{
         {"Water",        m_waterPass},
         {"DepthPrepass", m_depthPrepass},
@@ -127,9 +128,12 @@ GLBackend::GLBackend()
         {"Atmosphere",   m_atmospherePass},
         {"Skybox",       m_skyboxPass},
         {"Forward",      m_forwardPass},
+        {"UnderGlass",   m_underGlassPass},
+        {"Transparent",  m_transparentPass},
         {"Outline",      m_outlinePass},
         {"ResolveColor", m_resolveColorPass},
         {"Particles",    m_particlePass},
+        {"Weather",      m_weatherPass},
         {"Reflections",  m_reflectionPass},
         {"Exposure",     m_exposurePass},
         {"Bloom",        m_bloomPass},
@@ -142,21 +146,23 @@ GLBackend::GLBackend()
         {"Loading",      m_loadingPass}
     }}
 {
-    m_programLane.add(m_programsJob, 0, "Render/Programs");
-    m_imageLane.add(m_imagesJob, 0, "Render/Images");
+    m_programLane.add({*this, &GLBackend::programsNext, &GLBackend::programsRun}, 0, "Render/Programs");
+    m_imageLane.add({*this, &GLBackend::imagesNext, &GLBackend::imagesRun}, 0, "Render/Images");
     // First, as the fills wait for it.
-    m_assetLane.add(m_spent, 0, "Render/Spent");
+    m_assetLane.add({m_spent, &GLSpentTextures::next, &GLSpentTextures::run}, 0, "Render/Spent");
     m_assetLane.add(m_mirror.uploadsJob(), 2, "Render/Uploads");
     m_assetLane.add(m_mirror.fillsJob(), 2, "Render/Fills");
-    m_lane.add(m_columnsJob, 0, "Render/Columns");
-    m_lane.add(m_sky, 1, "Render/Sky");
-    m_lane.add(m_standInsJob, 3, "Render/StandIns");
-    m_lane.add(m_objectsJob, 3, "Render/Objects");
-    m_lane.add(m_placesJob, 3, "Render/Places");
-    m_lane.add(m_warmingJob, 3, "Render/Warming");
-    m_bakeLane.add(m_volumeJob, 0, "Render/Volume");
-    m_bakeLane.add(m_lightmapsJob, 0, "Render/Lightmaps");
-    m_bakeLane.add(m_probesJob, 0, "Render/Probes");
+    m_lane.add({*this, &GLBackend::columnsNext, &GLBackend::columnsRun}, 0, "Render/Columns");
+    m_lane.add({m_sky.clouds(), &GLClouds::next, &GLClouds::run}, 1, "Render/Clouds");
+    m_lane.add({m_sky, &GLSky::next, &GLSky::run}, 1, "Render/Sky");
+    m_lane.add({*this, &GLBackend::snowNext, &GLBackend::snowRun}, 1, "Render/Snow");
+    m_lane.add({*this, &GLBackend::standInsNext, &GLBackend::standInsRun}, 3, "Render/StandIns");
+    m_lane.add({*this, &GLBackend::objectsNext, &GLBackend::objectsRun}, 3, "Render/Objects");
+    m_lane.add({*this, &GLBackend::placesNext, &GLBackend::placesRun}, 3, "Render/Places");
+    m_lane.add({*this, &GLBackend::warmingNext, &GLBackend::warmingRun}, 3, "Render/Warming");
+    m_bakeLane.add({*this, &GLBackend::volumeNext, &GLBackend::volumeRun}, 0, "Render/Volume");
+    m_bakeLane.add({*this, &GLBackend::lightmapsNext, &GLBackend::lightmapsRun}, 0, "Render/Lightmaps");
+    m_bakeLane.add({*this, &GLBackend::probesNext, &GLBackend::probesRun}, 0, "Render/Probes");
 }
 
 GLBackend::~GLBackend() = default;
@@ -249,7 +255,7 @@ void GLBackend::render(const RenderView& view, const ResourceManager& resources)
 }
 
 void GLBackend::advance(const RenderView& view) {
-    if (!view.arrival) return;
+    if (!view.arrival || view.arrival->isOver()) return;
     using Stage = ArrivalStages::Stage;
     const RenderSettings& settings = *view.settings;
     const auto open = [&](Stage stage) -> uint64_t {
@@ -268,6 +274,8 @@ void GLBackend::advance(const RenderView& view) {
             case Stage::Captures:
                 m_spentDue.reset();
                 if (!view.hasCamera) return 0;
+                // Here alone, as their making anew in play would fall into a frame that one sees.
+                if (!lowestSlotDirectionalCaster(view.lists.lights) || view.objects->fixedCasterCount == 0) m_shadowAtlas.releaseSunLayers(m_spent);
                 m_irradianceBaker.arrive();
                 m_probes.arrive(view);
                 m_lightmapBaker.arrive();
@@ -287,14 +295,7 @@ void GLBackend::advance(const RenderView& view) {
         // A world with no camera draws nothing, so it has nothing to bring up.
         if (!view.hasCamera && stage != Stage::Captures) return 0;
         switch (stage) {
-            case Stage::Objects: {
-                // Each region of the stream takes its room in a frame of its own, so play makes none.
-                uint32_t lacks = m_stream.sized() ? 0u : 1u;
-                for (const GLHeldObjects* copy : {&m_objects.written(), &m_lightmaps.written()}) {
-                    if (!copy->isCompleteFor(*view.objects)) lacks += static_cast<uint32_t>(mark - std::min<uint64_t>(mark, copy->done()));
-                }
-                return lacks;
-            }
+            case Stage::Objects:  return objectsLeft(*view.objects, mark);
             case Stage::Warming:  return m_warming.left();
             case Stage::Captures: {
                 const uint32_t captures = view.hasCamera ? capturesLeft() : 0u;
@@ -307,6 +308,20 @@ void GLBackend::advance(const RenderView& view) {
         }
     };
     view.arrival->advance(Stage::Uploads, Stage::Over, open, left);
+
+    // Asked once a world, as the driver may wait for its own thread to answer.
+    if (view.arrival->isOver() && Vkm::OpenGL::ranOutOfMemory()) {
+        LOG_ERROR("The graphics card has no memory left for this world: parts of it are missing or black. A lower quality needs less of it");
+    }
+}
+
+uint32_t GLBackend::objectsLeft(const RenderObjects& objects, uint64_t mark) const {
+    // Each region of the stream takes its room in a frame of its own, so play makes none.
+    uint32_t lacks = m_stream.sized() ? 0u : 1u;
+    for (const GLHeldObjects* copy : {&m_objects.written(), &m_lightmaps.written()}) {
+        if (!copy->isCompleteFor(objects)) lacks += static_cast<uint32_t>(mark - std::min<uint64_t>(mark, copy->done()));
+    }
+    return lacks;
 }
 
 bool GLBackend::raises(const RenderView& view) {
@@ -341,11 +356,12 @@ void GLBackend::settle(const RenderView& view) {
 
 void GLBackend::beginFrame(const RenderView& view, const ResourceManager& resources) {
     m_times.begin({view.surfaceWidth, view.surfaceHeight});
+    m_weather.bindStill();
 
     m_lightmaps.beginFrame(view.loadingCovers(), m_stream, m_spent);
 
-    // Before anything reads a cache: nothing downstream can tell a cache built from a replaced world or asset graph.
-    onWorldReplaced(view, resources);
+    // Before anything reads a cache: nothing downstream can tell a cache built from a replaced world.
+    onWorldReplaced(view);
 
     PROFILE_SCOPE("Render/SyncAssets");
     m_mirror.sync(view, resources);
@@ -371,6 +387,7 @@ void GLBackend::endFrame(const RenderView& view) {
 }
 
 void GLBackend::followSky(const RenderView& view) {
+    m_sky.followClouds(*view.environment, view.weather.clouds, view.camera.position, view.sceneHeight(), view.frameSeconds);
     const GLAssetTexture* skyImage = m_mirror.getTexture(view.skyImage);
     const GLTexturePlace place = skyImage ? skyImage->place() : GLTexturePlace{};
     const bool coming = view.skyImage && !skyImage && !m_mirror.textureFailed(view.skyImage);
@@ -400,11 +417,13 @@ uint64_t GLBackend::standInsRun(uint64_t most) {
 
 void GLBackend::drawStandIns() {
     const RenderView& standIns = m_standIns.view();
-    const WorldSource source{standIns, m_standIns.mirror(), m_standIns.objects(), m_standIns.plan(), m_standIns.lightmaps()};
+    const WorldSource source{standIns, m_standIns.mirror(), m_standIns.objects(), m_standIns.plan(), m_standIns.lightmaps(), {}};
     drawWorld(source, m_standIns.listed(), GLFrameContext::Draw::StandIns, false);
-    // Its water and its light are not the world's.
+    // Its water, its light and what lies open there are not the world's. Its snow is drawn a slice after it is worked out.
     m_water.forget();
     m_exposurePass.forget();
+    m_shadowPlan.forgetOpenSky();
+    if (!m_standIns.underWay()) m_snow.forget();
 
     const uint8_t bakes = m_standIns.bakes();
     if (bakes == GLStandIns::NO_BAKES) return;
@@ -430,6 +449,17 @@ uint64_t GLBackend::warmingRun(uint64_t most) {
     const std::vector<uint32_t>& slice = m_warming.slice(*view.objects, most);
     drawWorld(worldOf(view), slice, GLFrameContext::Draw::Warming, false);
     return slice.size();
+}
+
+std::optional<FrameJob::Piece> GLBackend::snowNext() {
+    // It followed the world that the frame drew.
+    return m_kind == FrameKind::World ? m_snow.next() : std::nullopt;
+}
+
+uint64_t GLBackend::snowRun(uint64_t most) {
+    const uint64_t done = m_snow.run({m_mirror, m_stream, m_objects, m_skinPalette, m_spent}, most);
+    passState();
+    return done;
 }
 
 std::optional<FrameJob::Piece> GLBackend::volumeNext() {
@@ -508,7 +538,7 @@ GLBackend::FrameKind GLBackend::kindOf(const RenderView& view) const {
 }
 
 GLBackend::WorldSource GLBackend::worldOf(const RenderView& view) {
-    return {view, m_mirror, m_objects, m_shadowPlan, m_lightmaps};
+    return {view, m_mirror, m_objects, m_shadowPlan, m_lightmaps, m_sky.clouds().shown()};
 }
 
 void GLBackend::drawWorld(
@@ -548,6 +578,7 @@ void GLBackend::drawWorld(
     // The source's own sky: the scene's, or the stand-ins' where the scene has none.
     const std::optional<SkyParams> sky = m_sky.procedural(*view.environment);
     ctx.sky        = sky ? &*sky : nullptr;
+    ctx.clouds     = draw != GLFrameContext::Draw::StandIns ? &m_sky.clouds() : nullptr;
     ctx.continues  = continues;
     // From the Environment's angles, as the key light is (SkySystem), so sky and shadows agree.
     ctx.sunDir     = view.environment->sunDirection();
@@ -568,6 +599,8 @@ void GLBackend::drawWorld(
     ctx.probeCount = draw != GLFrameContext::Draw::StandIns ? m_probes.bind(view) : 0;
 
     runPasses(ctx, draw == GLFrameContext::Draw::Eye ? PASS_COUNT : PASS_COUNT - CHROME_PASSES);
+    // What runs after the passes bakes, and an editor's previews show no weather.
+    m_weather.bindStill();
     plotFrame(view, ctx);
 }
 
@@ -589,7 +622,7 @@ GLTarget& GLBackend::sizeTargets(const RenderView& view) {
 void GLBackend::planShadows(const WorldSource& source) {
     // First: the plan gives each light the atlas slot the lights SSBO carries (spot.w).
     PROFILE_SCOPE("Shadow/Plan");
-    source.plan.build(source.view, source.mirror, m_shadowAtlas.tileResolution());
+    source.plan.build(source.view, source.mirror, m_shadowAtlas.tileResolution(), source.clouds.letSunThrough());
     // Reported once, until the atlas takes a plan again.
     const bool laidOut = m_shadowAtlas.layout(source.plan.tileSizes());
     if (!laidOut && !m_layoutRefusedLogged) {
@@ -597,6 +630,7 @@ void GLBackend::planShadows(const WorldSource& source) {
     }
     m_layoutRefusedLogged = !laidOut;
     source.plan.placeTiles(m_shadowAtlas);
+    if (!source.plan.seesOpenSky()) m_shadowAtlas.releaseOpenSky(m_spent);
 }
 
 void GLBackend::uploadFrameBlocks(const WorldSource& source) {
@@ -606,8 +640,11 @@ void GLBackend::uploadFrameBlocks(const WorldSource& source) {
     const float height = static_cast<float>(view.sceneHeight());
     m_camera.update(view.camera, glm::vec2(width, height));
     const std::vector<LightData>& lights = view.lists.lights;
-    const bool steady = false;
-    m_lights.update(lights, source.plan.lightSlots(), steady, source.lightmaps.channels(lights));
+    const bool forCapture = false;
+    m_weather.update(view.weather, source.clouds, view.camera.position, m_snow.knowsGround());
+    if (m_snow.knowsGround()) m_snow.bindGround();
+    m_sky.clouds().bindCover();
+    m_lights.update(lights, source.plan.lightSlots(), forCapture, source.lightmaps.channels(lights));
     source.plan.uploadAndBind();
 }
 
@@ -643,7 +680,9 @@ void GLBackend::uploadObjects(const WorldSource& source, bool paced) {
     const RenderView& view = source.view;
     // Every object's transform, once: index lists name objects in it.
     PROFILE_SCOPE("Render/Objects");
-    source.objects.upload(*view.objects, view.settings->occlusionCulling, m_stream, paced);
+    // GLSnowGround reads their boxes too.
+    const bool boxed = view.settings->occlusionCulling || !view.weather.ground.isBare();
+    source.objects.upload(*view.objects, boxed, m_stream, paced);
 }
 
 std::optional<FrameJob::Piece> GLBackend::programsNext() {
@@ -726,6 +765,7 @@ GLFrameContext GLBackend::frameContext(const WorldSource& source, GLTarget& scen
         m_skinPalette,
         source.objects,
         m_water,
+        m_snow,
         source.lightmaps,
         m_alphaMask,
         m_transparent,
@@ -755,7 +795,9 @@ void GLBackend::runBakes(const RenderView& view) {
     }
     // What only a bake draws with is let go of (docs/render/gpu-memory.md). A light needs a second of play to rest, which a covered world's captures do not wait for.
     if (covered ? capturesLeft() == 0 : bakesRest()) {
-        m_sceneCapture.release(m_spent);
+        m_sceneCapture.release();
+        m_volumeShadow.release(m_spent);
+        m_probeShadow.release(m_spent);
         m_lightmaps.releaseBaking();
         m_probes.releaseCapture();
     }
@@ -770,10 +812,8 @@ void GLBackend::beginBakes(const GLBakeFrame& frame) {
     const RenderView& view = frame.view;
     m_fixedWorld.follow(*view.objects, m_mirror);
 
-    CaptureAmbient ambient;
-    ambient.sky      = m_ibl.version();
-    ambient.skyReady = m_ibl.isReady();
-    m_irradianceBaker.update(frame, ambient);
+    // No volume lights the volume.
+    m_irradianceBaker.update(frame, captureAmbient(view, nullptr));
 
     m_lightmapBaker.update(frame);
 
@@ -789,32 +829,31 @@ bool GLBackend::volumeDue(bool covered) const {
 void GLBackend::beginProbes(const GLBakeFrame& frame) {
     const bool lit = frame.view.lists.irradianceVolume && m_irradiance.isReady();
     const GLIrradianceVolume* volume = lit ? &m_irradiance : nullptr;
-    CaptureAmbient ambient;
-    ambient.sky         = m_ibl.version();
-    ambient.skyReady    = m_ibl.isReady();
-    ambient.volumeLight = volume ? volume->lightId() : 0u;
-    m_probes.update(frame, volume, ambient);
+    m_probes.update(frame, volume, captureAmbient(frame.view, volume));
 }
 
-void GLBackend::onWorldReplaced(const RenderView& view, const ResourceManager& resources) {
-    const uint64_t assetEpoch = resources.epoch();
-    const uint64_t worldEpoch = view.worldEpoch;
-    if (assetEpoch != m_assetEpoch || worldEpoch != m_worldEpoch) {
+CaptureAmbient GLBackend::captureAmbient(const RenderView& view, const GLIrradianceVolume* volume) const {
+    CaptureAmbient ambient;
+    ambient.sky          = m_ibl.version();
+    ambient.skyReady     = m_ibl.isReady();
+    ambient.skyIntensity = view.environment->sky.intensity;
+    ambient.volumeLight  = volume ? volume->lightId() : 0u;
+    return ambient;
+}
+
+void GLBackend::onWorldReplaced(const RenderView& view) {
+    if (view.worldEpoch != m_worldEpoch) {
         PROFILE_SCOPE("Render/WorldReplaced");
 
-        if (assetEpoch != m_assetEpoch) {
-            m_assetEpoch = assetEpoch;
-            m_mirror.invalidate();      // handles and versions restart
-            LOG_INFO("Asset graph swapped; asset mirrors dropped");
-        }
-        if (worldEpoch != m_worldEpoch) {
-            m_worldEpoch = worldEpoch;
-            // The captures wait for the new world's own sky (GLSky::awaited).
-            m_sky.arrive();
-            m_worldUnseen = true;
-            m_exposurePass.forget();        // adapted to the last world's light
-            m_sceneCapture.forgetShadow();  // the captures' sun maps show another world's casters
-        }
+        m_worldEpoch = view.worldEpoch;
+        // The captures wait for the new world's own sky (GLSky::awaited).
+        m_sky.arrive();
+        m_worldUnseen = true;
+        m_exposurePass.forget();        // adapted to the last world's light
+        m_snow.forget();
+        // The captures' shadow maps show the last world's casters.
+        m_volumeShadow.forget();
+        m_probeShadow.forget();
         m_warming.forget();
         m_kind = FrameKind::Empty;
         // Reused shadow tiles and sun layers picture the world and its meshes.
@@ -879,6 +918,7 @@ uint32_t GLBackend::rebuildChangedPrograms(Vkm::OpenGL::ShaderFiles files) {
     if (rebuilt > 0) {
         m_shadowAtlas.invalidate();
         m_shadowPlan.invalidate();
+        m_snow.forget();
     }
     return rebuilt;
 }
@@ -894,8 +934,8 @@ RenderReadiness GLBackend::readiness() const {
     readiness.uploads        = m_mirror.deferred();
     readiness.readsWorld     = m_readsWorld;
     // What was let go of and is still to free is work under way too.
-    readiness.rests          = m_programsReady && m_kind != FrameKind::Empty && !m_sky.awaited()
-        && bakesRest() && m_spent.count() == 0;
+    readiness.rests          = m_programsReady && m_kind != FrameKind::Empty && !m_sky.awaited() && !m_sky.clouds().areChanging()
+        && bakesRest() && m_spent.count() == 0 && m_stream.sized() && !m_snow.next();
     if (!m_programsReady) {
         const Vkm::OpenGL::ShaderCount count = Vkm::OpenGL::countShaders();
         readiness.programs = count.live;

@@ -13,6 +13,7 @@
 #include <imgui.h>
 #include <glm/gtc/type_ptr.hpp>
 
+#include "ui/style/editor_tips.h"
 #include "undo/asset_commands.h"
 #include "base/reflect/enum_names.h"
 #include "core/system.h"
@@ -118,7 +119,7 @@ bool addTile(const char* id, float face) {
     add.glyph  = EditorIcon::Plus;
     add.tint.w = 0.6f;
     const bool clicked = tile(id, add, face, false, "Add");
-    ImGui::SetItemTooltip("Add a plant layer");
+    itemTip("Add a plant layer");
     return clicked;
 }
 
@@ -140,7 +141,7 @@ bool plantTile(EditorContext& ec, const TerrainFoliage& plant, size_t f, const c
     shown.badge   = number;
     const bool on      = brush.tool == TerrainTool::Plants && brush.foliage == f;
     const bool clicked = tile(id, shown, face, on, caption.c_str());
-    ImGui::SetItemTooltip("%s", tip.c_str());
+    itemTip("%s", tip.c_str());
     return clicked;
 }
 
@@ -202,7 +203,7 @@ void TerrainEditorPanel::drawEmptyState(EditorContext& ec) {
         1
     );
     if (emptyStateAction("Create Terrain")) {
-        EditorActions::createEntity(ec, EditorActions::EntityKind::Terrain);
+        EditorActions::createEntity(ec, EditorActions::EntityKind::Terrain, ec.state.shell.viewAim);
     }
 }
 
@@ -270,7 +271,7 @@ void TerrainEditorPanel::drawTools(EditorContext& ec) {
         if (tile(id, look, face, on, Reflect::enumName(tool.tool))) {
             brush.tool = on ? TerrainTool::None : tool.tool;
         }
-        ImGui::SetItemTooltip("%s", terrainToolHint(tool.tool));
+        itemTip("%s", terrainToolHint(tool.tool));
     }
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     if (brush.tool == TerrainTool::None) {
@@ -366,7 +367,7 @@ void TerrainEditorPanel::drawLayers(EditorContext& ec, const TerrainAsset& terra
             brush.layer = static_cast<uint32_t>(l);
             brush.tool  = TerrainTool::Paint;
         }
-        ImGui::SetItemTooltip("%s", tip.c_str());
+        itemTip("%s", tip.c_str());
     }
 
     const size_t picked = std::min<size_t>(brush.layer, terrain.layers.size() - 1);

@@ -22,7 +22,7 @@ T& sceneValue(Scene& scene);
 /**
  * @brief An edit of the scene's Environment or PhysicsSettings.
  *
- * Edits of the same value in one gesture merge.
+ * Edits of the same value in one gesture merge. The weather of an Environment is there at once, also while the game plays (WeatherForecast::atOnce).
  *
  * @tparam T Environment or PhysicsSettings.
  */
@@ -81,7 +81,6 @@ class AddComponentCommand : public Command {
         void undo(Scene&, EditorState&) override;
         const char* label() const override { return m_label; }
         size_t bytes() const override { return sizeof(*this); }
-        bool addresses(EntityId entity) const override { return m_entity == entity; }
 
     private:
         EntityId    m_entity;
@@ -115,7 +114,6 @@ class RemoveComponentCommand : public Command {
         void undo(Scene&, EditorState&) override;
         const char* label() const override { return m_label; }
         size_t bytes() const override { return sizeof(*this); }
-        bool addresses(EntityId entity) const override { return m_entity == entity; }
 
     private:
         EntityId    m_entity;
@@ -151,7 +149,6 @@ class ComponentEditCommand : public Command {
         const char* label() const override { return m_label; }
         size_t bytes() const override { return sizeof(*this); }
         bool tryMerge(Command& incoming) override;
-        bool addresses(EntityId entity) const override { return m_entity == entity; }
         /// Not for a Transform, because the pose of an instance is its own and outlives a build.
         bool restoresBuild(EntityId entity) const override {
             return m_entity == entity && !std::is_same_v<T, Transform>;

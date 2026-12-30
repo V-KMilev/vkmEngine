@@ -18,8 +18,8 @@ You rarely start them by hand. [`vkm`](tools.md#the-command) builds the project 
 
 | Program | What it does | Arguments |
 |---|---|---|
-| `vkm_editor` | Makes a project and changes it. You can play the game in it too | `[project]` |
-| `vkm_runtime` | Plays the game, on the whole screen until the player chooses otherwise | `[project]` and those below |
+| `vkm_editor` | Makes a project and changes it. You can play the game in it too | `[project]`. With no window it speaks with an [AI agent](editor/agents.md): `<project> --agent`, and `--agent <port>` and `--hook <port>` for one that an editor has started |
+| `vkm_runtime` | Plays the game, in a window or on the whole screen, as the player chose | `[project]` and those below |
 | `vkm_server` | Hosts the game for several players, with no window. Nobody plays on it | `[project] [--port N]` |
 | `vkm_cook` | Turns the project's art into the files that a game loads | `[project]`, or `--engine` for the engine's own art |
 

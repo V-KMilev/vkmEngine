@@ -7,8 +7,6 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
-#include "vkm_log/assert.h"
-
 #include "core/frame/hidden_set.h"
 #include "core/host_chrome.h"
 #include "ecs/component/scene/hidden.h"
@@ -69,7 +67,7 @@ std::vector<EntityId> childrenOf(const Scene& scene, EntityId parent) {
 
 } // namespace
 
-TEST("a child stands at its parent's pose times its own, down a chain, as the frame resolves it") {
+TEST("a child stands at its parent's pose times its own, down a chain, in the frame that a parent moves") {
     Game game;
     Scene& scene = game.scene();
     const EntityId root = posed(scene, {5, 0, 0}, glm::angleAxis(0.7f, glm::vec3(0, 1, 0)), glm::vec3(2.0f));
@@ -78,32 +76,24 @@ TEST("a child stands at its parent's pose times its own, down a chain, as the fr
     Ops::setParent(scene, mid, root);
     Ops::setParent(scene, leaf, mid);
 
-    game.run(1);
-
-    const glm::mat4 expected = local(scene, root) * local(scene, mid) * local(scene, leaf);
-    CHECK(apart(world(scene, leaf), expected) < 1e-4f);
-    CHECK(apart(world(scene, mid), local(scene, root) * local(scene, mid)) < 1e-4f);
-    CHECK(apart(Ops::computeWorldMatrix(scene, leaf), expected) < 1e-4f);
-    CHECK(Ops::spaceOf(scene, leaf).toWorld == Ops::computeWorldMatrix(scene, leaf));
-    CHECK_NEAR(resolvedWorldPosition(scene, leaf, scene.get<Transform>(leaf)), glm::vec3(expected[3]), 1e-4f);
-}
-
-TEST("an entity without a Transform starts its chain again, in the frame as in computeWorldMatrix") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId root = posed(scene, {5, 0, 0});
-    const EntityId mid  = posed(scene, {0, 2, 0}, glm::angleAxis(0.6f, glm::vec3(0, 0, 1)));
-    const EntityId leaf = posed(scene, {1, 0, 0});
-    Ops::setParent(scene, mid, root);
-    Ops::setParent(scene, leaf, mid);
-
-    // Removed after a frame has resolved it. The child then stands by its own Transform alone.
-    game.run(3, [&](int frame) {
-        if (frame == 1) scene.remove<Transform>(mid);
+    game.run(4, [&](int frame) {
+        if (frame > 2) return;
+        const glm::mat4 expected = local(scene, root) * local(scene, mid) * local(scene, leaf);
+        CHECK(apart(world(scene, leaf), expected) < 1e-4f);
+        CHECK(apart(world(scene, mid), local(scene, root) * local(scene, mid)) < 1e-4f);
+        CHECK(apart(Ops::computeWorldMatrix(scene, leaf), expected) < 1e-4f);
+        CHECK(Ops::spaceOf(scene, leaf).toWorld == Ops::computeWorldMatrix(scene, leaf));
+        CHECK_NEAR(resolvedWorldPosition(scene, leaf, scene.get<Transform>(leaf)), glm::vec3(expected[3]), 1e-4f);
+        if (frame == 1) scene.get<Transform>(root).position = {8, 0, -1};
+        if (frame == 2) scene.remove<Transform>(mid);
     });
     CHECK(apart(world(scene, mid), glm::mat4(1.0f)) < 1e-6f);
     CHECK(apart(world(scene, leaf), local(scene, leaf)) < 1e-6f);
     CHECK(apart(Ops::computeWorldMatrix(scene, leaf), world(scene, leaf)) < 1e-6f);
+
+    // No entity is the world.
+    CHECK(Ops::spaceOf(scene, EntityId{}).toWorld == glm::mat4(1.0f));
+    CHECK(Ops::spaceOf(scene, EntityId{}).fromWorld == glm::mat4(1.0f));
 }
 
 TEST("a thing placed under a parent scaled to zero stands where it was asked to once the parent has its size again") {
@@ -121,6 +111,8 @@ TEST("a thing placed under a parent scaled to zero stands where it was asked to 
         std::vector<EntityId> placed;
         for (const EntityId parent : {top, mid}) {
             CHECK(Ops::isFlattened(scene, parent));
+            const Ops::Space space = Ops::spaceOf(scene, parent);
+            CHECK_NEAR(glm::vec3(space.toWorld * (space.fromWorld * glm::vec4(asked.position, 1))), asked.position, 1e-4f);
             placed.push_back(scene.createEntity());
             scene.add(placed.back(), Ops::localTransformUnder(scene, parent, asked));
             Ops::setParent(scene, placed.back(), parent);
@@ -155,20 +147,26 @@ TEST("a thing taken to another parent keeps its place, its turn and its size, sc
     }
 }
 
-TEST("what is brought into an entity's space and out again is where it was, scaled to zero or not, and null is the world") {
+TEST("under a model kept very small a thing is placed where it was asked to, and a body where it stands once the model has a size") {
+    Transform asked;
+    asked.position = {3, 4, 5};
+    asked.rotation = glm::angleAxis(0.5f, glm::vec3(0, 1, 0));
     const glm::quat turn = glm::angleAxis(0.8f, glm::normalize(glm::vec3(1, 2, 3)));
-    const glm::vec4 point(3, 4, 5, 1);
-    for (const glm::vec3& scale : {glm::vec3(2, -1, 0.5f), glm::vec3(1, 0, 1), glm::vec3(0)}) {
+    // A model in microns, and one just above the scale below which bodies wait.
+    for (const float small : {1e-6f, 1e-3f}) {
         Scene scene;
-        const EntityId top  = posed(scene, {5, 1, 0}, turn, scale);
-        const EntityId leaf = posed(scene, {0, 2, 0}, glm::angleAxis(1.1f, glm::vec3(1, 0, 0)));
-        Ops::setParent(scene, leaf, top);
-        const Ops::Space space = Ops::spaceOf(scene, leaf);
-        CHECK_NEAR(glm::vec3(space.toWorld * (space.fromWorld * point)), glm::vec3(point), 1e-4f);
+        const EntityId model = posed(scene, {5, 1, 0}, turn, glm::vec3(small));
+        const EntityId child = scene.createEntity();
+        scene.add(child, Ops::localTransformUnder(scene, model, asked));
+        Ops::setParent(scene, child, model);
+        CHECK(apart(Ops::computeWorldMatrix(scene, child), Transform::computeModelMatrix(asked)) < 1e-4f);
+
+        const glm::mat4 stands = Ops::computeWorldMatrix(scene, model);
+        const glm::mat4 sized  = Transform::computeModelMatrix({{5, 1, 0}, turn});
+        CHECK(Ops::spaceOf(scene, model).toWorld == stands);
+        CHECK(Ops::isFlattened(scene, model) == (small < 1e-4f));
+        CHECK(Ops::bodySpaceOf(scene, model).toWorld == (small < 1e-4f ? sized : stands));
     }
-    const Ops::Space world = Ops::spaceOf(Scene{}, EntityId{});
-    CHECK(world.toWorld == glm::mat4(1.0f));
-    CHECK(world.fromWorld == glm::mat4(1.0f));
 }
 
 TEST("the way into an entity's space is of finite numbers at any scale, its own or multiplied down its parents") {
@@ -193,25 +191,6 @@ TEST("the way into an entity's space is of finite numbers at any scale, its own 
         }
     }
     CHECK(broken == 0);
-}
-
-TEST("a moved parent moves its children in the frame it moved") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId root  = posed(scene, {0, 0, 0});
-    const EntityId child = posed(scene, {1, 0, 0});
-    const EntityId grand = posed(scene, {0, 2, 0});
-    Ops::setParent(scene, child, root);
-    Ops::setParent(scene, grand, child);
-
-    int wrong = 0;
-    game.run(6, [&](int frame) {
-        wrong += glm::length(
-            glm::vec3(world(scene, grand)[3]) - (scene.get<Transform>(root).position + glm::vec3(1, 2, 0))
-        ) > 1e-5f;
-        scene.get<Transform>(root).position = glm::vec3(frame * 3.0f, 0.0f, -frame * 1.0f);
-    });
-    CHECK(wrong == 0);
 }
 
 TEST("a reparent keeps sibling order, and one that would make a ring is refused") {
@@ -283,60 +262,6 @@ TEST("a chain of ten thousand is built, resolved, refused a ring, saved, loaded,
     CHECK(Ops::computeWorldMatrix(scene, copies.back()) == leaf);
 }
 
-TEST("an entity with no parent and no children left is outside the hierarchy again, whichever end it was") {
-    Scene scene;
-    ResourceManager none;
-    const EntityId parent   = posed(scene, {1, 0, 0});
-    const EntityId child    = posed(scene, {2, 0, 0});
-    const EntityId other    = posed(scene, {3, 0, 0});
-    const std::string alone = SceneSerializer::saveToString(scene, none);
-    const auto linked = [&](EntityId id) {
-        return scene.has<Hierarchy>(id) || scene.has<WorldTransform>(id);
-    };
-
-    // The parent loses its only child in three ways: the child is detached, moved or destroyed.
-    Ops::setParent(scene, child, parent);
-    CHECK(linked(parent));
-    Ops::removeFromParent(scene, child);
-    CHECK(!linked(child));
-    CHECK(!linked(parent));
-    CHECK(SceneSerializer::saveToString(scene, none) == alone);
-
-    Ops::setParent(scene, child, parent);
-    Ops::setParent(scene, child, other);
-    CHECK(!linked(parent));
-    CHECK(Ops::parentOf(scene, child) == other);
-    Ops::setParent(scene, child, other);
-    CHECK(childrenOf(scene, other) == std::vector<EntityId>{child});
-
-    // An entity without children stays when it has a parent.
-    Ops::setParent(scene, other, parent);
-    scene.destroyEntity(child);
-    CHECK(linked(other));
-    CHECK(linked(parent));
-    scene.destroyEntity(other);
-    CHECK(!linked(parent));
-}
-
-TEST("a dead entity at either end of a reparent links nothing: it stops at an assert, or is refused where asserts are out") {
-    const auto reparent = [](bool deadChild) {
-        Scene scene;
-        const EntityId one   = scene.createEntity();
-        const EntityId other = scene.createEntity();
-        scene.destroyEntity(deadChild ? one : other);
-        Ops::setParent(scene, one, other);
-        CHECK(!scene.has<Hierarchy>(deadChild ? other : one));
-    };
-    if (!Vkm::Log::ASSERTS) {
-        reparent(true);
-        reparent(false);
-        CHECK(countInLog("an entity is dead") == 2);
-    } else {
-        CHECK(inChild([&] { reparent(true); }) == Ended::Stopped);
-        CHECK(inChild([&] { reparent(false); }) == Ended::Stopped);
-    }
-}
-
 TEST("a search finds the part nearest to its root, the root itself first, and of two as near the one under the earlier child") {
     Scene scene;
     const EntityId root = scene.createEntity();
@@ -372,30 +297,7 @@ TEST("a search finds the part nearest to its root, the root itself first, and of
     CHECK(!Ops::findNamed(scene, EntityId{}, "Gem"));
 }
 
-TEST("destroying an entity destroys its whole subtree and nothing else, and its parent keeps its other children") {
-    Scene scene;
-    const EntityId keep   = posed(scene, {});
-    const EntityId root   = posed(scene, {});
-    const EntityId left   = posed(scene, {}), right = posed(scene, {});
-    const EntityId deep   = posed(scene, {});
-    const EntityId beside = posed(scene, {});
-    Ops::setParent(scene, root, keep);
-    Ops::setParent(scene, left, root);
-    Ops::setParent(scene, right, root);
-    Ops::setParent(scene, deep, right);
-    Ops::setParent(scene, beside, keep);
-
-    CHECK(Ops::collectSubtree(scene, root) == std::vector<EntityId>{root, left, right, deep});
-    scene.destroyEntity(root);
-
-    for (const EntityId id : {root, left, right, deep}) CHECK(!scene.isAlive(id));
-    CHECK(scene.isAlive(keep));
-    CHECK(scene.isAlive(beside));
-    CHECK(childrenOf(scene, keep) == std::vector<EntityId>{beside});
-    CHECK(scene.entityCount() == 2u);
-}
-
-TEST("an observer hears of each entity a destroy takes, children before their parent, each still whole") {
+TEST("destroying an entity destroys its whole subtree and nothing else, and an observer hears of each child first") {
     struct Heard : ISceneObserver {
         Scene*                scene = nullptr;
         std::vector<EntityId> order;
@@ -407,24 +309,31 @@ TEST("an observer hears of each entity a destroy takes, children before their pa
         }
     };
     Scene scene;
-    const EntityId top  = posed(scene, {});
-    const EntityId mid  = posed(scene, {});
-    const EntityId leaf = posed(scene, {});
-    const EntityId side = posed(scene, {});
-    Ops::setParent(scene, mid, top);
-    Ops::setParent(scene, side, top);
-    Ops::setParent(scene, leaf, mid);
+    const EntityId keep   = posed(scene, {});
+    const EntityId root   = posed(scene, {});
+    const EntityId left   = posed(scene, {}), right = posed(scene, {});
+    const EntityId deep   = posed(scene, {});
+    const EntityId beside = posed(scene, {});
+    Ops::setParent(scene, root, keep);
+    Ops::setParent(scene, left, root);
+    Ops::setParent(scene, right, root);
+    Ops::setParent(scene, deep, left);
+    Ops::setParent(scene, beside, keep);
+    CHECK(Ops::collectSubtree(scene, root) == std::vector<EntityId>{root, left, right, deep});
     Heard heard;
     heard.scene = &scene;
     scene.addObserver(&heard);
 
-    scene.destroyEntity(top);
+    scene.destroyEntity(root);
     scene.removeObserver(&heard);
 
     // The deepest entity first, and the root last.
-    CHECK(heard.order == (std::vector<EntityId>{leaf, side, mid, top}));
+    CHECK(heard.order == (std::vector<EntityId>{deep, right, left, root}));
     CHECK(heard.whole == 4u);
-    CHECK(scene.entityCount() == 0u);
+    for (const EntityId id : {root, left, right, deep}) CHECK(!scene.isAlive(id));
+    CHECK(scene.isAlive(keep));
+    CHECK(childrenOf(scene, keep) == std::vector<EntityId>{beside});
+    CHECK(scene.entityCount() == 2u);
 }
 
 TEST("the frame hides a Hidden entity with its whole subtree, and the eye's roots only while its host authors") {

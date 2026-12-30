@@ -8,7 +8,7 @@
 
 namespace Vkm::Engine {
 
-BodyPose worldPoseOf(Scene& scene, EntityId id, const Transform& local) {
+BodyPose worldPoseOf(const Scene& scene, EntityId id, const Transform& local) {
     BodyPose pose;
     pose.position = local.position;
     pose.rotation = local.rotation;
@@ -17,13 +17,9 @@ BodyPose worldPoseOf(Scene& scene, EntityId id, const Transform& local) {
     if (!link || !link->parent()) return pose;
     const EntityId parent = link->parent();
 
-    // One walk: the parent's chain is a prefix of this entity's.
-    const glm::mat4 parentWorld = HierarchyOperations::computeWorldMatrix(scene, parent);
-    const glm::mat4 selfWorld   = parentWorld * Transform::computeModelMatrix(local);
-
-    pose.position    = glm::vec3(selfWorld[3]);
-    pose.rotation    = Math::worldRotationOf(selfWorld);
-    pose.parentWorld = parentWorld;
+    pose.parentWorld = HierarchyOperations::computeWorldMatrix(scene, parent);
+    pose.position    = glm::vec3(pose.parentWorld * glm::vec4(local.position, 1.0f));
+    pose.rotation    = Math::worldRotationUnder(pose.parentWorld, local.rotation);
     return pose;
 }
 
@@ -38,13 +34,12 @@ void placeAtWorldPose(
         local.rotation = rotation;
         return;
     }
-    // The turn from where it stands, made in the world and read under the parent: a mirroring parent's flip is no turn.
-    const glm::quat was = Math::worldRotationOf(parentWorld * Transform::computeModelMatrix(local));
-    const glm::mat4 parentLocal = glm::inverse(parentWorld);
-    local.position = glm::vec3(parentLocal * glm::vec4(position, 1.0f));
-    if (rotation == was) return;
-    const glm::mat4 turn = glm::mat4_cast(rotation * glm::conjugate(was));
-    local.rotation = glm::normalize(Math::worldRotationOf(parentLocal * turn * parentWorld) * local.rotation);
+    // In double: under a thin parent, a float's rounding of the inverse alone would throw the body.
+    const glm::dmat4 parentLocal = glm::inverse(glm::dmat4(parentWorld));
+    local.position = glm::vec3(parentLocal * glm::dvec4(position, 1.0));
+    if (rotation == Math::worldRotationUnder(parentWorld, local.rotation)) return;
+    const glm::quat below = glm::conjugate(Math::worldRotationOf(parentWorld)) * rotation;
+    local.rotation = Math::mirroredBy(parentWorld, glm::normalize(below));
 }
 
 } // namespace Vkm::Engine

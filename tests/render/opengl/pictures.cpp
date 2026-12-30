@@ -9,7 +9,6 @@
 #include "ecs/component/effect/particle_emitter.h"
 #include "ecs/component/landscape/terrain.h"
 #include "ecs/component/landscape/water.h"
-#include "ecs/component/render/lod.h"
 #include "ecs/component/render/outline.h"
 #include "ecs/component/ui/ui_image.h"
 #include "ecs/component/ui/ui_shape.h"
@@ -350,9 +349,10 @@ TEST("the day draws as it did: the sky, the sun's tint low over the ground, the 
         {-8.0f + 4.0f * i, 2.0f, -14.0f},
         {3.0f, 4.0f, 0.5f}
     );
-    FogSettings& fog = scene.environment().fog;
-    fog.enabled = true;
-    fog.density = 0.004f;
+    WeatherSettings& weather = scene.environment().weather;
+    weather.fog        = 0.25f;
+    weather.fogHeight  = 5.0f;
+    weather.fogFalloff = 7.0f;
     addSun(scene);
     const EntityId eye = addEye(scene, {0.0f, 2.0f, 10.0f}, {0.0f, 12.0f, -100.0f});
     scene.get<Camera>(eye).zFar = 10000.0f;
@@ -678,6 +678,45 @@ TEST("a shore draws as it did: a painted terrain and its plants, the sea's waves
     matchesReference(screen, "shore");
 }
 
+TEST("deep snow draws as it did: on steps, on a table of slats, round a chair, a post and a leaning board, and blown in under a porch over a planter") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    ResourceManager& r = screen.resources();
+    const Shapes shapes(r);
+    Environment& environment = scene.environment();
+    environment.sky.sunElevation  = 25.0f;
+    environment.sky.sunAzimuth    = 60.0f;
+    environment.weather.snowDepth = 0.4f;
+    addFloor(scene, shapes, add(r, "test:floor", plain({0.1f, 0.1f, 0.1f}, 0.8f)));
+    const MaterialHandle wall = add(r, "test:wall", plain({0.45f, 0.2f, 0.15f}, 0.8f));
+    const MaterialHandle wood = add(r, "test:wood", plain({0.25f, 0.3f, 0.35f}, 0.6f));
+    const auto lean = [](float degrees) { return glm::angleAxis(glm::radians(degrees), glm::vec3(1.0f, 0.0f, 0.0f)); };
+    place(scene, shapes.cube, wall, {0.0f, 1.5f, -1.7f}, {9.0f, 3.0f, 0.2f});
+    for (int i = 0; i < 3; ++i) {
+        const float high = 0.2f * static_cast<float>(3 - i);
+        place(scene, shapes.cube, wall, {-1.9f, 0.5f * high, -1.45f + 0.3f * static_cast<float>(i)}, {1.1f, high, 0.3f});
+    }
+    place(scene, shapes.cube, wood, {-0.9f, 0.7f, -1.3f}, {0.4f, 1.6f, 0.05f}, lean(-20.0f));
+    for (int i = 0; i < 7; ++i) place(scene, shapes.cube, wood, {-0.8f + 0.14f * static_cast<float>(i), 0.75f, 0.1f}, {0.1f, 0.04f, 0.8f});
+    for (const float x : {-0.75f, 0.0f}) place(scene, shapes.cube, wood, {x, 0.37f, 0.1f}, {0.06f, 0.74f, 0.7f});
+    const glm::quat turned = glm::angleAxis(glm::radians(-25.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    place(scene, shapes.cube, wood, {0.3f, 0.42f, 0.35f}, {0.5f, 0.06f, 0.5f}, turned);
+    place(scene, shapes.cube, wood, glm::vec3(0.3f, 0.5f, 0.35f) + turned * glm::vec3(0.25f, 0.0f, 0.0f), {0.06f, 1.1f, 0.5f}, turned);
+    place(scene, shapes.cube, wood, {-1.5f, 0.5f, 0.5f}, {0.12f, 1.0f, 0.12f});
+    place(scene, shapes.cube, wood, {2.7f, 2.1f, -0.6f}, {3.6f, 0.06f, 2.2f}, lean(8.0f));
+    place(scene, shapes.cube, wall, {1.8f, 0.25f, 0.3f}, {0.9f, 0.5f, 0.45f});
+    addSun(scene);
+    const EntityId eye = addEye(scene, {0.4f, 1.6f, 2.5f}, {0.3f, 0.45f, -0.4f});
+    // From near, how finely the drift's foot under the porch is cut shows too.
+    const std::vector<Picture> frames = screen.shots({[&] {
+        Transform& pose = scene.get<Transform>(eye);
+        pose.position = {2.6f, 1.2f, 0.3f};
+        pose.rotation = glm::quatLookAt(glm::normalize(glm::vec3(0.0f, -1.2f, -0.9f)), glm::vec3(0.0f, 1.0f, 0.0f));
+    }});
+    matchesReference(frames[0], "snow", screen.device());
+    matchesReference(frames[1], "snow_near", screen.device());
+}
+
 TEST("a screen draws as it did: its UI's images, shapes, text, clipping and stacks over a held weapon and a level handing over") {
     Screen screen;
     Scene& scene = screen.scene();
@@ -691,21 +730,18 @@ TEST("a screen draws as it did: its UI's images, shapes, text, clipping and stac
     scene.get<Camera>(eye).viewmodelFovY = glm::radians(50.0f);
 
     // A level handing over, half way through its band: both levels show, each in its share of pixels.
-    const EntityId handing = place(
+    constexpr float SIZE = 2.0f;
+    const glm::vec3 handing(2.0f, 1.0f, 0.0f);
+    const float distance = glm::length(handing - glm::vec3(0.0f, 1.6f, 6.0f));
+    // The sphere's start, scaled by the lens and by the size as the cull does, lies half a FADE_BAND short of the cube.
+    const float from = distance * (MeshAsset::REFERENCE_P11 / (1.0f / std::tan(Camera{}.fovY / 2.0f))) / 1.0375f / SIZE;
+    place(
         scene,
-        shapes.cube,
+        leveledCube(r, shapes.sphere, from),
         add(r, "test:lod", plain({0.8f, 0.6f, 0.1f}, 0.5f)),
-        {2.0f, 1.0f, 0.0f},
-        glm::vec3(2.0f)
+        handing,
+        glm::vec3(SIZE)
     );
-    LOD lod;
-    const float distance = glm::length(glm::vec3(2.0f, 1.0f, 0.0f) - glm::vec3(0.0f, 1.6f, 6.0f));
-    // The sphere's start, scaled by the lens as the cull does, lies half a FADE_BAND short of the cube.
-    lod.levels = {{shapes.sphere, 0.0f}};
-    lod.levels[0].fromDistance = distance * (
-        LOD::REFERENCE_P11 / (1.0f / std::tan(Camera{}.fovY / 2.0f))
-    ) / 1.0375f;
-    scene.add(handing, lod);
 
     // A weapon held low and right, through its own field of view.
     const EntityId held = place(

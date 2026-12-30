@@ -1,4 +1,4 @@
-// A character's steps and landings, heard as the ground they fall on.
+// A character's steps and landings, heard as the ground they fall on, or as the snow on it.
 
 #include <cstdint>
 #include <string>
@@ -8,12 +8,14 @@
 #include <glm/glm.hpp>
 
 #include "base/event/event_bus.h"
+#include "core/frame/weather/weather_data.h"
 #include "ecs/component/audio/footsteps.h"
 #include "ecs/component/audio/ground_sound.h"
 #include "ecs/component/physics/character_controller.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
+#include "ecs/settings/environment.h"
 #include "resource/asset/audio_clip_asset.h"
 #include "resource/resource_manager.h"
 #include "system/animation/animation_events.h"
@@ -21,6 +23,7 @@
 #include "system/audio/footstep_system.h"
 #include "system/physics/physics_events.h"
 
+#include "harness/bodies.h"
 #include "harness/check.h"
 #include "harness/world.h"
 
@@ -75,13 +78,27 @@ struct Walk {
     }
 
     void pass(const std::string& marker) { world.events.emit(AnimationEvent{rig, marker}); }
+
+    // What is heard as the character does a step, and as it lands.
+    AudioClipHandle stepped() {
+        heard.clear();
+        pass("footstep");
+        return heard.empty() ? AudioClipHandle{} : heard[0].clip;
+    }
+    AudioClipHandle landed() {
+        heard.clear();
+        world.events.emit(LandingEvent{character, plank, 4.0f});
+        return heard.empty() ? AudioClipHandle{} : heard[0].clip;
+    }
 };
 
 } // namespace
 
-TEST("a character's step plays the sound of what it stands on, or of what that hangs from, at its place, no two alike, and softer crouched") {
+TEST("a character's steps and landings sound like the ground, no two steps alike, and a step is softer crouched") {
     Walk walk;
-    Footsteps& steps = walk.world.scene.get<Footsteps>(walk.character);
+    Scene& scene = walk.world.scene;
+    Footsteps& steps = scene.get<Footsteps>(walk.character);
+    CharacterController& controller = scene.get<CharacterController>(walk.character);
     walk.pass("footstep");
     walk.pass("footstep");
     walk.pass("swing");
@@ -97,45 +114,73 @@ TEST("a character's step plays the sound of what it stands on, or of what that h
     CHECK(walk.heard[0].params.pitch != walk.heard[1].params.pitch);
 
     walk.heard.clear();
-    steps.spread = 0.0f;
-    walk.world.scene.get<CharacterController>(walk.character).stance = Stance::Crouched;
+    const EntityId stone = walk.add();
+    scene.add(stone, GroundSound{walk.land, walk.step});
+    walk.world.events.emit(LandingEvent{walk.character, stone, 4.0f});
+    REQUIRE(walk.heard.size() == 1);
+    CHECK(walk.heard[0].clip == walk.step);
+    CHECK(walk.heard[0].params.volume == steps.volume);
+    CHECK(walk.heard[0].params.pitch == 1.0f);
+
+    walk.heard.clear();
+    steps.spread      = 0.0f;
+    controller.stance = Stance::Crouched;
     walk.pass("footstep");
     REQUIRE(walk.heard.size() == 1);
     CHECK(walk.heard[0].params.volume == steps.crouchedVolume);
     CHECK(walk.heard[0].params.pitch == 1.0f);
+
+    // Silent in the air, on a ground without a sound or without a clip, and without Footsteps.
+    walk.heard.clear();
+    const auto heardOn = [&](EntityId ground) {
+        controller.groundEntity = ground;
+        walk.pass("footstep");
+        walk.world.events.emit(LandingEvent{walk.character, ground, 4.0f});
+        return walk.heard.size();
+    };
+    const EntityId bare   = walk.add();
+    const EntityId silent = walk.add();
+    scene.add(silent, GroundSound{});
+    CHECK(heardOn({}) == 0u);
+    CHECK(heardOn(bare) == 0u);
+    CHECK(heardOn(silent) == 0u);
+    scene.remove<Footsteps>(walk.character);
+    CHECK(heardOn(walk.plank) == 0u);
 }
 
-TEST("a landing plays the landing of the ground it says, at the character's own loudness") {
-    Walk walk;
-    const EntityId stone = walk.add();
-    walk.world.scene.add(stone, GroundSound{walk.land, walk.step});
-
-    walk.world.events.emit(LandingEvent{walk.character, stone, 4.0f});
-
-    REQUIRE(walk.heard.size() == 1);
-    CHECK(walk.heard[0].clip == walk.step);
-    CHECK(walk.heard[0].params.volume == walk.world.scene.get<Footsteps>(walk.character).volume);
-    CHECK(walk.heard[0].params.pitch == 1.0f);
-}
-
-TEST("a step is silent in the air, on a ground without a sound or a clip, and for a character without Footsteps") {
+TEST("steps and landings in snow sound of it, and of the ground where a roof keeps the snow off, where too little lies and where the weather is muted") {
     Walk walk;
     Scene& scene = walk.world.scene;
-    CharacterController& controller = scene.get<CharacterController>(walk.character);
+    const ResourceManager& resources = walk.world.resources;
+    const auto isOfSnow = [&](AudioClipHandle clip) {
+        return clip != walk.step && clip != walk.land && resources.isAlive(clip) && resources.get(clip).frameCount() > 0;
+    };
+    float& snow = scene.state<WeatherData>().ground.snow;
+    snow = 1.0f;
+    walk.system.update(walk.world);
+    WAIT_FOR(isOfSnow(walk.stepped()));
 
-    controller.groundEntity = {};
-    walk.pass("footstep");
-    const EntityId bare = walk.add();
-    controller.groundEntity = bare;
-    walk.pass("footstep");
-    walk.world.events.emit(LandingEvent{walk.character, bare, 4.0f});
-    scene.add(bare, GroundSound{});
-    walk.pass("footstep");
-    walk.world.events.emit(LandingEvent{walk.character, bare, 4.0f});
-    controller.groundEntity = walk.plank;
-    scene.remove<Footsteps>(walk.character);
-    walk.pass("footstep");
-    walk.world.events.emit(LandingEvent{walk.character, walk.plank, 4.0f});
+    // Its own body does not keep the snow off its feet.
+    scene.add(walk.character, Rigidbody{});
+    scene.add(walk.character, Collider{});
+    scene.get<Collider>(walk.character).parts = {box({0.3f, 0.9f, 0.3f}, {0.0f, 0.9f, 0.0f})};
+    const AudioClipHandle one   = walk.stepped();
+    const AudioClipHandle other = walk.stepped();
+    CHECK(isOfSnow(one));
+    CHECK(isOfSnow(other));
+    CHECK(one != other);
+    CHECK(isOfSnow(walk.landed()));
 
-    CHECK(walk.heard.empty());
+    float& loudness = scene.environment().acoustics.weather;
+    loudness = 0.0f;
+    CHECK(walk.stepped() == walk.step);
+    CHECK(walk.landed() == walk.land);
+    loudness = 1.0f;
+    snow     = 0.2f;
+    CHECK(walk.stepped() == walk.step);
+    snow = 1.0f;
+    CHECK(isOfSnow(walk.stepped()));
+    addBody(scene, {3.0f, 4.0f, -2.0f}, box({2.0f, 0.1f, 2.0f}), Vkm::Physics::Motion::Static);
+    CHECK(walk.stepped() == walk.step);
+    CHECK(walk.landed() == walk.land);
 }

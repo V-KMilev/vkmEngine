@@ -24,7 +24,7 @@ enum class DebugCategory : uint8_t {
     Decals,     ///< The box of each decal, and the way it lays its material
     Emitters,   ///< Where each particle emitter sends its particles from
     Bounds,     ///< The world bounding box of every mesh that is drawn
-    Selection,  ///< A box around each entity in the focus (DebugDraw::setFocus): its mesh and those of the entities below it, or its decal
+    Selection,  ///< The entities in the focus (DebugDraw::setFocus): a box around the mesh of each and those of the entities below it, and its other shapes while their own category is not shown
     FrameRate,  ///< The frame rate as text on the screen of the game (FrameRateReadout)
 
     Count  ///< Keep last.

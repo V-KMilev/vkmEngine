@@ -10,7 +10,8 @@ The tests are built with the engine, so a build is all you need. CTest runs them
 ctest --test-dir build                  # everything this machine can run
 ctest --test-dir build -L '^physics$'   # one part
 ctest --test-dir build -LE '^gpu$'      # all but the GPU's
-./build/bin/vkm_engine_tests "physics: a chain hangs at its length"
+ctest --test-dir build -LE '^play$'     # all but the whole games
+./build/bin/vkm_engine_tests "physics: joints hold a chain at its length, take the one they begin with when given none, and hold nothing alone"
 ```
 
 Each test is a ctest of its own, named `<area>: <promise>`. The area is the source folder that the test is about, and it is the test's label too. CTest asks each binary for its tests, so there is no list to keep.
@@ -18,26 +19,31 @@ Each test is a ctest of its own, named `<area>: <promise>`. The area is the sour
 | Runs | Tests | Needs |
 |------|-------|-------|
 | `vkm_engine_tests` | every part but what the GPU draws, `tests/<area>/<topic>.cpp`, and the backend's parts that need no device, `tests/backend/<api>/` | the art that Git LFS holds; no GPU or display |
-| `vkm_e2e_tests` | the hosts, the examples and a package, run as a user runs them, `tests/e2e/`, labeled `e2e` | the art that Git LFS holds, and the hosts and the examples' modules, which it is built after; no GPU or display |
+| `vkm_e2e_tests` | the hosts, the examples and a package, run as a user runs them, `tests/e2e/`, and whole games of the examples, `tests/play/`, all labeled `e2e` | the art that Git LFS holds, and the hosts and the examples' modules, which it is built after; no GPU or display |
 | `vkm_render_tests` | what the GPU draws, `tests/render/opengl/`, labeled `gpu` | an EGL device |
 | `tests/cli/*.py` | `tools/vkm`, the installer for Linux and the start of the engine's configure, run as a user runs them | Python |
 | `tests/docs/check_docs.py` | `docs: the docs and the tree agree` | Python and Git |
 | `vkm_physics_hash` | `determinism:` the stress project ends in the recorded state at 1, 2 and 3 steps a frame, and on pools of 0, 1 and 2 workers and a game's | no GPU or display |
-| `vkm_<library>_tests` | each library's own tests | an EGL device for a part of vkmOpenGL's |
+
+A library under `modules/` that is the engine's own has its tests in its own repository, and they run there alone. Its `CONTRIBUTING.md` says how.
 
 ### How a test is written
 
 [Add a test](../recipes/add-a-test.md) writes one, step by step, and lists the stages that a test may stand on, from one system to a server with its clients. Each test runs in a process of its own, with a scratch folder of its own. These facts come up later:
 
 - **A project of the test's own:** `openProject()` makes an empty one in the scratch folder (`tests/harness/projects.h`).
-- **A project of the tree:** `openTreeProject()` opens it without its module, because the test binary is a module itself, and its behaviors could share a name with the project's. A test names only the projects in `tests/projects/`, which are built with the tests and never installed or packaged. It names no example, because an example is free to change.
+- **A project of the tree:** `openTreeProject()` opens it without its module, because the test binary is a module itself, and its behaviors could share a name with the project's. A test names only the projects in `tests/projects/`, which are built with the tests and never installed or packaged. It names no example, because an example is free to change. Only `tests/play/` does.
 - **A gameplay module:** `tests/fixture/` holds the ones that the script tests load.
 - **A test that this machine cannot run** calls `skip()`.
 - **A wait for what takes its own time**, such as a read on a worker or another program, is `WAIT_FOR(condition)`. It has no limit and says what it waits for, so ctest's `--timeout` ends a test that waits for what never comes. Work done between two looks goes in a named lambda, whose name is what it says.
 
+### Whole games
+
+`tests/play/` plays the examples by their keys and their menus, from the first screen to the last, and holds them to the rules that their READMEs promise. A game's rule and its test change together. Light the Town is walked along ways that are written down (`tests/play/lamplighter.cpp`), as its lamps stand still. In Paintball a server and its players run in step in one process, each player hunts the others, and a referee looks at every one of them after every frame (`tests/play/referee.h`). Its rules are the same on every system, so its rounds are played on Linux only.
+
 ### Tests of the picture
 
-`vkm_render_tests` draws through the editor's backend into an off-screen EGL surface (`tests/render/opengl/gpu.h`). Without a device its tests are skipped, or fail when `VKM_GPU_REQUIRED=1`. A fact that is stated once in C++ and again in GLSL is compared with its twin on the GPU (`blocks.cpp`, `Probes`).
+`vkm_render_tests` draws through the editor's backend into an off-screen EGL surface (`tests/render/opengl/gpu.h`). Without a device its tests are skipped, or fail when `VKM_GPU_REQUIRED=1`. On a software driver set `VKM_NO_STAND_INS=1`, as GitHub's run does: a test's world then leaves out the [stand-ins](../render/arrival.md#the-stand-ins), which a card draws in a moment and such a driver in minutes. A fact that is stated once in C++ and again in GLSL is compared with its twin on the GPU (`blocks.cpp`, `Probes`).
 
 Some tests compare a frame with a reference picture in `tests/render/opengl/pictures/`. Two GPUs do not draw exactly alike, so a picture is compared only on the renderer that `renderer.txt` in that folder names. When a change is meant to alter the picture, make the pictures again on that GPU, look at each one, and commit them with the change:
 
@@ -47,7 +53,7 @@ VKM_UPDATE_PICTURES=1 ctest --test-dir build -L gpu
 
 ### The docs suite
 
-`tests/docs/check_docs.py` holds these pages to the source: a link resolves, a name in backticks exists, a page has its size and its place ([contributing](../../CONTRIBUTING.md)). It also holds the source to the rules that the pages state, a test for each rule. It prints how many lines of code each area has, and sets no limit on it.
+`tests/docs/check_docs.py` holds these pages to the source: a link resolves, a name in backticks exists, a page has its size and its place ([contributing](../../CONTRIBUTING.md)). It also holds the source to the rules that the pages state, a test for each rule. At the end it prints how many lines of code each area has, and each file over 1500 lines and function over sixty. That is only a report, and fails nothing. CTest shows the output of a failed test alone, so run `python3 tests/docs/check_docs.py` to read it.
 
 One thing it cannot check is whether a header compiles alone, as a `.cpp` may bring what the header forgot to include. When you change what a header includes, compile it alone, with the flags of `build/compile_commands.json`.
 

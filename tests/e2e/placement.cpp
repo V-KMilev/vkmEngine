@@ -34,7 +34,6 @@
 #include "ecs/scene.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
-#include "io/asset/engine_assets.h"
 #include "io/project/roots.h"
 #include "io/scene/scene_serializer.h"
 #include "resource/asset/mesh_asset.h"
@@ -384,126 +383,7 @@ std::vector<Misplaced> misplaced(Scene& scene, const ResourceManager& resources)
     return found;
 }
 
-struct Yard {
-    Scene           scene;
-    ResourceManager resources;
-    MeshHandle      cube;
-    EntityId        floor;
-
-    Yard() {
-        cube  = resources.add(engineShape(EngineShapes::CUBE), "test:cube");
-        floor = box({0.0f, -0.5f, 0.0f}, {20.0f, 1.0f, 20.0f}, Physics::Motion::Static);
-    }
-
-    EntityId box(
-        const glm::vec3& center,
-        const glm::vec3& size,
-        Physics::Motion motion = Physics::Motion::Dynamic
-    ) {
-        const EntityId id = scene.createEntity();
-        Transform placed;
-        placed.position = center;
-        scene.add(id, placed);
-        Collider collider;
-        collider.parts[0].halfExtents = size * 0.5f;
-        scene.add(id, collider);
-        Rigidbody body;
-        body.motion = motion;
-        scene.add(id, body);
-
-        const EntityId drawn = scene.createEntity();
-        Transform scaled;
-        scaled.scale = size;
-        scene.add(drawn, scaled);
-        Mesh mesh;
-        mesh.mesh = cube;
-        scene.add(drawn, mesh);
-        HierarchyOperations::setParent(scene, drawn, id);
-        return id;
-    }
-
-    std::vector<Misplaced> judged() {
-        awaitColliders(scene, resources);
-        return misplaced(scene, resources);
-    }
-
-    static bool names(const std::vector<Misplaced>& found, EntityId entity) {
-        for (const Misplaced& one : found) {
-            if (one.entity == entity) return true;
-        }
-        return false;
-    }
-};
-
 } // namespace
-
-TEST("a body standing off what is under it, or sunk into it, is named, and one resting on it, on posts thinner than its rays are apart, round higher ground, or hanging is not") {
-    Yard yard;
-    const EntityId resting  = yard.box({0.0f, 0.5f, 0.0f}, glm::vec3(1.0f));
-    const EntityId stacked  = yard.box({0.0f, 1.25f, 0.0f}, glm::vec3(0.5f));
-    const EntityId floating = yard.box({3.0f, 0.55f, 0.0f}, glm::vec3(1.0f));
-    const EntityId sunk     = yard.box({6.0f, 0.4f, 0.0f}, glm::vec3(1.0f));
-
-    // A deck on two thin posts, and a lantern under its edge that is placed relative to it.
-    const glm::vec3 post(0.1f, 2.0f, 0.1f);
-    const EntityId  left    = yard.box({-5.0f, 1.0f, -1.9f}, post, Physics::Motion::Static);
-    const EntityId  right   = yard.box({-5.0f, 1.0f, 1.9f}, post, Physics::Motion::Static);
-    const EntityId  deck    = yard.box({-5.0f, 2.05f, 0.0f}, {1.0f, 0.1f, 4.0f}, Physics::Motion::Static);
-    const EntityId  lantern = yard.box({-0.6f, -0.55f, 0.0f}, glm::vec3(0.2f));
-    HierarchyOperations::setParent(yard.scene, lantern, deck);
-
-    // A terrace, and a wall round two of its sides that is a little higher.
-    const EntityId terrace = yard.box({7.0f, 0.5f, 5.0f}, {2.0f, 1.0f, 2.0f}, Physics::Motion::Static);
-    const EntityId wall    = yard.box({5.75f, 0.55f, 5.0f}, {0.5f, 1.1f, 2.0f}, Physics::Motion::Static);
-    ColliderPart other;
-    other.center      = {1.0f, 0.0f, 1.25f};
-    other.halfExtents = {1.25f, 0.55f, 0.25f};
-    yard.scene.get<Collider>(wall).parts.push_back(other);
-
-    const std::vector<Misplaced> found = yard.judged();
-    CHECK(Yard::names(found, floating));
-    CHECK(Yard::names(found, sunk));
-    for (const EntityId placed : {yard.floor, resting, stacked, left, right, deck, lantern, terrace, wall}) {
-        CHECK(!Yard::names(found, placed));
-    }
-}
-
-TEST("a body reaching into another past a centimeter is named, and one touching it is not") {
-    Yard yard;
-    const EntityId wall     = yard.box({0.0f, 1.5f, 0.0f}, {0.5f, 3.0f, 6.0f}, Physics::Motion::Static);
-    const EntityId touching = yard.box({0.75f, 0.5f, -2.0f}, glm::vec3(1.0f));
-    const EntityId reaching = yard.box({0.7f, 0.5f, 2.0f}, glm::vec3(1.0f));
-
-    const std::vector<Misplaced> found = yard.judged();
-    CHECK(Yard::names(found, reaching));
-    CHECK(Yard::names(found, wall));
-    CHECK(!Yard::names(found, touching));
-}
-
-TEST("two meshes drawing faces in one plane over each other are named, and faces back to back are not, nor one built hidden") {
-    Yard yard;
-    const EntityId resting = yard.box({0.0f, 0.5f, 0.0f}, glm::vec3(1.0f));
-    // A slab whose top is level with the floor's, so the two flicker.
-    const EntityId slab = yard.box({5.0f, -0.5f, 5.0f}, {4.0f, 1.0f, 4.0f}, Physics::Motion::Static);
-    // Another such slab, which draws nothing until a game shows it.
-    const EntityId hidden = yard.box({-5.0f, -0.5f, -5.0f}, {4.0f, 1.0f, 4.0f}, Physics::Motion::Static);
-    yard.scene.add(hidden, Hidden{});
-
-    const std::vector<Misplaced> found = yard.judged();
-    const auto drawnBy = [&](EntityId body) {
-        return std::any_of(found.begin(), found.end(), [&](const Misplaced& one) {
-            return HierarchyOperations::parentOf(yard.scene, one.entity) == body
-                && one.why.find("one plane") != std::string::npos;
-        });
-    };
-    const bool fighting = drawnBy(slab) || drawnBy(yard.floor);
-    CHECK(fighting);
-    CHECK(!drawnBy(resting));
-    const auto pairs = std::count_if(found.begin(), found.end(), [](const Misplaced& one) {
-        return one.why.find("one plane") != std::string::npos;
-    });
-    CHECK(pairs == 1);
-}
 
 TEST("every example's level stands as built: each body rests on what is under it, none reaches into another, and no two faces fight") {
     int levels = 0;

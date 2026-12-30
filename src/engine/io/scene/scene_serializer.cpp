@@ -4,9 +4,9 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -49,12 +49,10 @@ namespace Vkm::Engine::SceneSerializer {
 
 namespace {
 
-uint32_t sceneSlotName(EntityId e) { return e.slot(); }
-
 using nlohmann::json;
 namespace CS = ComponentSerializer;
 
-constexpr int FILE_FORMAT_VERSION = 5;  ///< A file of a newer version is refused.
+constexpr int FILE_FORMAT_VERSION = 6;  ///< A file of a newer version is refused.
 
 constexpr std::initializer_list<const char*> DOCUMENT_KEYS = {
     "version",
@@ -65,8 +63,7 @@ constexpr std::initializer_list<const char*> DOCUMENT_KEYS = {
 
 } // namespace
 
-void saveComponents(const Scene& s, EntityId id, json& c, const ResourceManager& r, const EntityNamer& name) {
-    const CS::Namer namer{r, name};
+void saveComponents(const Scene& s, EntityId id, json& c, const CS::Namer& namer) {
 #define VKM_SCENE_SAVE(Type, Key) CS::saveFrom<Type>(s, id, Key, c, namer);
     VKM_SCENE_COMPONENTS(VKM_SCENE_SAVE)
 #undef VKM_SCENE_SAVE
@@ -95,16 +92,10 @@ void loadComponents(
 
 namespace {
 
-bool uidOf(const std::string& key, uint32_t& uid) {
-    const char* last = key.data() + key.size();
-    const auto [stop, ec] = std::from_chars(key.data(), last, uid);
-    // The whole key must be a number. strtoul would read "head" as 0, which is the root.
-    return ec == std::errc{} && stop == last;
-}
-
-void instanceToJson(const Scene& scene, EntityId root, const PrefabInstance& instance, json& entry) {
+void instanceToJson(const Scene& scene, EntityId root, const EntityNamer& name, json& entry) {
+    const PrefabInstance& instance = scene.get<PrefabInstance>(root);
     entry["prefab"] = instance.source;
-    json overrides = Prefab::overridesToJson(instance.overrides);
+    json overrides = Prefab::overridesToJson(instance.overrides, name);
     if (!overrides.empty()) entry["overrides"] = std::move(overrides);
 
     // So that a reference to an entity inside the instance still finds it after a load.
@@ -113,43 +104,25 @@ void instanceToJson(const Scene& scene, EntityId root, const PrefabInstance& ins
     if (!slots.empty()) entry["slots"] = std::move(slots);
 }
 
-struct InstanceRecord {
-    PrefabInstance     instance;
-    Prefab::BuiltSlots slots;  ///< By uid.
-};
-
-InstanceRecord instanceFromJson(const json& entry, const char* source, size_t& unusable) {
-    InstanceRecord record;
-    record.instance.source = entry.value("prefab", std::string{});
-
-    if (const auto overrides = entry.find("overrides"); overrides != entry.end()) {
-        record.instance.overrides = Prefab::overridesFromJson(*overrides, source);
-    }
-
+Prefab::BuiltSlots slotsFromJson(const json& entry, size_t& unusable) {
+    Prefab::BuiltSlots built;
     const auto slots = entry.find("slots");
-    if (slots == entry.end()) return record;
+    if (slots == entry.end()) return built;
     if (!slots->is_object()) {
         ++unusable;
-        return record;
+        return built;
     }
     for (const auto& [key, slot] : slots->items()) {
-        uint32_t uid = 0;
+        const std::optional<uint32_t> uid = Prefab::uidOfKey(key);
         const uint64_t at = slot.is_number_unsigned() ? slot.get<uint64_t>() : 0;
         const bool holdable = at != 0 && at <= SlotAllocator::MAX_CLAIMED_INDEX;
-        if (!uidOf(key, uid) || uid == PrefabEntity::ROOT || !holdable) {
+        if (!uid || *uid == PrefabEntity::ROOT || !holdable) {
             ++unusable;
             continue;
         }
-        record.slots[uid] = static_cast<uint32_t>(at);
+        built[*uid] = static_cast<uint32_t>(at);
     }
-    return record;
-}
-
-void saveBySlot(const Scene& s, EntityId id, json& c, const ResourceManager& r) {
-    // The slot of a deleted entity goes to the next one that is made, which the reference would then point to.
-    auto bySlot = [&s](EntityId e) { return s.isAlive(e) ? sceneSlotName(e) : 0u; };
-    const EntityNamer name(bySlot);
-    saveComponents(s, id, c, r, name);
+    return built;
 }
 
 // A load links the children in file order, so this order keeps the order of the siblings.
@@ -178,24 +151,26 @@ json buildSceneJson(const Scene& scene, const ResourceManager& resources) {
     doc["version"]  = FILE_FORMAT_VERSION;
     doc["entities"] = json::array();
 
+    // The slot of a deleted entity goes to the next one that is made, which the reference would then point to.
+    auto bySlot = [&](EntityId e) { return scene.isAlive(e) ? e.slot() : 0u; };
+    const EntityNamer name(bySlot);
     for (const EntityId id : entitiesInWalkOrder(scene)) {
-        // The entities inside an instance come from the prefab file.
-        if (Prefab::isInsideInstance(scene, id)) continue;
+        // The prefab's file has them.
+        if (Prefab::isPrefabPart(scene, id)) continue;
 
         json entity;
         entity["id"] = id.slot();
         json components = json::object();
-
-        saveBySlot(scene, id, components, resources);
+        saveComponents(scene, id, components, {resources, name});
 
         // The root's Transform and Hierarchy are still data of the scene.
-        if (const PrefabInstance* instance = scene.tryGet<PrefabInstance>(id)) {
+        if (scene.has<PrefabInstance>(id)) {
             json transform = std::move(components[sceneKey<Transform>()]);
             json hierarchy = std::move(components[sceneKey<Hierarchy>()]);
             components = json::object();
             if (!transform.is_null()) components[sceneKey<Transform>()] = std::move(transform);
             if (!hierarchy.is_null()) components[sceneKey<Hierarchy>()] = std::move(hierarchy);
-            instanceToJson(scene, id, *instance, entity);
+            instanceToJson(scene, id, name, entity);
         }
 
         entity["components"] = std::move(components);
@@ -249,24 +224,45 @@ void sayUnmade(const Unmade& unmade, const char* source) {
     }
 }
 
-struct Instances {
-    std::vector<std::pair<EntityId, Prefab::BuiltSlots>> roots;           ///< Of each instance, with the slot for each of its uids.
-    uint32_t                                             placedPast = 0;  ///< One more than the highest slot that the file gives to an entity of an instance.
-    size_t                                               unplaced   = 0;  ///< How many slots in the file no entity of its instance could get.
-    std::set<std::string>                                drift;           ///< The overrides that no longer fit their prefabs.
+struct PlacedInstance {
+    EntityId           root;
+    const json*        entry = nullptr;
+    Prefab::BuiltSlots slots;            ///< Of its parts in the file, by uid.
+    Prefab::Parts      parts;
 };
+
+struct Instances {
+    std::vector<PlacedInstance> placed;
+    uint32_t                    placedPast = 0;  ///< One more than the highest slot that the file gives to an entity of an instance.
+    size_t                      unplaced   = 0;  ///< How many slots in the file no entity of its instance could get.
+    std::set<std::string>       drift;           ///< The overrides that no longer fit their prefabs.
+};
+
+// The root of the instance whose prefab no longer has the part of this slot.
+EntityId rootWithoutPart(const Instances& instances, uint32_t slot) {
+    for (const PlacedInstance& placed : instances.placed) {
+        for (const auto& part : placed.slots) {
+            if (part.second == slot) return placed.root;
+        }
+    }
+    return {};
+}
 
 void linkParents(
     Scene& staging,
     const std::vector<std::pair<uint32_t, uint32_t>>& parentLinks,
+    const Instances& instances,
     const char* source
 ) {
-    for (const auto& [child, parent] : parentLinks) {
-        if (!staging.liveAt(parent)) {
-            LOG_WARNING("Parent slot %u not found in '%s'; entity %u left as root", parent, source, child);
-            continue;
+    for (const auto& [child, slot] : parentLinks) {
+        const EntityId entity = staging.liveAt(child);
+        if (const EntityId parent = staging.liveAt(slot)) {
+            HierarchyOperations::setParent(staging, entity, parent);
+        } else if (const EntityId root = rootWithoutPart(instances, slot)) {
+            Prefab::hangOnRoot(staging, entity, root);
+        } else {
+            LOG_WARNING("Parent slot %u not found in '%s'; entity %u left as root", slot, source, child);
         }
-        HierarchyOperations::setParent(staging, staging.liveAt(child), staging.liveAt(parent));
     }
 }
 
@@ -297,7 +293,7 @@ struct SceneBuild::State {
         void (State::*end)();
     };
 
-    static const std::array<Phase, 5> PHASES;
+    static const std::array<Phase, 6> PHASES;
 
     State(const json& document, const Loader& load, std::string from)
         : doc(document)
@@ -338,7 +334,7 @@ struct SceneBuild::State {
 
     size_t entryCount() const { return entries().size(); }
 
-    size_t instanceCount() const { return instances.roots.size(); }
+    size_t instanceCount() const { return instances.placed.size(); }
 
     size_t noSteps() const { return 0; }
 
@@ -351,17 +347,16 @@ struct SceneBuild::State {
         entities = staging.entityCount();
     }
 
-    // Before any instance is built, so that a reference to an entity inside one is found once all are built.
     void recordInstanceOf(size_t entry) {
         const EntityId root = byEntry[entry];
-        if (!root || !entries()[entry].contains("prefab")) return;
+        const json& record  = entries()[entry];
+        if (!root || !record.contains("prefab")) return;
         place.entity = root.slot();
-        InstanceRecord record = instanceFromJson(entries()[entry], source.c_str(), instances.unplaced);
-        for (const auto& placed : record.slots) {
-            instances.placedPast = std::max(instances.placedPast, placed.second + 1);
+        staging.add(root, PrefabInstance{record.value("prefab", std::string{}), {}});
+        instances.placed.push_back({root, &record, slotsFromJson(record, instances.unplaced), {}});
+        for (const auto& part : instances.placed.back().slots) {
+            instances.placedPast = std::max(instances.placedPast, part.second + 1);
         }
-        staging.add(root, std::move(record.instance));
-        instances.roots.emplace_back(root, std::move(record.slots));
     }
 
     void endRecords() {
@@ -369,25 +364,34 @@ struct SceneBuild::State {
         staging.reserveSlotsBelow(instances.placedPast);
     }
 
-    // When the prefab cannot be opened, empty entities stand in its slots, so that references stay valid and the next save writes the slots back.
-    void buildInstanceAt(size_t index) {
-        const auto& [root, slots] = instances.roots[index];
-        place.entity = root.slot();
+    // Of all instances before any is built, because an override can name a part of a later one.
+    void makePartsOf(size_t index) {
+        PlacedInstance& placed = instances.placed[index];
+        place.entity = placed.root.slot();
         std::set<uint32_t> named;  // The second of two uids with the same slot cannot get it.
-        for (const auto& placed : slots) {
-            const bool taken = staging.liveAt(placed.second) || !named.insert(placed.second).second;
+        for (const auto& part : placed.slots) {
+            const bool taken = staging.liveAt(part.second) || !named.insert(part.second).second;
             instances.unplaced += taken ? 1 : 0;
         }
+        const std::string& prefab = staging.get<PrefabInstance>(placed.root).source;
+        placed.parts = Prefab::makeParts(staging, prefab, placed.root, &placed.slots);
+    }
+
+    void endParts() {
+        staging.reserveSlotsBelow(0);
+    }
+
+    // The parts of one that cannot be built stand empty in their slots, so that references stay valid and the next save writes the slots back.
+    void buildInstanceAt(size_t index) {
+        const PlacedInstance& placed = instances.placed[index];
+        place.entity = placed.root.slot();
         // The reference stays valid, because a prefab file holds no instances.
-        const PrefabInstance& instance = staging.get<PrefabInstance>(root);
-        if (Prefab::instantiateInto(staging, loader, instance, root, {&slots, &instances.drift})) return;
-        for (const auto& [uid, slot] : slots) {
-            if (staging.liveAt(slot)) continue;
-            const EntityId stand = staging.createEntityAt(slot);
-            staging.add(stand, Transform{});
-            staging.add(stand, PrefabEntity{uid});
-            HierarchyOperations::setParent(staging, stand, root);
+        PrefabInstance& instance = staging.get<PrefabInstance>(placed.root);
+        if (const auto overrides = placed.entry->find("overrides"); overrides != placed.entry->end()) {
+            auto bySavedSlot   = [this](uint32_t slot) { return savedSlot(slot); };
+            instance.overrides = Prefab::overridesFromJson(*overrides, EntityResolver(bySavedSlot), source.c_str());
         }
+        if (Prefab::buildParts(staging, loader, instance, placed.parts, &instances.drift)) return;
         loader.reportFailure(
             "Scene",
             "prefab '" + instance.source + "'",
@@ -397,7 +401,6 @@ struct SceneBuild::State {
     }
 
     void endInstances() {
-        staging.reserveSlotsBelow(0);
         for (const std::string& message : instances.drift) LOG_WARNING(
             "%s (kept, not applied)",
             message.c_str()
@@ -429,7 +432,7 @@ struct SceneBuild::State {
             const bool     linked = parent != std::numeric_limits<uint32_t>::max() && parent != 0;
             if (linked) parentLinks.emplace_back(entity.slot(), parent);
         }
-        collectUnread(components, unread);
+        collectUnread(components, entity.slot(), unread);
     }
 
     EntityId savedSlot(uint32_t slot) const {
@@ -449,15 +452,16 @@ struct SceneBuild::State {
     }
 
     void linkAndSettle() {
-        linkParents(staging, parentLinks, source.c_str());
+        linkParents(staging, parentLinks, instances, source.c_str());
         readSettings(doc, staging, unread, place);
         loadSkyImage(staging.environment().sky, loader);
     }
 };
 
-const std::array<SceneBuild::State::Phase, 5> SceneBuild::State::PHASES = {{
+const std::array<SceneBuild::State::Phase, 6> SceneBuild::State::PHASES = {{
     {&State::entryCount,    &State::makeEntityOf,     &State::endEntities},
     {&State::entryCount,    &State::recordInstanceOf, &State::endRecords},
+    {&State::instanceCount, &State::makePartsOf,      &State::endParts},
     {&State::instanceCount, &State::buildInstanceAt,  &State::endInstances},
     {&State::entryCount,    &State::readEntryOf,      &State::endEntries},
     {&State::noSteps,       nullptr,                  &State::linkAndSettle},

@@ -41,6 +41,10 @@ TEST("a .png and a .rgb screenshot hold the frame's pixels, top row first") {
     const std::filesystem::path png = scratch() / "frame.png";
     const std::filesystem::path rgb = scratch() / "frame.rgb";
     const std::filesystem::path jpg = scratch() / "frame.jpg";
+    // The new picture takes the old one's name and is not written over it, so another name of the old file still has that.
+    const std::filesystem::path old = scratch() / "old.png";
+    writeText(png, "an older picture");
+    std::filesystem::create_hard_link(png, old);
     Graphics& graphics = screen.graphics();
     Picture pngFrame, rgbFrame;
     // The next frame's draw takes a request. The workers are held from the first, so the session's end writes what they have not.
@@ -69,6 +73,7 @@ TEST("a .png and a .rgb screenshot hold the frame's pixels, top row first") {
     CHECK(width == static_cast<int>(WIDTH));
     CHECK(height == static_cast<int>(HEIGHT));
     CHECK(fromPng == pngFrame.rgb);
+    CHECK(readText(old) == "an older picture");
 
     const std::string raw = readText(rgb);
     CHECK(raw.size() == rgbFrame.rgb.size());

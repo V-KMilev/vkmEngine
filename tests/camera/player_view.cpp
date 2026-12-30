@@ -47,8 +47,6 @@ glm::vec2 yawPitchOf(const glm::quat& rotation) {
     return angles;
 }
 
-float yawOf(const glm::quat& rotation) { return yawPitchOf(rotation).x; }
-
 // One frame in which the pointer moves by @p by, in window pixels, after one in which it stands still.
 void turnBy(World& world, FollowCameraSystem& system, const glm::dvec2& by) {
     world.input.update(world.device, false, false);
@@ -84,35 +82,13 @@ TEST("a camera that takes the player's field of view draws at it once they chose
     CHECK(Camera::fieldOfView(lens, chosen) == Camera::MIN_FOV_Y);
 }
 
-TEST("a follow camera turns at its own speed times the player's mouse sensitivity and its camera's zoom") {
-    World world;
-    const EntityId eye   = addFollower(world.scene);
-    FollowCamera& follow = world.scene.get<FollowCamera>(eye);
-    world.scene.get<Camera>(eye).zoom = 0.5f;
-    choose(world.player, [](PlayerSettings& chosen) { chosen.mouseSensitivity = 3.0f; });
-    world.cursor.game = CursorMode::Disabled;
-    FollowCameraSystem system;
-    world.clock.setPaused(true);
-
-    world.device.moveTo(100.0, 0.0);
-    world.input.update(world.device, false, false);
-    world.device.endFrame();
-    world.device.moveTo(200.0, 0.0);
-    world.input.update(world.device, false, false);
-    world.clock.requestStep(1);
-    world.clock.beginFrame();
-    while (world.clock.consumeFixedStep()) {}
-    system.update(world);
-
-    const float turned = 100.0f * follow.sensitivity * 3.0f * 0.5f;
-    CHECK_NEAR(yawOf(world.scene.get<Transform>(eye).rotation), -turned, 1e-5f);
-}
-
-TEST("a follow camera the player inverts turns down as the mouse moves up, and sideways as before") {
+TEST("a follow camera turns at the player's mouse sensitivity, slower as it zooms in, and the other way up once they invert it") {
     World world;
     const EntityId eye = addFollower(world.scene);
     const FollowCamera& follow = world.scene.get<FollowCamera>(eye);
     const glm::quat& rotation = world.scene.get<Transform>(eye).rotation;
+    world.scene.get<Camera>(eye).zoom = 0.5f;
+    choose(world.player, [](PlayerSettings& chosen) { chosen.mouseSensitivity = 3.0f; });
     world.cursor.game = CursorMode::Disabled;
     FollowCameraSystem system;
     world.clock.setPaused(true);
@@ -120,7 +96,7 @@ TEST("a follow camera the player inverts turns down as the mouse moves up, and s
 
     // Up the screen is less y. Small enough to stay inside the pitch limits.
     const glm::dvec2 rightAndUp(10.0, -10.0);
-    const float step     = 10.0f * follow.sensitivity;
+    const float step     = 10.0f * follow.sensitivity * 3.0f * 0.5f;
     const glm::vec2 from = yawPitchOf(rotation);
     turnBy(world, system, rightAndUp);
     const glm::vec2 upright = yawPitchOf(rotation);

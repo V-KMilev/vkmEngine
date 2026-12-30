@@ -25,7 +25,7 @@ class Flame : public Engine::Behavior<Flame> {
         float                                    sprintBurn = 2.0f;
         float                                    dying      = 0.4f;
         glm::vec3                                ember      = glm::vec3(1.0f, 0.3f, 0.1f);
-        float                                    lean       = 3.0f;
+        float                                    leans      = 0.2f;
         Engine::AssetRef<Engine::AudioClipAsset> blown;
         Engine::AssetRef<Engine::AudioClipAsset> fizzle;
         Engine::AssetRef<Engine::AudioClipAsset> catches;
@@ -38,7 +38,6 @@ class Flame : public Engine::Behavior<Flame> {
         float                    m_intensity = 0.0f;
         glm::vec3                m_color     = glm::vec3(1.0f);
         Engine::Math::FloatRange m_size;
-        glm::vec3                m_rise      = glm::vec3(0.0f);
 };
 
 } // namespace Town
@@ -47,8 +46,8 @@ VKM_BEHAVIOR(::Town::Flame)
     VKM_F(seconds, 1.0f, 600.0f, "How long a full flame burns, seconds")
     VKM_F(sprintBurn, 1.0f, 10.0f, "How many times as fast it burns at a sprint")
     VKM_F(dying, 0.0f, 1.0f, "The share of its size and light it keeps as it goes out")
-    VKM_F(ember, "Its color as it goes out")
-    VKM_F(lean, 0.0f, 50.0f, "How hard a gust in the open pushes its flames over")
+    VKM_F_COLOR(ember, "Its color as it goes out")
+    VKM_F(leans, 0.0f, 1.0f, "The share of the wind that leans its flames, which a gust in the open blows over whole")
     VKM_F(blown, "Played as a gust out of the lee starts to drain it")
     VKM_F(fizzle, "Played as it goes out")
     VKM_F(catches, "Played as it catches again at a lit lamp")

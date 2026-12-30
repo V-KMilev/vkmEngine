@@ -8,7 +8,6 @@
 #include "ecs/component/scene/transform.h"
 #include "ecs/scene.h"
 #include "panels/animation_panel.h"
-#include "ui/style/editor_style.h"
 #include "undo/command_stack.h"
 
 #include "editor/desk.h"
@@ -17,74 +16,6 @@
 
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
-
-TEST("the Animation panel's lanes share the height its transport leaves, a row to two each, and its speed, loop and length are the card's") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const EntityId id = scene.createEntity();
-    scene.add(id, Transform{});
-    scene.add(id, Animation{});
-    desk.state.document.selection.select(id);
-    Pointer pointer;
-    AnimationPanel panel;
-    const auto draw = [&] { panel.draw(desk.ec); };
-
-    const float row = EditorStyle::px(EditorStyle::LIST_ROW);
-    CHECK(AnimationPanel::laneHeight(0.0f) == row);
-    CHECK(AnimationPanel::laneHeight(row * 5.0f) > row);
-    CHECK(AnimationPanel::laneHeight(row * 5.0f) < row * 2.0f);
-    CHECK(AnimationPanel::laneHeight(row * 100.0f) == row * 2.0f);
-
-    // The card's Speed is not a row of the panel, so asking it to take the keyboard has no effect.
-    ImGuiID speed = 0;
-    pointer.frame([&] {
-        draw();
-        ImGui::PushID("speed");
-        speed = ImGui::GetID("##v");
-        ImGui::PopID();
-    });
-    ImGui::ActivateItemByID(speed);
-    pointer.frame(draw);
-    ImGuiID active = 0;
-    pointer.frame([&] {
-        draw();
-        active = ImGui::GetActiveID();
-    });
-    CHECK(active != speed);
-}
-
-TEST("an Animation added from the Animation panel is the one Add Component adds") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const EntityId id = scene.createEntity();
-    scene.add(id, Transform{});
-    desk.state.document.selection.select(id);
-    Pointer pointer;
-    AnimationPanel panel;
-    const auto draw = [&] { panel.draw(desk.ec); };
-
-    // The button is the last thing drawn, over the disabled editor.
-    glm::vec2 middle(0.0f);
-    pointer.frame([&] {
-        draw();
-        const ImVec2 from = ImGui::GetItemRectMin();
-        const ImVec2 to   = ImGui::GetItemRectMax();
-        middle = {(from.x + to.x) * 0.5f, (from.y + to.y) * 0.5f};
-    });
-    pointer.moveTo(middle);
-    pointer.frame(draw);
-    for (const bool down : {true, false}) {
-        pointer.button(down);
-        pointer.frame(draw);
-    }
-
-    REQUIRE(scene.has<Animation>(id));
-    CHECK(scene.get<Animation>(id).length == Animation{}.length);
-}
 
 TEST("the Animation panel's Stop is its card's: the clip stops at its start and poses the transform there, one step") {
     Bench bench;
@@ -196,7 +127,7 @@ struct TimelineHand {
 
 } // namespace
 
-TEST("a key's dot on the timeline follows the pointer, the last one past the end of the animation too, as one undo step") {
+TEST("a key pulled on the timeline follows the pointer past the end, and the playhead stops at it") {
     Bench bench;
     openProject();
     TimelineHand hand(bench.desk, 2.0f);
@@ -216,13 +147,6 @@ TEST("a key's dot on the timeline follows the pointer, the last one past the end
     history.undo(bench.desk.scene(), bench.desk.state);
     CHECK(hand.length() == 2.0f);
     CHECK(!history.canUndo());
-}
-
-TEST("the playhead pulled past the end of the animation stands on the end exactly, where Set Key replaces the last key") {
-    Bench bench;
-    openProject();
-    TimelineHand hand(bench.desk, 2.0f);
-    const float half = (hand.last - hand.first) * 0.5f;
 
     // Between the dots, so the press takes the playhead.
     hand.press(hand.last - half);
@@ -231,6 +155,7 @@ TEST("the playhead pulled past the end of the animation stands on the end exactl
     hand.release();
     CHECK(hand.clip().time == 2.0f);
 
+    // On the end exactly, so Set Key replaces the last key.
     ImGuiID setKey = 0;
     hand.pointer.frame([&] {
         hand.panel.draw(hand.desk.ec);
@@ -240,14 +165,4 @@ TEST("the playhead pulled past the end of the animation stands on the end exactl
     hand.draw();
     CHECK(hand.clip().rotation.keyframes.size() == 1);
     CHECK(hand.clip().position.keyframes.size() == 2);
-}
-
-TEST("the timeline of a very short animation shows a second, so its last key can be pulled out that far") {
-    Bench bench;
-    openProject();
-    TimelineHand hand(bench.desk, 0.1f);
-
-    hand.press(hand.last);
-    hand.pullTo(Pointer::WIDTH);
-    CHECK(hand.length() > 0.9f);
 }

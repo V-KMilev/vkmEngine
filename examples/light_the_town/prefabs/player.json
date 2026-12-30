@@ -122,7 +122,7 @@
                   0.08
                 ],
                 "fizzle": "assets/audio/snuff.flac",
-                "lean": 8.0,
+                "leans": 0.2,
                 "seconds": 25.0,
                 "sprintBurn": 2.0
               },
@@ -214,6 +214,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lamplighter_coat.material",
           "mesh": "assets/character/mannequin.glb:mesh2",
           "movable": true,
@@ -248,6 +253,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lamplighter_trousers.material",
           "mesh": "assets/character/mannequin.glb:mesh3",
           "movable": true,
@@ -282,6 +292,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lamplighter_leather.material",
           "mesh": "assets/character/mannequin.glb:mesh4",
           "movable": true,
@@ -316,6 +331,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lamplighter_scarf.material",
           "mesh": "assets/character/mannequin.glb:mesh5",
           "movable": true,
@@ -350,6 +370,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lamplighter_skin.material",
           "mesh": "assets/character/mannequin.glb:mesh6",
           "movable": true,
@@ -384,6 +409,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lamplighter_hair.material",
           "mesh": "assets/character/mannequin.glb:mesh7",
           "movable": true,
@@ -418,6 +448,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lamplighter_cap.material",
           "mesh": "assets/character/mannequin.glb:mesh8",
           "movable": true,
@@ -500,6 +535,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/pole_wood.material",
           "mesh": "assets/meshes/pole.glb:mesh0",
           "movable": true,
@@ -534,6 +574,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/brass.material",
           "mesh": "assets/meshes/pole.glb:mesh1",
           "movable": true,
@@ -635,6 +680,7 @@
           "drag": 0.6,
           "emission": 0.0,
           "emitting": true,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.012,
@@ -642,7 +688,7 @@
             0.012
           ],
           "inheritVelocity": 0.0,
-          "intensity": 0.6,
+          "intensity": 0.5,
           "lifeLostOnHit": 0.0,
           "lifetime": {
             "max": 0.28,
@@ -658,9 +704,9 @@
           "normalMap": "",
           "radius": 0.012,
           "randomFrame": false,
-          "rate": 180.0,
+          "rate": 260.0,
           "ratePerMeter": 40.0,
-          "render": "Billboard",
+          "render": "Stretched",
           "rotation": {
             "max": 0.0,
             "min": 0.0
@@ -672,8 +718,8 @@
           "sheetFps": 0.0,
           "sheetRows": 1,
           "size": {
-            "max": 0.065,
-            "min": 0.04
+            "max": 0.06,
+            "min": 0.03
           },
           "sizeOverLife": {
             "keys": [
@@ -687,7 +733,7 @@
               },
               {
                 "time": 1.0,
-                "value": 0.7
+                "value": 0.2
               }
             ]
           },
@@ -700,11 +746,12 @@
             "max": 0.0,
             "min": 0.0
           },
-          "stretch": 0.0,
+          "stretch": 0.05,
           "texture": "",
-          "trailLength": 0.0,
-          "turbulence": 0.3,
-          "turbulenceScale": 4.0
+          "trailLength": 0.3,
+          "turbulence": 0.6,
+          "turbulenceScale": 4.0,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -781,6 +828,7 @@
           "drag": 0.3,
           "emission": 0.0,
           "emitting": false,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.02,
@@ -844,9 +892,10 @@
           },
           "stretch": 0.0,
           "texture": "",
-          "trailLength": 0.0,
+          "trailLength": 0.3,
           "turbulence": 0.25,
-          "turbulenceScale": 0.5
+          "turbulenceScale": 0.5,
+          "wind": 1.0
         },
         "Transform": {
           "position": [

@@ -12,7 +12,7 @@ Added in `src/backend/opengl/editor/gl_studio.cpp`.
 
 | Priority | Job | Its next piece |
 |---|---|---|
-| 0 | `Editor/Studio` | The previews' studio: the room an asset is lit by and reflects. |
+| 0 | `Editor/Studio` | The painting of the room, once its image is read, then the next step of its convolution. |
 
 ## Render: m_programLane
 
@@ -36,7 +36,7 @@ Added in `src/backend/opengl/gl_backend.cpp`.
 
 | Priority | Job | Its next piece |
 |---|---|---|
-| 0 | `Render/Spent` | The textures out of use, each freed once no frame in flight reads it, and one a frame at the most. |
+| 0 | `Render/Spent` | The oldest texture out of use that is due to be freed, in its texels; none where this frame freed one. |
 | 2 | `Render/Fills` | The fills job's next piece: of a layered material's arrays or the decal arrays, the one whose layer was filled longest ago (nextFill()). |
 | 2 | `Render/Uploads` | The uploads job's next piece: of a page that is due (growth()), else of the asset first in the queue, a mesh, a texture, a material or a font. |
 
@@ -47,7 +47,9 @@ Added in `src/backend/opengl/gl_backend.cpp`.
 | Priority | Job | Its next piece |
 |---|---|---|
 | 0 | `Render/Columns` | One column of object copies past FILL_MARK to make room for ahead (GLObjectBuffer::grow()). |
-| 1 | `Render/Sky` | The sky's one owner beside its baked light (GLIBL): the air's tables, the procedural sky or the HDR image a scene names, and the bake that keeps the IBL showing it. |
+| 1 | `Render/Clouds` | The next piece: a slice of the noise that the clouds are made of, or a tile of the dome under way; none while the sky shows them as they are. |
+| 1 | `Render/Sky` | The next step of the sky's bake under way; none while none is. |
+| 1 | `Render/Snow` | The next piece, in tiles, of the ground under the snow (GLSnow::next()). |
 | 3 | `Render/Objects` | The next piece, in objects, of what the world's copies lack (GLObjectBuffer::written()). |
 | 3 | `Render/Places` | The next piece, in objects, of what the world's lightmaps have not placed (GLLightmaps::written()). |
 | 3 | `Render/StandIns` | The stand-ins' next slice while they are owed (GLStandIns::slice()). |
@@ -86,7 +88,7 @@ Added in `src/engine/system/terrain/terrain_system.cpp`.
 | Priority | Job | Its next piece |
 |---|---|---|
 | 0 | `TerrainSystem/Pages` | The pages job's next piece: a page of the plants' space, while one is wanted. |
-| 1 | `TerrainSystem/Chunks` | The chunks job's next piece: its oldest task to publish, else a due chunk to begin while it has room (taskRoom). |
+| 1 | `TerrainSystem/Chunks` | The chunks job's next piece: its oldest task to publish, else a due chunk to begin while it has room (hasRoom). |
 | 2 | `TerrainSystem/Tiles` | The tiles job's next piece: its oldest task to publish, else tiles to look at while it has room and the plants' space has its pages. |
 
 ## VisibilitySystem: m_lane

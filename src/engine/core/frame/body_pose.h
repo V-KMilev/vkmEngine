@@ -22,19 +22,19 @@ struct BodyPose {
 /**
  * @brief Resolve an entity's world pose for physics.
  *
- * A parented body's chain of Transforms is walked, as WorldTransform is a frame stale here.
+ * A parented body's chain of Transforms is walked, as WorldTransform is a frame stale here. Its rotation is the parent's and then its own, with the scale of neither.
  *
  * @param scene The entity's scene.
  * @param id    The entity.
  * @param local The entity's Transform, already fetched.
  * @return The world pose, and the parent's matrix when there is one.
  */
-BodyPose worldPoseOf(Scene& scene, EntityId id, const Transform& local);
+BodyPose worldPoseOf(const Scene& scene, EntityId id, const Transform& local);
 
 /**
  * @brief Put a world pose into @p local, a Transform under @p parentWorld: worldPoseOf's inverse, under a mirroring parent too.
  *
- * A pose not turned keeps its rotation to the bit. Under a non-uniformly scaled parent the turn's shear is dropped, as Transform::fromModelMatrix drops it.
+ * A pose not turned keeps its rotation to the bit.
  *
  * @param local       Its position and rotation are written.
  * @param parentWorld Its parent's model matrix, which must have an inverse; identity with no parent.
