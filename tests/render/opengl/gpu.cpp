@@ -117,11 +117,10 @@ class OffscreenBackend : public RenderBackend {
         }
 
     private:
-        // Lets the work ahead of need take half of what the last frame took, which is then as long as the drawing. The engine's share of a frame at 60 Hz is hardly one piece on a driver that draws on the CPU, and the world would be drawn once more for each.
+        // Lets the work ahead of need take half of what the last frame took, on the CPU and on the GPU each. The engine's share of a frame at 60 Hz is hardly one piece on a driver that draws on the CPU, and the world would be drawn once more for each.
         void giveTime(FrameWork& work) {
             const auto now   = std::chrono::steady_clock::now();
             const float half = std::chrono::duration<float>(now - std::exchange(m_began, now)).count() / 2.0f;
-            // Work that had its turn in this frame already keeps the frame's budget.
             if (!m_hurries || work.covered() || !work.rests() || half <= static_cast<float>(work.share())) return;
             work.beginFrame(now, half / FrameWork::PLAY_SHARE, false);
         }

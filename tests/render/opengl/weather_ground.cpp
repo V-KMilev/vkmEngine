@@ -50,6 +50,9 @@ struct Court {
         eye = addEye(scene, {0.0f, 2.0f, 9.0f}, {0.0f, 1.0f, 0.0f});
     }
 
+    // As in a game, where what may not move carries a baked light.
+    void bakeLight() { screen.resources().edit(shapes.cube).lightmapUVs = engineShape(EngineShapes::CUBE).lightmapUVs; }
+
     void stand(MaterialHandle look, const glm::vec3& at, const glm::vec3& scale) {
         scene.get<Mesh>(place(scene, shapes.cube, look, at, scale)).movable = movable;
     }
@@ -76,6 +79,12 @@ struct Court {
         pose.rotation = glm::quatLookAt(glm::normalize(glm::vec3(OPEN, 0.0f, 0.0f) - at), glm::vec3(0.0f, 1.0f, 0.0f));
     }
 
+    // Pictures from the start on, as a weather is there whole from the first frame.
+    std::vector<Picture> shots(const std::vector<std::function<void()>>& changes) {
+        constexpr int SETTLES = 4;
+        return screen.shots(changes, SETTLES, SETTLES);
+    }
+
     glm::vec3 floorAt(const Picture& frame, float x, float z) const {
         return frame.mean(Rect::around(pixelOf(scene, eye, {x, 0.0f, z}), 6));
     }
@@ -94,9 +103,6 @@ struct Court {
         return left;
     }
 };
-
-// A weather is there whole from the first frame, so its pictures need no world that has been under way for long.
-constexpr int SETTLES = 4;
 
 struct Step {
     std::function<void()> change;
@@ -159,8 +165,7 @@ TEST("rain darkens the ground that lies open and has it mirror what stands there
     for (const bool movable : {false, true}) {
         const auto left = [movable](float rain) {
             Court court(0.5f, movable);
-            // In a game, ground that may not move carries a baked light.
-            if (!movable) court.screen.resources().edit(court.shapes.cube).lightmapUVs = engineShape(EngineShapes::CUBE).lightmapUVs;
+            if (!movable) court.bakeLight();
             court.standRedWalls();
             const Picture frame = court.after(rain, 0.0f);
             struct Place { float light, red; };
@@ -491,6 +496,7 @@ TEST("a gale lifts dust of the fog's color off the ground: it glows before what 
 TEST("snow whitens what faces up in the open and no wall, under a roof the ground by its edge alone, less the farther in, and leaves a figure as it was") {
     const auto left = [](float snow) {
         Court court(0.05f);
+        court.bakeLight();
         const MaterialHandle dark = material(court.screen.resources(), "test:dark", glm::vec3(0.05f), 0.8f);
         court.stand(dark, {OPEN, 1.5f, -2.0f}, {5.0f, 3.0f, 0.2f});
         const MaterialHandle gray = material(court.screen.resources(), "test:gray", glm::vec3(0.5f), 0.8f);
@@ -1055,7 +1061,7 @@ TEST("flakes fall before a dark wall, and hide some of it") {
     const MaterialHandle dark = material(court.screen.resources(), "test:dark", glm::vec3(0.05f), 0.8f);
     court.stand(dark, {OPEN, 1.5f, -2.0f}, {5.0f, 3.0f, 0.2f});
     court.scene.environment().weather.snow = 0.3f;
-    const std::vector<Picture> frames = court.screen.shots({[] {}, [] {}}, SETTLES, SETTLES);
+    const std::vector<Picture> frames = court.shots({[] {}, [] {}});
     REQUIRE(frames.size() == 3u);
     const float moving = differing(frames[1], frames[2], 20, Rect::around(pixelOf(court.scene, court.eye, {OPEN, 1.8f, -1.9f}), 20));
     std::printf("  on %.3f of the wall\n", moving);
@@ -1087,11 +1093,11 @@ void blowOntoHouse(bool movable, float windSpeed) {
     weather.windDirection = 90.0f;
     weather.gusts         = 0.0f;
     standAt(13.0f);
-    const std::vector<Picture> frames = court.screen.shots({
+    const std::vector<Picture> frames = court.shots({
         [] {},
         [&] { standAt(9.4f); },
         [&] { standAt(16.6f); }
-    }, SETTLES, SETTLES);
+    });
     REQUIRE(frames.size() == 4u);
     // Of the wall before the eye: a meter of it beside the house, under the height from which the wind closes again behind it.
     const auto besideHouse = [&](float x) {
@@ -1133,7 +1139,7 @@ TEST("nothing falls in a large closed hall, however far one sees in it") {
         WeatherSettings& weather = court.scene.environment().weather;
         (snows ? weather.snow : weather.rain) = 1.0f;
         weather.windSpeed = 20.0f;
-        const std::vector<Picture> frames = court.screen.shots({[] {}, [] {}}, SETTLES, SETTLES);
+        const std::vector<Picture> frames = court.shots({[] {}, [] {}});
         REQUIRE(frames.size() == 3u);
         const float moving = differing(frames[1], frames[2], 2);
         std::printf("  %s: %.4f of the picture moves\n", snows ? "snow" : "rain", moving);
@@ -1148,7 +1154,7 @@ TEST("what is far off in a downpour fades into the sky over it, however bright t
     court.scene.get<Camera>(court.eye).zFar = 2000.0f;
     WeatherSettings& weather = court.scene.environment().weather;
     weather.rain = 1.0f;
-    const std::vector<Picture> frames = court.screen.shots({[&] { court.scene.environment().sky.intensity *= 0.3f; }}, SETTLES, SETTLES);
+    const std::vector<Picture> frames = court.shots({[&] { court.scene.environment().sky.intensity *= 0.3f; }});
     REQUIRE(frames.size() == 2u);
     for (const Picture& frame : frames) {
         const float wall = luminance(frame.mean(Rect::around(pixelOf(court.scene, court.eye, {120.0f, 120.0f, -899.0f}), 8)));
