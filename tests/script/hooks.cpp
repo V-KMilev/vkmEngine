@@ -1,6 +1,7 @@
 // When a behavior's hooks run, in what order and on which clock.
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <stdexcept>
@@ -331,6 +332,9 @@ void runFrame(World& world, BehaviorSystem& behaviors) {
     world.events.flush();
     behaviors.update(world);
     world.sceneChange.update(world);
+    // So that the next frame lasts some time, also where the clock's steps are coarse.
+    const auto ended = std::chrono::steady_clock::now();
+    while (std::chrono::steady_clock::now() == ended) {}
 }
 
 void frame(World& world, BehaviorSystem& behaviors, int steps) {
@@ -412,10 +416,12 @@ TEST("while the game's pause or a menu stands its time, what is new in a world t
         const EntityId id = world.scene.createEntity();
         addBehavior<HookDiarist>(world.scene, id);
         journal().clear();
-        for (int i = 0; i < 3; ++i) runFrame(world, behaviors);
+        // The first frame lasts no time, so it starts the behavior and has no realtime pass.
+        runFrame(world, behaviors);
+        CHECK(journal() == std::vector<std::string>{at("start", id)});
+        for (int i = 0; i < 2; ++i) runFrame(world, behaviors);
         behaviors.shutdown(world);
 
-        // The first frame lasts no time, so it has no realtime pass. The second starts the behavior.
         const std::vector<std::string> expected = {
             at("start", id), at("realtime", id), at("realtime", id), at("destroy", id),
         };

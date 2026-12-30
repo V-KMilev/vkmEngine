@@ -242,18 +242,16 @@ void BehaviorSystem::update(FrameContext& ctx) {
     Scene& scene = ctx.scene;
 
     const bool flows = ctx.clock.simDelta() > 0.0f;
-    if (flows) {
+    // New behaviors start also while the game or a menu pauses time, so that a menu can answer its buttons (docs/script/using.md, "Time and pause").
+    if (flows || ctx.clock.isWorldPlayed()) {
         gather(ctx);
         startNew(scene);
-        runHook(scene, ctx.clock.simDelta(), "onUpdate", &BehaviorBase::onUpdate, FRAME_RUNS_DUE);
     }
+    if (flows) runHook(scene, ctx.clock.simDelta(), "onUpdate", &BehaviorBase::onUpdate, FRAME_RUNS_DUE);
 
-    // While the game or a menu pauses time, new behaviors are started here, so that a menu can answer its buttons (docs/script/using.md, "Time and pause").
     const float realDelta = ctx.clock.deltaTime();
-    const bool  standing  = !flows && ctx.clock.isWorldPlayed();
     if (realDelta > 0.0f) {
         gather(ctx);
-        if (standing) startNew(scene);
         runHook(scene, realDelta, "onRealtimeUpdate", &BehaviorBase::onRealtimeUpdate, FRAME_RUNS_DUE);
     }
 
