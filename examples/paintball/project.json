@@ -62,7 +62,7 @@
     }
   ],
   "defaultSoundBus": "Effects",
-  "engineVersion": "2.0.0",
+  "engineVersion": "2.1.0",
   "entryScene": "scenes/yard.json",
   "icon": "icon.png",
   "maxPlayers": 4,
