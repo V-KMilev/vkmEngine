@@ -102,7 +102,10 @@ class OffscreenBackend : public RenderBackend {
         const GLBackend& gl() const { return m_gl; }
         GLBackend&       gl()       { return m_gl; }
 
-        void hurry(bool hurries) { m_hurries = hurries; }
+        void hurry(bool hurries, float least) {
+            m_hurries = hurries;
+            m_least   = least;
+        }
 
         // A reader of its own, so a screenshot's read in flight stays the screenshot's.
         Picture last() {
@@ -121,8 +124,9 @@ class OffscreenBackend : public RenderBackend {
         void giveTime(FrameWork& work) {
             const auto now   = std::chrono::steady_clock::now();
             const float half = std::chrono::duration<float>(now - std::exchange(m_began, now)).count() / 2.0f;
-            if (!m_hurries || work.covered() || !work.rests() || half <= static_cast<float>(work.share())) return;
-            work.beginFrame(now, half / FrameWork::PLAY_SHARE, false);
+            const float time = std::max(half, m_least);
+            if (!m_hurries || work.covered() || !work.rests() || time <= static_cast<float>(work.share())) return;
+            work.beginFrame(now, time / FrameWork::PLAY_SHARE, false);
         }
 
     private:
@@ -134,6 +138,7 @@ class OffscreenBackend : public RenderBackend {
         RenderView               m_sized;
         RenderObjects            m_objects;
         bool                     m_hurries = false;
+        float                    m_least   = 0.0f;
 
         std::chrono::steady_clock::time_point m_began = std::chrono::steady_clock::now();  ///< When the last frame began to be drawn.
 };
@@ -347,12 +352,12 @@ void Screen::play(int frames, const std::function<void(int frame)>& each, int st
                 m_frozen = false;
                 clock.requestStep(steps);
             }
-            m_backend->hurry(m_hurries || ready < SETTLE_FRAMES);
+            m_backend->hurry(m_hurries || ready < SETTLE_FRAMES, m_least);
             return;
         }
         ++played;
         if (each) each(played);
-        m_backend->hurry(m_hurries);
+        m_backend->hurry(m_hurries, m_least);
         if (m_finished || played >= frames) m_game.engine().quit();
         else if (m_frozen) ready = 0;
         else clock.requestStep(steps);
