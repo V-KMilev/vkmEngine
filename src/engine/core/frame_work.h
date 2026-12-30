@@ -56,6 +56,8 @@ class FrameWork {
         /**
          * @brief Begin a frame's budget, once a frame before any lane runs: a frame that is never begun leaves the last one's budget spent.
          *
+         * Begun again in the same frame, the lanes still to run get a budget of their own. Do so only while rests() is true, or the work that a lane had before is forgotten.
+         *
          * @param began        When the frame began (Clock::frameBegan()).
          * @param frameSeconds How long a frame lasts: the display's refresh, or in play the last frame where that was shorter; 0 takes DEFAULT_REFRESH.
          * @param covered      Whether the loading cover or the splash hides the whole frame (SceneChange::covered()).
