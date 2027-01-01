@@ -193,8 +193,6 @@ Levels get a weather, an AI agent of yours can work with you in the editor, and 
 
 The engine taken apart and put back simpler. Physics, audio, the network's transport, the platform and the test harness are libraries of their own beside vkmLog and vkmOpenGL. New are water from a pond to a spectral sea, baked shadows for fixed lights, decals that lay a material's roughness, metal and normals too, a character that crouches, slides and lies prone, footsteps and settings screens with no code, hosting from a game's menu, and a start that never shows black. A behavior is written one way, the editor works as other editors do, and every frame does less for the same picture. Games need porting: **Breaking**, at the end of this entry, says what each must change.
 
-Does the 2.0.0 that you installed have no `docs` folder? Then it is the first one, of 24 December 2026, which this one replaces. Install 2.0.0 again, and for each game you built with the first one delete its `build` folder and run `vkm build`. Both say 2.0.0, so the engine cannot tell an old module, which would read wrong memory.
-
 - **Light and shadow**:
   - A fixed light's shadows bake into lightmaps (`Light::shadows` set to `Baked`), the sun's too. The bake runs a little each frame beside the game, saves nothing, and redoes only what a fixed mesh, material or light changed. The lightmaps also hold how much of the sky each place sees.
   - Lamps that never light the same place share a channel, so a level can hold many, within the 256 lights of a frame. A place takes up to four.
