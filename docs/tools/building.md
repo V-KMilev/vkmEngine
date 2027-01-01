@@ -129,7 +129,7 @@ Nothing runs on a push. A branch is built by hand, with `gh workflow run ci.yml 
 - **GPU suite** runs the GPU's tests on a software renderer, on Linux.
 - **Use the SDK** installs the archive on a clean machine, makes, builds and packs games with it, starts and stops the server of each package that has one and, on Windows, removes the engine again.
 
-A compiler warning fails the build. A release then publishes the archives, the examples as games, the installers and `SHA256SUMS`, with its notes from `CHANGELOG.md`.
+A compiler warning fails the build. A release then publishes the archives, the examples as games, the installers and `SHA256SUMS`, with its notes from `CHANGELOG.md`. Last, it has the website built again, by the address in the repository's secret `SITE_DEPLOY_HOOK`.
 
 ## Shaders
 
