@@ -83,3 +83,11 @@ jobs:
             sleep 30
           done
           exit 1
+
+      # The website shows the newest release, so its host is asked to build it again. A fork has no such secret, and no website.
+      - name: Build the website again
+        env:
+          SITE_DEPLOY_HOOK: ${{ secrets.SITE_DEPLOY_HOOK }}
+        run: |
+          [ -n "$SITE_DEPLOY_HOOK" ] || { echo "No SITE_DEPLOY_HOOK, so no website is built."; exit 0; }
+          curl -fsS --retry 3 -X POST "$SITE_DEPLOY_HOOK" > /dev/null
